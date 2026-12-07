@@ -1,0 +1,9 @@
+{
+  "id": "debug_sum",
+  "title": "Fix the off-by-one sum",
+  "kind": "debug",
+  "spec": "The starting program should print the sum of the integers 1 through 100 inclusive (5050), but it has an off-by-one bug. Fix it so it prints exactly 5050 on one line.",
+  "expected_stdout": ["5050"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

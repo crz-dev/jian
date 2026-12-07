@@ -1,0 +1,18 @@
+fn classify(n: int) -> string {
+  if n % 15 == 0 {
+    return "FizzBuzz";
+  }
+  if n % 3 == 0 {
+    return "Fizz";
+  }
+  if n % 5 == 0 {
+    return "Buzz";
+  }
+  return to_string(n);
+}
+
+fn main() {
+  for i in 1..=20 {
+    print(classify(i));
+  }
+}

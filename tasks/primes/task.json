@@ -1,0 +1,9 @@
+{
+  "id": "primes",
+  "title": "Sum of primes",
+  "kind": "implement",
+  "spec": "Write a function is_prime(n: int) -> bool and a main function that prints exactly one line: the sum of all prime numbers below 100.",
+  "expected_stdout": ["1060"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

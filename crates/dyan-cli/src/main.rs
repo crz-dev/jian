@@ -1,0 +1,231 @@
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use dyan_core::diag::render;
+use dyan_core::lang;
+use dyan_core::{render as render_src, CompiledRust};
+
+const HELP: &str = "\
+dyan - experimental AI-oriented programming language
+
+Usage:
+  dyan check <file.dy>                 Parse and type-check
+  dyan ir <file.dy>                    Print canonical IR
+  dyan fmt <file.dy> [--variant ID]    Canonical source (en, zh, hy)
+  dyan build <file.dy> [--out DIR]     Emit a Rust crate
+  dyan run <file.dy>                   Compile and run via Cargo
+  dyan help
+
+Options:
+  --variant ID   en (default), zh, hy
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match dispatch(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => ExitCode::from(code),
+    }
+}
+
+fn dispatch(args: &[String]) -> Result<(), u8> {
+    let Some(cmd) = args.first().map(String::as_str) else {
+        print!("{HELP}");
+        return Ok(());
+    };
+    match cmd {
+        "help" | "--help" | "-h" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        "version" | "--version" | "-V" => {
+            println!("dyan {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        "check" | "ir" | "fmt" | "build" | "run" => {
+            let Some(file) = args.get(1) else {
+                eprintln!("dyan: `{cmd}` needs a .dy file\n\n{HELP}");
+                return Err(2);
+            };
+            match cmd {
+                "check" => cmd_check(file),
+                "ir" => cmd_ir(file),
+                "fmt" => cmd_fmt(file, args),
+                "build" => cmd_build(file, args),
+                "run" => cmd_run(file),
+                _ => unreachable!(),
+            }
+        }
+        other => {
+            eprintln!("dyan: unknown command `{other}`\n\n{HELP}");
+            Err(2)
+        }
+    }
+}
+
+fn read_source(path: &str) -> Result<String, u8> {
+    fs::read_to_string(path).map_err(|e| {
+        eprintln!("dyan: cannot read `{path}`: {e}");
+        1
+    })
+}
+
+fn compile(path: &str) -> Result<CompiledRust, u8> {
+    let source = read_source(path)?;
+    dyan_core::compile_to_rust(&source).map_err(|ds| {
+        eprintln!("{}", render(&ds));
+        1
+    })
+}
+
+fn cmd_check(path: &str) -> Result<(), u8> {
+    let out = compile(path)?;
+    println!(
+        "ok: {} function(s), {} expression id(s)",
+        out.compiled.module.fns.len(),
+        out.compiled.checked.expr_types.len()
+    );
+    Ok(())
+}
+
+fn cmd_ir(path: &str) -> Result<(), u8> {
+    let out = compile(path)?;
+    print!("{}", out.compiled.ir);
+    Ok(())
+}
+
+fn cmd_fmt(path: &str, args: &[String]) -> Result<(), u8> {
+    let variant_id = flag(args, "--variant").unwrap_or_else(|| "en".to_string());
+    let Some(variant) = lang::variant(&variant_id) else {
+        eprintln!("dyan: unknown variant `{variant_id}` (expected en, zh or hy)");
+        return Err(2);
+    };
+    let out = compile(path)?;
+    let formatted = render_src::render_module(&out.compiled.checked, variant);
+    if args.iter().any(|a| a == "--write") {
+        fs::write(path, &formatted).map_err(|e| {
+            eprintln!("dyan: cannot write `{path}`: {e}");
+            1
+        })?;
+        println!("formatted {path} ({})", variant.id);
+    } else {
+        print!("{formatted}");
+    }
+    Ok(())
+}
+
+fn cmd_build(path: &str, args: &[String]) -> Result<(), u8> {
+    let out = compile(path)?;
+    let stem = Path::new(path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("program");
+    let out_dir = flag(args, "--out")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("build").join(stem));
+    write_crate(&out_dir, stem, &out.rust)?;
+    println!("wrote Rust crate to {}", out_dir.display());
+    println!(
+        "  cargo run --manifest-path {}",
+        out_dir.join("Cargo.toml").display()
+    );
+    Ok(())
+}
+
+fn cmd_run(path: &str) -> Result<(), u8> {
+    let out = compile(path)?;
+    let unique = format!(
+        "dyan_run_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let dir = env::temp_dir().join("dyan").join(&unique);
+    write_crate(&dir, &unique, &out.rust)?;
+    let target = env::temp_dir().join("dyan").join("target");
+    let status = Command::new("cargo")
+        .arg("run")
+        .arg("--quiet")
+        .arg("--manifest-path")
+        .arg(dir.join("Cargo.toml"))
+        .env("CARGO_TARGET_DIR", &target)
+        .status()
+        .map_err(|e| {
+            eprintln!("dyan: failed to run cargo: {e}");
+            1
+        })?;
+    if status.success() {
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    } else {
+        eprintln!(
+            "dyan: program failed; generated crate kept at {}",
+            dir.display()
+        );
+        Err(status.code().unwrap_or(1).clamp(1, 255) as u8)
+    }
+}
+
+fn write_crate(dir: &Path, name: &str, rust: &str) -> Result<(), u8> {
+    fs::create_dir_all(dir.join("src")).map_err(|e| {
+        eprintln!("dyan: cannot create {}: {e}", dir.display());
+        1
+    })?;
+    fs::write(dir.join("src").join("main.rs"), rust).map_err(|e| {
+        eprintln!("dyan: cannot write generated Rust: {e}");
+        1
+    })?;
+    let cargo = format!(
+        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"{}\"\npath = \"src/main.rs\"\n\n[workspace]\n",
+        sanitize_crate_name(name),
+        sanitize_crate_name(name)
+    );
+    fs::write(dir.join("Cargo.toml"), cargo).map_err(|e| {
+        eprintln!("dyan: cannot write Cargo.toml: {e}");
+        1
+    })?;
+    Ok(())
+}
+
+fn sanitize_crate_name(name: &str) -> String {
+    let mut s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() || !s.chars().next().unwrap().is_ascii_alphabetic() {
+        s.insert(0, 'p');
+    }
+    s
+}
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_crate_is_standalone() {
+        let dir = env::temp_dir().join(format!("dyan-cli-test-{}", std::process::id()));
+        write_crate(&dir, "demo", "fn main() {}\n").unwrap();
+        let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        assert!(manifest.contains("[workspace]"), "{manifest}");
+        assert!(dir.join("src/main.rs").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

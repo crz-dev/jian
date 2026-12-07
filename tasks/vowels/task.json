@@ -1,0 +1,9 @@
+{
+  "id": "vowels",
+  "title": "Count vowels",
+  "kind": "implement",
+  "spec": "Write a function count_vowels(s: string) -> int that counts lowercase a, e, i, o and u, and a main function that prints the count for the string \"the quick brown fox jumps over the lazy dog\" on one line. Use char_at(s, i) to inspect one character and len(s) for the length; do not hardcode the answer.",
+  "expected_stdout": ["11"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

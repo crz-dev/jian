@@ -1,0 +1,9 @@
+{
+  "id": "modify_squares",
+  "title": "Change sum to sum of squares",
+  "kind": "modify",
+  "spec": "The starting program prints the sum of 1 through 10. Modify it so it prints the sum of the squares of 1 through 10 instead. It must print exactly one line.",
+  "expected_stdout": ["385"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

@@ -1,0 +1,121 @@
+use crate::json::Json;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug)]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub spec: String,
+    pub expected_lines: Vec<String>,
+    pub start_code: Option<String>,
+    /// A known-good English solution, used only by the offline mock provider.
+    pub fixture: Option<String>,
+    pub max_attempts: u32,
+    pub timeout_ms: u64,
+}
+
+impl Task {
+    pub fn expected_stdout(&self) -> String {
+        if self.expected_lines.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", self.expected_lines.join("\n"))
+        }
+    }
+}
+
+pub fn load_all(root: &Path) -> Result<Vec<Task>, String> {
+    let mut dirs: Vec<PathBuf> = fs::read_dir(root)
+        .map_err(|e| format!("cannot read tasks dir {}: {e}", root.display()))?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+
+    let mut tasks = Vec::new();
+    for dir in dirs {
+        let manifest = dir.join("task.json");
+        if !manifest.exists() {
+            continue;
+        }
+        tasks.push(load_one(&dir, &manifest)?);
+    }
+    if tasks.is_empty() {
+        return Err(format!("no tasks found under {}", root.display()));
+    }
+    Ok(tasks)
+}
+
+fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
+    let text = fs::read_to_string(manifest)
+        .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
+    let json = Json::parse(&text).map_err(|e| format!("{}: {e}", manifest.display()))?;
+
+    let id = str_field(&json, "id")?.to_string();
+    let title = json
+        .get("title")
+        .and_then(Json::as_str)
+        .unwrap_or(&id)
+        .to_string();
+    let kind = json
+        .get("kind")
+        .and_then(Json::as_str)
+        .unwrap_or("implement")
+        .to_string();
+    let spec = str_field(&json, "spec")?.to_string();
+    let expected = json
+        .get("expected_stdout")
+        .and_then(Json::as_array)
+        .ok_or_else(|| format!("{manifest:?}: expected_stdout must be an array"))?;
+    let expected_lines = expected
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("{manifest:?}: expected_stdout must contain strings"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let start_path = dir.join("start.dy");
+    let start_code = if start_path.exists() {
+        Some(
+            fs::read_to_string(&start_path)
+                .map_err(|e| format!("cannot read {}: {e}", start_path.display()))?,
+        )
+    } else {
+        None
+    };
+    let fixture_path = dir.join("fixture.dy");
+    let fixture = if fixture_path.exists() {
+        Some(
+            fs::read_to_string(&fixture_path)
+                .map_err(|e| format!("cannot read {}: {e}", fixture_path.display()))?,
+        )
+    } else {
+        None
+    };
+
+    Ok(Task {
+        id,
+        title,
+        kind,
+        spec,
+        expected_lines,
+        start_code,
+        fixture,
+        max_attempts: json.get("max_attempts").and_then(Json::as_u64).unwrap_or(2) as u32,
+        timeout_ms: json
+            .get("timeout_ms")
+            .and_then(Json::as_u64)
+            .unwrap_or(5000),
+    })
+}
+
+fn str_field<'a>(json: &'a Json, name: &str) -> Result<&'a str, String> {
+    json.get(name)
+        .and_then(Json::as_str)
+        .ok_or_else(|| format!("task.json: missing string field `{name}`"))
+}
