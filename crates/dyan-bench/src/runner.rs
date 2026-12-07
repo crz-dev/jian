@@ -16,13 +16,11 @@ pub struct ExecResult {
     pub stdout: String,
 }
 
-/// Compile a candidate with the real Dyan pipeline, then rustc, then run it and
-/// compare stdout with the task's expected output.
+/// Compile a Dyan candidate with the real Dyan pipeline, then rustc, then run it.
 pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     if let Err(e) = fs::create_dir_all(dir) {
         return fail(false, format!("cannot create work dir: {e}"));
     }
-
     let out = match dyan_core::compile_to_rust(code) {
         Ok(out) => out,
         Err(diags) => {
@@ -34,7 +32,22 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     };
     fs::write(dir.join("program.ir"), &out.compiled.ir).ok();
     fs::write(dir.join("main.rs"), &out.rust).ok();
+    execute_rust(task, dir, true)
+}
 
+/// Compile a plain-Rust baseline candidate and run it. Used for the `rust`
+/// target so the benchmark can compare Dyan against the target language itself.
+pub fn run_rust_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
+    if let Err(e) = fs::create_dir_all(dir) {
+        return fail(false, format!("cannot create work dir: {e}"));
+    }
+    if let Err(e) = fs::write(dir.join("main.rs"), code) {
+        return fail(false, format!("cannot write Rust source: {e}"));
+    }
+    execute_rust(task, dir, true)
+}
+
+fn execute_rust(task: &Task, dir: &Path, compiled: bool) -> ExecResult {
     let exe_name = if cfg!(windows) {
         "program.exe"
     } else {
@@ -54,11 +67,11 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
         .current_dir(dir);
     let rustc_result = match run_proc(&mut rustc, 60_000, &rustc_out, &rustc_err) {
         Ok(r) => r,
-        Err(e) => return fail(true, format!("cannot launch rustc: {e}")),
+        Err(e) => return fail(compiled, format!("cannot launch rustc: {e}")),
     };
     if !rustc_result.status_ok || rustc_result.timed_out {
         return ExecResult {
-            compiled: true,
+            compiled,
             rustc_ok: false,
             ran: false,
             passed: false,
@@ -83,7 +96,7 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
         Ok(r) => r,
         Err(e) => {
             return ExecResult {
-                compiled: true,
+                compiled,
                 rustc_ok: true,
                 ran: false,
                 passed: false,
@@ -97,7 +110,7 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     let expected = normalize(&task.expected_stdout());
     if run_result.timed_out {
         return ExecResult {
-            compiled: true,
+            compiled,
             rustc_ok: true,
             ran: false,
             passed: false,
@@ -111,7 +124,7 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     }
     if !run_result.status_ok {
         return ExecResult {
-            compiled: true,
+            compiled,
             rustc_ok: true,
             ran: true,
             passed: false,
@@ -126,7 +139,7 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     }
     if actual != expected {
         return ExecResult {
-            compiled: true,
+            compiled,
             rustc_ok: true,
             ran: true,
             passed: false,
@@ -140,7 +153,7 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     }
 
     ExecResult {
-        compiled: true,
+        compiled,
         rustc_ok: true,
         ran: true,
         passed: true,
@@ -225,5 +238,34 @@ fn truncate(s: &str, max: usize) -> String {
     } else {
         let head: String = s.chars().take(max).collect();
         format!("{head}…")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task() -> Task {
+        Task {
+            id: "rust-baseline".to_string(),
+            title: "Rust baseline".to_string(),
+            kind: "implement".to_string(),
+            spec: "Print hi".to_string(),
+            expected_lines: vec!["hi".to_string()],
+            start_code: None,
+            fixture: None,
+            rust_start: None,
+            rust_fixture: None,
+            max_attempts: 1,
+            timeout_ms: 5000,
+        }
+    }
+
+    #[test]
+    fn rust_baseline_compiles_and_runs() {
+        let dir = std::env::temp_dir().join(format!("dyan-rust-baseline-{}", std::process::id()));
+        let result = run_rust_candidate("fn main() { println!(\"hi\"); }", &task(), &dir);
+        assert!(result.passed, "{:?}", result.failure);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

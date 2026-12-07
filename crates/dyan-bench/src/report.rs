@@ -22,7 +22,7 @@ pub struct Record {
 }
 
 impl Record {
-    pub fn json_line(&self) -> String {
+    pub fn json_object(&self) -> String {
         format!(
             concat!(
                 "{{\"task\":\"{}\",\"kind\":\"{}\",\"variant\":\"{}\",\"run\":{},",
@@ -56,6 +56,10 @@ impl Record {
                 None => "null".to_string(),
             }
         )
+    }
+
+    pub fn json_line(&self) -> String {
+        self.json_object()
     }
 }
 

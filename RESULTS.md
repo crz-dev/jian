@@ -13,24 +13,26 @@ ready for that run.
 Command:
 
 ```sh
-cargo run -q -p dyan-bench -- --provider mock --runs 1
+cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
 ```
 
 Tasks (10): FizzBuzz, sum of primes, count vowels, off-by-one debug, modify to
 squares, list statistics, odd squares, merge structs, reverse a string, and a
-negative-list maximum debug task. Variants: `en`, `zh`, `hy`. Every candidate
-goes through Dyan parse/check -> IR -> Rust -> rustc -> execute -> exact stdout
-comparison.
+negative-list maximum debug task. Variants: `en`, `zh`, `hy`, plus a plain-Rust
+baseline (`rust`). Every candidate goes through a real compile -> execute ->
+exact stdout comparison. The Rust baseline is run once per task, not once per
+Dyan variant.
 
 | variant | runs | pass | pass@1 | compile | attempts/run | tokens in/out | tokens/run | gen/run | time/run | cost/success |
 |---|---|---|---|---|---|---|---|---|---|---|
-| en | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2227ms | - |
-| zh | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2563ms | - |
-| hy | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2642ms | - |
-| **total** | 30 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2477ms | - |
+| en | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2664ms | - |
+| zh | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2850ms | - |
+| hy | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2170ms | - |
+| rust | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 3252ms | - |
+| **total** | 40 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2734ms | - |
 
-Interpretation: the harness, all three surfaces, the IR path and the Rust
-backend work for all 30 task/variant combinations. The dataset includes lists,
+Interpretation: the harness, all three surfaces, the IR path, the Rust backend
+and the plain-Rust baseline work for all 40 runs. The dataset includes lists,
 structs, string iteration, implementation, debugging and modification. Token and
 time figures from the mock are not evidence about models and must not be quoted
 as such. Time is dominated by rustc startup.
@@ -51,7 +53,7 @@ so this validates loop mechanics only, not model repair ability.
 
 ### Correctness tests
 
-`cargo test --workspace` passes 28 tests:
+`cargo test --workspace` passes 31 tests:
 
 - lexer/parser: Chinese and hybrid keywords, full-width punctuation and digits,
   inclusive ranges, lists, struct literals, field access;
@@ -61,7 +63,8 @@ so this validates loop mechanics only, not model repair ability.
 - IR/source round-trip in all variants, including `else` translation,
   operator-precedence preservation, collections and structs;
 - Rust name escaping for keywords and reserved bindings;
-- provider fence extraction, JSON parsing, and per-variant prompt examples;
+- provider fence extraction, JSON parsing, per-variant prompt examples, and
+  dashboard rendering/escaping;
 - generated build crates are standalone Cargo workspaces;
 - end-to-end: generated Rust compiles with rustc and prints exact expected
   output for FizzBuzz and a list/struct/string program.
@@ -119,7 +122,24 @@ example, not a fallback.
   immutable list at check time.
 - Kept generated Rust native: lists are `Vec<i64>`, structs are Rust structs.
 
-## 3. Earlier usability trials
+## 3. Dashboard
+
+The benchmark can emit a self-contained interactive HTML page:
+
+```sh
+cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1 \
+  --dashboard bench/results/demo-dashboard.html
+```
+
+The generated page embeds all records, so it opens from disk without a server or
+CDN. It supports task/variant filters, toggles between pass rate, pass@1, tokens,
+cost per success, time and attempts, shows per-task rows and failures, and lets
+the raw JSON be downloaded. Mock runs display a pipeline-only warning; API runs
+display a live-results banner. For publication, generate into `docs/` and serve
+that directory with GitHub Pages. No dashboard is committed yet because there
+are no real API measurements.
+
+## 4. Earlier usability trials
 
 Two earlier trials exposed problems that are now fixed: missing character access
 (led to `char_at`), full-width digits, an English `else` leak in the Chinese
@@ -128,7 +148,7 @@ failures remain in `research/agent-en/` and `research/agent-zh/`.
 
 Those trials are historical; the current four-feature results are in section 2.
 
-## 4. API transport probe (local fake server)
+## 5. API transport probe (local fake server)
 
 To verify the API path without a model or key, a local HTTP server returned a
 fixed OpenAI-compatible response with a fenced Dyan program and usage
@@ -148,7 +168,7 @@ generation 66 ms, full run 2247 ms. This validates curl invocation, auth header
 construction, response/usage JSON parsing, benchmark-fence extraction, cost
 accounting and the normal compile/test path. It is not a model measurement.
 
-## 5. What is not measured
+## 6. What is not measured
 
 - No real model tokens, latency or cost. No API key was present.
 - No statistical comparison of variants. Three usability trials and ten small
@@ -158,15 +178,18 @@ accounting and the normal compile/test path. It is not a model measurement.
 - No large-program comprehension or modification benchmark.
 - Lists are `[int]` only; there are no string lists, struct lists or maps yet.
 
-## 6. Next run plan
+## 7. Next run plan
 
 1. Configure `DYAN_API_KEY`, model id and prices; run 10 tasks x 3 variants x 5
-   seeds at temperature 0 with the same two-attempt repair budget.
-2. Report pass@1, pass, tokens in/out/total, cost/success, attempts/run and
-   time/run per variant from the generated JSONL and summary.
-3. Ablate one Chinese spelling at a time (`布`/`布尔`, `印`/`打印`,
+   seeds plus the Rust baseline at temperature 0 with the same two-attempt repair
+   budget.
+2. Generate the dashboard with `--dashboard docs/benchmark.html`, inspect the
+   JSONL, and publish the page only after checking it is live API data.
+3. Report pass@1, pass, tokens in/out/total, cost/success, attempts/run and
+   time/run per variant and for plain Rust.
+4. Ablate one Chinese spelling at a time (`布`/`布尔`, `印`/`打印`,
    `函`/`定义`) using paired tasks and more seeds.
-4. Add tokenizer-level counting and cross-model runs before making any
+5. Add tokenizer-level counting and cross-model runs before making any
    language-superiority claim.
-5. Expand lists to strings/structs and add field assignment, then broaden the
+6. Expand lists to strings/structs and add field assignment, then broaden the
    task suite.

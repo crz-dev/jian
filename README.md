@@ -142,6 +142,8 @@ Working now:
 - Static checking for mutability, types, struct fields and list element types.
 - Canonical S-expression IR and readable Rust output.
 - A formatter that switches variants without changing the IR.
+- A plain-Rust baseline target for apples-to-apples comparison.
+- A self-contained interactive HTML dashboard generated from benchmark JSONL.
 - A benchmark harness with 10 tasks, mock and API providers, JSONL results and
   Markdown summaries.
 
@@ -158,8 +160,10 @@ The latest measurements:
 
 | Check | Result |
 |---|---|
-| Workspace tests | 28 passing |
-| Mock pipeline (10 tasks × 3 variants) | 30/30 pass, 1.00 attempts/run |
+| Workspace tests | 31 passing |
+| Mock pipeline, Dyan variants (10 tasks × 3 variants) | 30/30 pass, 1.00 attempts/run |
+| Mock pipeline, including Rust baseline | 40/40 pass, 1.00 attempts/run |
+| Rust baseline alone | 10/10 pass |
 | Repair-loop probe | 10/10 recover on the second attempt |
 | Feature trial, 4 programs per variant | en 4/4, zh 4/4, hy 4/4 first try |
 | Overall clarity from the testers | en 9/10, zh 9/10, hy 8/10 |
@@ -179,6 +183,25 @@ per successful task, generation and end-to-end time, attempts, pass@1 and
 consistency. The headline number should be cost per successful task, not raw
 tokens: a short answer that needs three repairs is not cheaper. Details are in
 [RESULTS.md](RESULTS.md).
+
+## Dashboard
+
+The benchmark can generate a single self-contained HTML page:
+
+```sh
+cargo run -q -p dyan-bench -- --provider api --baseline rust \
+  --runs 5 --dashboard docs/benchmark.html
+```
+
+No server, database or CDN is involved. The page embeds the run data, works from
+disk, and has task/variant filters plus charts for pass rate, pass@1, tokens,
+cost per success, time and attempts. It also lists failures and exposes the raw
+JSON for download.
+
+Mock runs show a visible "pipeline validation only" banner. Do not publish a
+mock dashboard as a model benchmark. When real API data exists, commit the
+generated page under `docs/` and serve it with GitHub Pages; keep raw JSONL as a
+release artifact if you want a pinned snapshot.
 
 ## What the trials changed
 
@@ -209,7 +232,9 @@ a fixed Chinese formatter, and unique temp crates for parallel `dyan run`.
 - [research/trial-en/REPORT.md](research/trial-en/REPORT.md): English trial.
 - [research/trial-zh/REPORT.md](research/trial-zh/REPORT.md): Chinese trial.
 - [research/trial-hy/REPORT.md](research/trial-hy/REPORT.md): hybrid trial.
-- `tasks/`: the ten benchmark tasks and their expected output.
+- `docs/benchmark.html`: generated dashboard target; commit it only after a
+  real API run, because mock pages display a pipeline-only warning.
+- `tasks/`: the ten benchmark tasks, Dyan fixtures and Rust baseline fixtures.
 
 ## Running it
 
@@ -224,6 +249,8 @@ cargo build --release
 
 cargo test --workspace
 cargo run -q -p dyan-bench -- --provider mock --runs 2
+cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1 \
+  --dashboard docs/benchmark.html
 ```
 
 On Windows use `.\target\release\dyan.exe`.
@@ -235,7 +262,9 @@ harness at any OpenAI-compatible endpoint:
 cargo run -q -p dyan-bench -- --provider api \
   --model deepseek-v4.1-flash \
   --base-url https://api.deepseek.com \
-  --runs 5
+  --baseline rust \
+  --runs 5 \
+  --dashboard docs/benchmark.html
 ```
 
 ## Known rough edges

@@ -1,6 +1,7 @@
 use dyan_core::lang::{Keyword, Variant};
 use dyan_core::{compile, render};
 
+use crate::target::Target;
 use crate::tasks::Task;
 
 const EXAMPLE: &str = r#"
@@ -67,7 +68,14 @@ fn localize(code: &str, v: &Variant) -> String {
     }
 }
 
-pub fn initial(task: &Task, v: &Variant) -> String {
+pub fn initial(task: &Task, target: Target) -> String {
+    match target {
+        Target::Dyan(v) => dyan_initial(task, v),
+        Target::Rust => rust_initial(task),
+    }
+}
+
+fn dyan_initial(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
     p.push_str(
         "You are writing Dyan, a small statically typed experimental language that compiles to Rust.\n\
@@ -118,7 +126,14 @@ pub fn initial(task: &Task, v: &Variant) -> String {
     p
 }
 
-pub fn repair(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
+pub fn repair(task: &Task, target: Target, code: &str, failure: &str) -> String {
+    match target {
+        Target::Dyan(v) => dyan_repair(task, v, code, failure),
+        Target::Rust => rust_repair(task, code, failure),
+    }
+}
+
+fn dyan_repair(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
     let mut p = String::new();
     p.push_str(
         "The Dyan program you wrote did not pass. Fix it and return the complete corrected program only, no fences or explanation.\n\n",
@@ -136,6 +151,56 @@ pub fn repair(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
         p.push('\n');
     }
     p.push_str("\nReturn the complete corrected program source only.\n");
+    p
+}
+
+fn rust_initial(task: &Task) -> String {
+    let mut p = String::new();
+    p.push_str(
+        "You are writing Rust (edition 2021) for a benchmark. Return ONLY a complete single-file Rust program. No markdown fences, no Cargo files, no explanation.\n\n",
+    );
+    p.push_str("Rules:\n");
+    p.push_str("- Use only the Rust standard library; no external crates.\n");
+    p.push_str("- Provide `fn main()`.\n");
+    p.push_str("- Print exactly the requested output, one line at a time.\n");
+    p.push_str("- The task description uses Dyan notation: int means i64, string means String, [int] means Vec<i64>, print(x) means println!, and push(xs, v) means xs.push(v).\n");
+    p.push_str("- Struct definitions and field access translate directly to Rust.\n\n");
+    p.push_str(&format!("TASK: {} [{}]\n", task.title, task.kind));
+    p.push_str(&task.spec);
+    p.push('\n');
+    if let Some(start) = &task.rust_start {
+        p.push_str("\nStarting Rust code:\n");
+        p.push_str(start);
+        if !start.ends_with('\n') {
+            p.push('\n');
+        }
+        if task.kind == "debug" {
+            p.push_str(
+                "\nThe starting code has a bug. Fix it while keeping the required behavior.\n",
+            );
+        }
+    }
+    p.push_str("\nReturn the complete Rust source only.\n");
+    p
+}
+
+fn rust_repair(task: &Task, code: &str, failure: &str) -> String {
+    let mut p = String::new();
+    p.push_str(
+        "The Rust program you wrote did not pass. Fix it and return the complete corrected single-file Rust program only, no fences or explanation.\n\n",
+    );
+    p.push_str(&format!("TASK: {}\n{}\n", task.title, task.spec));
+    p.push_str("\nFAILURE:\n");
+    p.push_str(failure);
+    if !failure.ends_with('\n') {
+        p.push('\n');
+    }
+    p.push_str("\nPREVIOUS SOURCE:\n");
+    p.push_str(code);
+    if !code.ends_with('\n') {
+        p.push('\n');
+    }
+    p.push_str("\nReturn the complete corrected Rust source only.\n");
     p
 }
 

@@ -1,8 +1,10 @@
+mod dashboard;
 mod json;
 mod prompt;
 mod provider;
 mod report;
 mod runner;
+mod target;
 mod tasks;
 
 use std::env;
@@ -16,6 +18,7 @@ use dyan_core::lang::{self, Variant};
 
 use provider::{ApiConfig, Provider};
 use report::Record;
+use target::Target;
 use tasks::Task;
 
 const HELP: &str = "\
@@ -35,6 +38,8 @@ Options:
   --price-out USD        Output price per 1M tokens (default: $DYAN_PRICE_OUTPUT)
   --max-attempts N       Override per-task repair budget
   --mock-fail-first      Mock only: force attempt 1 to fail (tests repair path)
+  --baseline rust        Also run a plain-Rust baseline for every task
+  --dashboard PATH       Write an interactive HTML dashboard after the run
   --out DIR              Results directory (default: bench/results)
   --work DIR             Generated-code directory (default: bench/work)
   -h, --help
@@ -55,6 +60,8 @@ struct Options {
     price_out: Option<f64>,
     max_attempts: Option<u32>,
     mock_fail_first: bool,
+    baseline_rust: bool,
+    dashboard: Option<PathBuf>,
     out: PathBuf,
     work: PathBuf,
 }
@@ -82,6 +89,10 @@ fn run() -> Result<(), String> {
     }
 
     let provider = build_provider(&opts)?;
+    let mut targets: Vec<Target> = variants.iter().map(|v| Target::Dyan(v)).collect();
+    if opts.baseline_rust {
+        targets.push(Target::Rust);
+    }
 
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -101,18 +112,18 @@ fn run() -> Result<(), String> {
             .map_err(|e| format!("cannot create {}: {e}", jsonl_path.display()))?,
     );
 
-    let total = tasks.len() * variants.len() * opts.runs as usize;
+    let total = tasks.len() * targets.len() * opts.runs as usize;
     let mut done = 0usize;
     let mut records = Vec::new();
 
     for task in &tasks {
-        for variant in &variants {
+        for target in &targets {
             for run in 1..=opts.runs {
-                let record = run_once(&opts, &provider, task, variant, run, &work_dir);
+                let record = run_once(&opts, &provider, task, *target, run, &work_dir);
                 done += 1;
                 let status = if record.success { "PASS" } else { "FAIL" };
                 println!(
-                    "[{done}/{total}] {:<12} {:<2} run {}: {} attempts={} tokens={} time={}ms",
+                    "[{done}/{total}] {:<12} {:<4} run {}: {} attempts={} tokens={} time={}ms",
                     record.task,
                     record.variant,
                     record.run,
@@ -141,9 +152,23 @@ fn run() -> Result<(), String> {
     fs::write(&md_path, &summary)
         .map_err(|e| format!("cannot write {}: {e}", md_path.display()))?;
 
+    if let Some(path) = &opts.dashboard {
+        let html = dashboard::render(&records, provider.label(), provider.model());
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            }
+        }
+        fs::write(path, html).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
+
     println!("\n{summary}");
     println!("results: {}", jsonl_path.display());
     println!("summary: {}", md_path.display());
+    if let Some(path) = &opts.dashboard {
+        println!("dashboard: {}", path.display());
+    }
     Ok(())
 }
 
@@ -178,7 +203,7 @@ fn run_once(
     opts: &Options,
     provider: &Provider,
     task: &Task,
-    variant: &Variant,
+    target: Target,
     run: u32,
     work_root: &Path,
 ) -> Record {
@@ -193,15 +218,15 @@ fn run_once(
     let mut transport_error: Option<String> = None;
     let mut exec = None;
 
-    let mut prompt = prompt::initial(task, variant);
+    let mut prompt = prompt::initial(task, target);
     for attempt in 1..=max_attempts {
         attempts = attempt;
         let dir = work_root
-            .join(format!("{}-{}-run{}", task.id, variant.id, run))
+            .join(format!("{}-{}-run{}", task.id, target.id(), run))
             .join(format!("attempt-{attempt}"));
-        let tag = format!("{}-{}-run{}-attempt{}", task.id, variant.id, run, attempt);
+        let tag = format!("{}-{}-run{}-attempt{}", task.id, target.id(), run, attempt);
 
-        let generation = match provider.generate(&prompt, task, variant, &dir, &tag) {
+        let generation = match provider.generate(&prompt, task, target, &dir, &tag) {
             Ok(g) => g,
             Err(e) => {
                 transport_error = Some(e);
@@ -216,12 +241,21 @@ fn run_once(
             transport_error = Some(format!("cannot create {}: {e}", dir.display()));
             break;
         }
-        if let Err(e) = fs::write(dir.join("candidate.dy"), &generation.code) {
+        let candidate_name = if target.is_rust() {
+            "candidate.rs"
+        } else {
+            "candidate.dy"
+        };
+        if let Err(e) = fs::write(dir.join(candidate_name), &generation.code) {
             transport_error = Some(format!("cannot write candidate: {e}"));
             break;
         }
 
-        let result = runner::run_candidate(&generation.code, task, &dir);
+        let result = if target.is_rust() {
+            runner::run_rust_candidate(&generation.code, task, &dir)
+        } else {
+            runner::run_candidate(&generation.code, task, &dir)
+        };
         let passed = result.passed;
         let failure = result.failure.clone();
         exec = Some(result);
@@ -232,7 +266,7 @@ fn run_once(
         if attempt < max_attempts {
             prompt = prompt::repair(
                 task,
-                variant,
+                target,
                 &generation.code,
                 last_failure.as_deref().unwrap_or("unknown failure"),
             );
@@ -240,7 +274,7 @@ fn run_once(
     }
 
     let (success, compile_ok, rustc_ok, tests_ok) = match &exec {
-        Some(r) => (r.passed, r.compiled, r.rustc_ok, r.passed),
+        Some(r) => (r.passed, r.compiled && r.rustc_ok, r.rustc_ok, r.passed),
         None => (false, false, false, false),
     };
     let error = if success {
@@ -254,7 +288,7 @@ fn run_once(
     Record {
         task: task.id.clone(),
         kind: task.kind.clone(),
-        variant: variant.id.to_string(),
+        variant: target.id().to_string(),
         run,
         provider: provider.label().to_string(),
         model: provider.model().to_string(),
@@ -286,6 +320,8 @@ fn parse_args() -> Result<Options, String> {
         mock_fail_first: env::var("DYAN_MOCK_FAIL_FIRST")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false),
+        baseline_rust: false,
+        dashboard: None,
         out: PathBuf::from("bench/results"),
         work: PathBuf::from("bench/work"),
     };
@@ -321,6 +357,14 @@ fn parse_args() -> Result<Options, String> {
             "--price-out" => opts.price_out = Some(parse_price("--price-out", &value()?)?),
             "--max-attempts" => opts.max_attempts = Some(parse_u32("--max-attempts", &value()?)?),
             "--mock-fail-first" => opts.mock_fail_first = true,
+            "--baseline" => {
+                let v = value()?;
+                if v != "rust" {
+                    return Err(format!("unknown baseline `{v}` (only `rust` is supported)"));
+                }
+                opts.baseline_rust = true;
+            }
+            "--dashboard" => opts.dashboard = Some(PathBuf::from(value()?)),
             "--out" => opts.out = PathBuf::from(value()?),
             "--work" => opts.work = PathBuf::from(value()?),
             other => return Err(format!("unknown argument `{other}` (try --help)")),

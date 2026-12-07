@@ -3,9 +3,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
-use dyan_core::lang::Variant;
-
 use crate::json::{escape, Json};
+use crate::target::Target;
 use crate::tasks::Task;
 
 pub struct ApiConfig {
@@ -64,20 +63,39 @@ impl Provider {
         &self,
         prompt: &str,
         task: &Task,
-        variant: &Variant,
+        target: Target,
         work: &Path,
         tag: &str,
     ) -> Result<Generation, String> {
         match self {
             Provider::Mock { fail_first } => {
                 if *fail_first && tag.ends_with("attempt1") {
+                    let code = if target.is_rust() {
+                        "fn main() { println!(\"{}\", undefined_probe); }\n"
+                    } else {
+                        "fn main() { print(undefined_probe); }\n"
+                    };
                     return Ok(Generation {
-                        code: "fn main() { print(undefined_probe); }\n".to_string(),
+                        code: code.to_string(),
                         input_tokens: 0,
                         output_tokens: 0,
                         generation_ms: 0,
                     });
                 }
+                if target.is_rust() {
+                    let code = task.rust_fixture.as_ref().ok_or_else(|| {
+                        format!("task `{}` has no fixture.rs for the mock provider", task.id)
+                    })?;
+                    return Ok(Generation {
+                        code: code.clone(),
+                        input_tokens: 0,
+                        output_tokens: 0,
+                        generation_ms: 0,
+                    });
+                }
+                let Target::Dyan(variant) = target else {
+                    unreachable!()
+                };
                 let fixture = task.fixture.as_ref().ok_or_else(|| {
                     format!("task `{}` has no fixture.dy for the mock provider", task.id)
                 })?;

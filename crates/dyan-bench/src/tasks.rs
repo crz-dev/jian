@@ -12,6 +12,9 @@ pub struct Task {
     pub start_code: Option<String>,
     /// A known-good English solution, used only by the offline mock provider.
     pub fixture: Option<String>,
+    /// Plain Rust baseline starting code and solution, used by the `rust` target.
+    pub rust_start: Option<String>,
+    pub rust_fixture: Option<String>,
     pub max_attempts: u32,
     pub timeout_ms: u64,
 }
@@ -98,6 +101,25 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         None
     };
 
+    let rust_start_path = dir.join("start.rs");
+    let rust_start = if rust_start_path.exists() {
+        Some(
+            fs::read_to_string(&rust_start_path)
+                .map_err(|e| format!("cannot read {}: {e}", rust_start_path.display()))?,
+        )
+    } else {
+        None
+    };
+    let rust_fixture_path = dir.join("fixture.rs");
+    let rust_fixture = if rust_fixture_path.exists() {
+        Some(
+            fs::read_to_string(&rust_fixture_path)
+                .map_err(|e| format!("cannot read {}: {e}", rust_fixture_path.display()))?,
+        )
+    } else {
+        None
+    };
+
     Ok(Task {
         id,
         title,
@@ -106,6 +128,8 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         expected_lines,
         start_code,
         fixture,
+        rust_start,
+        rust_fixture,
         max_attempts: json.get("max_attempts").and_then(Json::as_u64).unwrap_or(2) as u32,
         timeout_ms: json
             .get("timeout_ms")
