@@ -1,38 +1,64 @@
 use crate::diag::Span;
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     Int,
     Bool,
     Str,
+    List(Box<Type>),
+    Named(String),
     Unit,
 }
 
 impl Type {
-    pub fn name(self) -> &'static str {
-        match self {
-            Type::Int => "int",
-            Type::Bool => "bool",
-            Type::Str => "string",
-            Type::Unit => "unit",
-        }
+    pub fn is_unit(&self) -> bool {
+        matches!(self, Type::Unit)
     }
 
-    pub fn is_unit(self) -> bool {
-        matches!(self, Type::Unit)
+    /// Types that support comparison and can be printed with Display.
+    pub fn is_scalar(&self) -> bool {
+        matches!(self, Type::Int | Type::Bool | Type::Str)
+    }
+
+    /// Types that own heap data and need cloning when moved out of a variable
+    /// or field in generated Rust.
+    pub fn is_owned(&self) -> bool {
+        matches!(self, Type::Str | Type::List(_) | Type::Named(_))
     }
 }
 
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
+        match self {
+            Type::Int => f.write_str("int"),
+            Type::Bool => f.write_str("bool"),
+            Type::Str => f.write_str("string"),
+            Type::List(inner) => write!(f, "[{inner}]"),
+            Type::Named(name) => f.write_str(name),
+            Type::Unit => f.write_str("unit"),
+        }
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Module {
+    pub structs: Vec<StructDecl>,
     pub fns: Vec<FnDecl>,
+}
+
+#[derive(Clone, Debug)]
+pub struct StructDecl {
+    pub name: String,
+    pub fields: Vec<Field>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub name: String,
+    pub ty: Type,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -85,6 +111,11 @@ pub enum StmtKind {
         inclusive: bool,
         body: Vec<Stmt>,
     },
+    ForEach {
+        var: String,
+        iterable: Expr,
+        body: Vec<Stmt>,
+    },
     Return(Option<Expr>),
     Break,
     Continue,
@@ -112,6 +143,13 @@ pub enum ExprKind {
     Bool(bool),
     Str(String),
     Var(String),
+    List(Vec<Expr>),
+    Index(Box<Expr>, Box<Expr>),
+    Field(Box<Expr>, String),
+    StructLit {
+        name: String,
+        fields: Vec<(String, Expr)>,
+    },
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),

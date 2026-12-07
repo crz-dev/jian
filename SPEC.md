@@ -36,9 +36,11 @@ The entry point is always literally `main`, even in the Chinese variant.
 - Integers: decimal digits, optional `_` separators; 64-bit signed range.
 - Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`.
 - Statements end with `;`. Blocks use `{ }`.
-- Full-width CJK punctuation is normalized outside strings: `（），；：。｛｝` and
-  full-width operators (`＝`, `＋`, `！`, ...) are accepted as their ASCII forms.
-  Full-width digits (`０`-`９`) are also accepted outside strings.
+- List syntax uses `[ ]`; field access uses `.`. The range operators are `..` and
+  `..=`.
+- Full-width CJK punctuation is normalized outside strings: `（），；：。｛｝［］`
+  and full-width operators (`＝`, `＋`, `！`, ...) are accepted as their ASCII
+  forms. Full-width digits (`０`-`９`) are also accepted outside strings.
 
 ## Keywords by variant
 
@@ -57,6 +59,7 @@ The entry point is always literally `main`, even in the Chinese variant.
 | continue | `continue` | `续` | `continue` |
 | true / false | `true` / `false` | `真` / `假` | `真` / `假` |
 | print | `print` | `印` | `print` |
+| struct | `struct` | `构` | `struct` |
 | int | `int` | `整` | `整` |
 | bool | `bool` | `布` | `bool` |
 | string | `string` | `串` | `串` |
@@ -67,11 +70,13 @@ and `( ) { } , : ; -> ..`.
 ## Grammar
 
 ```
-file     := fn_decl+
+file     := (struct_decl | fn_decl)+
+struct_decl := "struct" IDENT "{" (field ("," field)* ","?)? "}"
+field    := IDENT ":" type
 fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
 params   := param ("," param)*
 param    := IDENT ":" type
-type     := "int" | "bool" | "string"
+type     := "int" | "bool" | "string" | "[" type "]" | IDENT
 
 block    := "{" stmt* "}"
 stmt     := let_stmt | assign | if_stmt | while_stmt | for_stmt
@@ -82,12 +87,14 @@ assign   := IDENT "=" expr ";"
 if_stmt  := "if" expr block ("else" if_stmt | "else" block)?
 while_stmt := "while" expr block
 for_stmt := "for" IDENT "in" expr (".." | "..=") expr block
+          | "for" IDENT "in" expr block
 return_stmt := "return" expr? ";"
 break_stmt := "break" ";"
 continue_stmt := "continue" ";"
 print_stmt := "print" "(" expr ")" ";"
 ```
 
+The first `for` form is a range. The second iterates an `[int]` list or a string.
 `else if` is written as the two keywords and chains arbitrarily.
 
 ### Expressions
@@ -96,14 +103,25 @@ Precedence, tightest first:
 
 | Level | Operators | Types |
 |---|---|---|
-| primary | literals, variables, calls, `( expr )` | |
+| primary | literals, variables, calls, `( expr )`, `[ ... ]` | |
+| postfix | `expr [ index ]`, `expr . field` | |
 | unary | `!` (bool), `-` (int) | |
 | multiplicative | `* / %` | int |
 | additive | `+ -` | int; `+` also concatenates two strings |
 | comparison | `< <= > >=` | int -> bool |
-| equality | `== !=` | same type -> bool |
+| equality | `== !=` | int/bool/string -> bool |
 | logical and | `&&` | bool |
 | logical or | `\|\|` | bool |
+
+Struct literals use `Name { field: expr, ... }`. A `{` directly after an
+identifier is only a struct literal when the first token inside is
+`field:`. This keeps `if flag { ... }` unambiguous.
+
+```
+list_lit   := "[" (expr ("," expr)* ","?)? "]"
+struct_lit := IDENT "{" IDENT ":" expr ("," IDENT ":" expr)* ","? "}"
+postfix    := primary ("[" expr "]" | "." IDENT)*
+```
 
 Comparisons do not chain. Assignment is a statement, not an expression. There is
 no operator overloading, no implicit conversions, and no truthiness: conditions
@@ -113,28 +131,40 @@ must be `bool`.
 
 | Call | Signature | Rust lowering |
 |---|---|---|
-| `print(x);` (statement) | any non-unit | `println!("{}", x);` |
+| `print(x);` (statement) | any non-unit | `println!`; lists/structs use debug formatting |
 | `len(s)` | `string -> int` | Unicode scalar count |
-| `to_string(x)` | any non-unit -> string | `format!` |
+| `len(xs)` | `[int] -> int` | list length |
+| `to_string(x)` | int/bool/string -> string | `format!` |
 | `char_at(s, i)` | `string, int -> string` | one-character string; empty if out of range |
+| `push(xs, v);` | `[int], int -> unit` | appends; first argument must be a mutable list variable |
 
 ## Semantics
 
-- Static types: `int` (i64), `bool`, `string`, and unit for functions that return
-  nothing. No implicit numeric widening.
+- Static types: `int` (i64), `bool`, `string`, `[int]`, struct names, and unit
+  for functions that return nothing. No implicit numeric widening.
 - `let` bindings are immutable unless declared `mut`. Parameters and `for`
   variables are immutable. Assignment to an immutable binding is an error.
 - Variables are block scoped. Shadowing in an inner block is allowed; redefining
   a name in the same scope is an error.
 - All variables must be initialized at declaration.
 - `for i in a..b` iterates `a` up to but excluding `b` (i64); `a..=b` includes
-  `b`. This is the only loop form besides `while`; `break` and `continue` are
-  available in both.
+  `b`. `for x in xs` iterates the values of an `[int]` list; `for c in s`
+  iterates a string as one-character strings. `break` and `continue` work in all
+  loop forms.
+- Lists hold `int` only for now. Indexing uses zero-based `xs[i]` and panics on
+  an out-of-bounds index (Rust semantics). `push(xs, v)` requires a mutable list
+  variable. Iteration uses a snapshot, so pushing to a list inside its own loop
+  does not change the values already being iterated.
+- Structs are value types. A struct literal must name every field exactly once.
+  Fields are read-only for now; there is no field assignment. Struct equality is
+  not supported. A struct cannot contain itself by value.
 - Functions must return a value of their declared type on every path; `return;`
   is only valid in unit functions. (Path completeness is currently enforced by
   rustc, not by the Dyan checker.)
-- Strings are owned values. The backend clones string variables where needed so
-  Dyan code behaves value-like.
+- Strings, lists and structs are owned values. The backend clones them when
+  needed so Dyan behaves value-like even though generated Rust moves by default.
+- `print` uses debug formatting for lists and structs, and normal display for
+  ints, bools and strings.
 
 ## Canonical IR
 
@@ -188,14 +218,32 @@ Chinese (same program, same IR):
 }
 ```
 
+Lists and structs:
+
+```dyan
+struct Point {
+  x: int,
+  y: int,
+}
+
+fn main() {
+  let mut xs: [int] = [1, 2, 3];
+  push(xs, 4);
+
+  let p: Point = Point { x: xs[0], y: len(xs) };
+  print(p.x + p.y);
+}
+```
+
 ## Known limitations (v0.1)
 
-- No structs, arrays, maps, enums, generics, closures, user-defined types,
-  contracts, or assertions.
+- No arrays other than `[int]`, no lists of strings or structs, no maps, enums,
+  generics, closures, or contracts.
+- No list-element assignment (`xs[i] = v`) and no struct field assignment.
+- Struct fields are read-only; no methods or struct equality.
 - No standard input, file I/O, or command-line arguments.
 - No floating point.
-- No string indexing or slicing; use `char_at(s, i)` one character at a time.
-- No `for` over collections, only integer ranges.
+- No string indexing or slicing; use `char_at(s, i)` or `for c in s`.
 - Function bodies are statement lists; `if` is not an expression.
 - Integer division truncates; division by zero traps at runtime (Rust panic).
 - No module system: one file is one program.

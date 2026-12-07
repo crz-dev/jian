@@ -1,0 +1,9 @@
+{
+  "id": "list_stats",
+  "title": "List statistics",
+  "kind": "implement",
+  "spec": "Write sum_list(xs: [int]) -> int and max_list(xs: [int]) -> int. In main, use the list [4, 8, 15, 16, 23, 42] and print the sum on one line and the maximum on the next line.",
+  "expected_stdout": ["108", "42"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

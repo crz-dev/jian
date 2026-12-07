@@ -1,0 +1,9 @@
+{
+  "id": "debug_list_max",
+  "title": "Fix negative list maximum",
+  "kind": "debug",
+  "spec": "The starting program should print the maximum value of the list [-5, -2, -9], which is -2, but it prints 0. Fix the bug while keeping max_list(xs: [int]) -> int.",
+  "expected_stdout": ["-2"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

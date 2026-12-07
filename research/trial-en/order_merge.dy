@@ -1,0 +1,15 @@
+struct Order {
+  price: int,
+  qty: int,
+}
+
+fn merge(a: Order, b: Order) -> Order {
+  return Order { price: a.price + b.price, qty: a.qty + b.qty };
+}
+
+fn main() {
+  let a: Order = Order { price: 120, qty: 2 };
+  let b: Order = Order { price: 80, qty: 3 };
+  let m: Order = merge(a, b);
+  print(m.price * m.qty);
+}

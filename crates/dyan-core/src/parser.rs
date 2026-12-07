@@ -88,12 +88,17 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_module(&mut self) -> Result<Module, Diag> {
+        let mut structs = Vec::new();
         let mut fns = Vec::new();
         while !matches!(self.peek(), Tok::Eof) {
             if self.eat(Punct::Semi) {
                 continue;
             }
-            fns.push(self.parse_fn()?);
+            if self.at_kw(Keyword::Struct) {
+                structs.push(self.parse_struct()?);
+            } else {
+                fns.push(self.parse_fn()?);
+            }
         }
         if fns.is_empty() {
             return Err(Diag::new(
@@ -101,7 +106,30 @@ impl<'a> Parser<'a> {
                 "a Dyan file needs at least one `fn`",
             ));
         }
-        Ok(Module { fns })
+        Ok(Module { structs, fns })
+    }
+
+    fn parse_struct(&mut self) -> Result<StructDecl, Diag> {
+        let span = self.span();
+        self.bump(); // struct
+        let (name, _) = self.expect_ident()?;
+        self.expect(Punct::LBrace)?;
+        let mut fields = Vec::new();
+        while !self.at(Punct::RBrace) {
+            let (fname, fspan) = self.expect_ident()?;
+            self.expect(Punct::Colon)?;
+            let ty = self.parse_type()?;
+            fields.push(Field {
+                name: fname,
+                ty,
+                span: fspan,
+            });
+            if !self.eat(Punct::Comma) {
+                break;
+            }
+        }
+        self.expect(Punct::RBrace)?;
+        Ok(StructDecl { name, fields, span })
     }
 
     fn parse_fn(&mut self) -> Result<FnDecl, Diag> {
@@ -154,16 +182,22 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type(&mut self) -> Result<Type, Diag> {
+        if self.eat(Punct::LBracket) {
+            let inner = self.parse_type()?;
+            self.expect(Punct::RBracket)?;
+            return Ok(Type::List(Box::new(inner)));
+        }
         let ty = match self.peek() {
             Tok::Kw(Keyword::TypeInt) => Type::Int,
             Tok::Kw(Keyword::TypeBool) => Type::Bool,
             Tok::Kw(Keyword::TypeString) => Type::Str,
+            Tok::Ident(name) => Type::Named(name.clone()),
             other => {
                 return Err(Diag::new(
                     self.span(),
                     format!("expected a type, found {}", other.describe()),
                 )
-                .with_hint("types are int, bool and string"));
+                .with_hint("types are int, bool, string, [int] or a struct name"));
             }
         };
         self.bump();
@@ -238,25 +272,35 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 self.bump();
-                let start = self.parse_expr()?;
-                let inclusive = if self.eat(Punct::DotDotEq) {
-                    true
+                let first = self.parse_expr()?;
+                if self.at(Punct::DotDot) || self.at(Punct::DotDotEq) {
+                    let inclusive = self.eat(Punct::DotDotEq);
+                    if !inclusive {
+                        self.expect(Punct::DotDot)?;
+                    }
+                    let end = self.parse_expr()?;
+                    let body = self.parse_block()?;
+                    Ok(Stmt {
+                        kind: StmtKind::For {
+                            var,
+                            start: first,
+                            end,
+                            inclusive,
+                            body,
+                        },
+                        span,
+                    })
                 } else {
-                    self.expect(Punct::DotDot)?;
-                    false
-                };
-                let end = self.parse_expr()?;
-                let body = self.parse_block()?;
-                Ok(Stmt {
-                    kind: StmtKind::For {
-                        var,
-                        start,
-                        end,
-                        inclusive,
-                        body,
-                    },
-                    span,
-                })
+                    let body = self.parse_block()?;
+                    Ok(Stmt {
+                        kind: StmtKind::ForEach {
+                            var,
+                            iterable: first,
+                            body,
+                        },
+                        span,
+                    })
+                }
             }
             Tok::Kw(Keyword::Return) => {
                 self.bump();
@@ -391,7 +435,25 @@ impl<'a> Parser<'a> {
             let inner = self.parse_unary()?;
             return Ok(self.new_expr(ExprKind::Unary(UnOp::Neg, Box::new(inner)), span));
         }
-        self.parse_primary()
+        self.parse_postfix()
+    }
+
+    fn parse_postfix(&mut self) -> Result<Expr, Diag> {
+        let span = self.span();
+        let mut expr = self.parse_primary()?;
+        loop {
+            if self.eat(Punct::LBracket) {
+                let index = self.parse_expr()?;
+                self.expect(Punct::RBracket)?;
+                expr = self.new_expr(ExprKind::Index(Box::new(expr), Box::new(index)), span);
+            } else if self.eat(Punct::Dot) {
+                let (field, _) = self.expect_ident()?;
+                expr = self.new_expr(ExprKind::Field(Box::new(expr), field), span);
+            } else {
+                break;
+            }
+        }
+        Ok(expr)
     }
 
     fn parse_primary(&mut self) -> Result<Expr, Diag> {
@@ -430,6 +492,8 @@ impl<'a> Parser<'a> {
                     }
                     self.expect(Punct::RParen)?;
                     Ok(self.new_expr(ExprKind::Call(name, args), span))
+                } else if self.at(Punct::LBrace) && self.looks_like_struct_literal() {
+                    self.parse_struct_literal(name, span)
                 } else {
                     Ok(self.new_expr(ExprKind::Var(name), span))
                 }
@@ -440,10 +504,54 @@ impl<'a> Parser<'a> {
                 self.expect(Punct::RParen)?;
                 Ok(inner)
             }
+            Tok::Punct(Punct::LBracket) => {
+                self.bump();
+                let mut items = Vec::new();
+                if !self.at(Punct::RBracket) {
+                    loop {
+                        items.push(self.parse_expr()?);
+                        if !self.eat(Punct::Comma) {
+                            break;
+                        }
+                        if self.at(Punct::RBracket) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Punct::RBracket)?;
+                Ok(self.new_expr(ExprKind::List(items), span))
+            }
             other => Err(Diag::new(
                 span,
                 format!("expected an expression, found {}", other.describe()),
             )),
         }
+    }
+
+    /// A `{` after an identifier is a struct literal only when it starts with
+    /// `field:`. Otherwise it is the block of an `if`/`while`/`for` whose
+    /// condition ends at the identifier.
+    fn looks_like_struct_literal(&self) -> bool {
+        matches!(self.peek_n(1), Tok::Ident(_))
+            && matches!(self.peek_n(2), Tok::Punct(Punct::Colon))
+    }
+
+    fn parse_struct_literal(&mut self, name: String, span: Span) -> Result<Expr, Diag> {
+        self.expect(Punct::LBrace)?;
+        let mut fields = Vec::new();
+        loop {
+            let (field, _) = self.expect_ident()?;
+            self.expect(Punct::Colon)?;
+            let value = self.parse_expr()?;
+            fields.push((field, value));
+            if !self.eat(Punct::Comma) {
+                break;
+            }
+            if self.at(Punct::RBrace) {
+                break;
+            }
+        }
+        self.expect(Punct::RBrace)?;
+        Ok(self.new_expr(ExprKind::StructLit { name, fields }, span))
     }
 }

@@ -1,0 +1,25 @@
+struct Pair {
+  total: int,
+  count: int,
+}
+
+fn sum(xs: [int]) -> int {
+  let mut total: int = 0;
+  for x in xs {
+    total = total + x;
+  }
+  return total;
+}
+
+fn main() {
+  let mut xs: [int] = [1, 2, 3];
+  push(xs, 4);
+
+  let p: Pair = Pair { total: sum(xs), count: len(xs) };
+  print(p.total);
+  print(p.count);
+
+  for c in "dy" {
+    print(c);
+  }
+}

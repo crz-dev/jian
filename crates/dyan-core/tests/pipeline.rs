@@ -46,10 +46,125 @@ fn inclusive_ranges_and_full_width_digits_work() {
 }
 
 #[test]
-fn unsupported_indexing_gets_a_feature_hint() {
+fn string_indexing_gets_a_feature_hint() {
     let errs = compile("fn main() { let s: string = \"ab\"; print(s[0]); }").unwrap_err();
-    assert!(errs[0].message.contains("unexpected character `[`"));
+    assert!(errs[0].message.contains("string indexing"));
     assert!(errs[0].hint.as_deref().unwrap_or("").contains("char_at"));
+}
+
+const COLLECTIONS: &str = r#"
+struct Point {
+  x: int,
+  y: int,
+}
+
+fn total(xs: [int]) -> int {
+  let mut sum: int = 0;
+  for x in xs {
+    sum = sum + x;
+  }
+  return sum;
+}
+
+fn main() {
+  let mut xs: [int] = [1, 2, 3];
+  push(xs, 4);
+  print(len(xs));
+  print(total(xs));
+  print(xs[2]);
+
+  let p: Point = Point { x: 3, y: 4 };
+  print(p.x + p.y);
+  let q: Point = Point { y: p.y, x: p.x };
+  print(q);
+
+  for c in "abc" {
+    print(c);
+  }
+}
+"#;
+
+#[test]
+fn collections_structs_and_string_iteration_round_trip() {
+    let compiled = compile(COLLECTIONS).unwrap();
+    for v in dyan_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "collections round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+        assert!(rendered.contains("Point"));
+    }
+}
+
+#[test]
+fn collections_structs_and_string_iteration_run() {
+    let out = compile_to_rust(COLLECTIONS).unwrap();
+    let dir = std::env::temp_dir().join(format!("dyan-collections-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.rs");
+    let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
+    std::fs::write(&src, &out.rust).unwrap();
+    let status = Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(status.success(), "rustc failed\n{}", out.rust);
+    let run = Command::new(&exe).output().unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(stdout, "4\n10\n3\n7\nPoint { x: 3, y: 4 }\na\nb\nc\n");
+}
+
+#[test]
+fn push_requires_a_mutable_list() {
+    let errs = compile("fn main() { let xs: [int] = [1]; push(xs, 2); print(xs); }").unwrap_err();
+    assert!(errs.iter().any(|e| e.message.contains("immutable")));
+}
+
+#[test]
+fn structs_allow_forward_references_and_nesting() {
+    let src = r#"
+struct Outer { inner: Inner }
+struct Inner { value: int }
+fn main() {
+  let o: Outer = Outer { inner: Inner { value: 7 } };
+  print(o.inner.value);
+}
+"#;
+    compile(src).unwrap();
+}
+
+#[test]
+fn recursive_structs_and_non_int_lists_are_rejected() {
+    let cycle =
+        compile("struct A { b: B }\nstruct B { a: A }\nfn main() { print(1); }").unwrap_err();
+    assert!(cycle.iter().any(|e| e.message.contains("contains itself")));
+
+    let list = compile("fn main() { let xs: [string] = [\"a\"]; print(xs); }").unwrap_err();
+    assert!(list.iter().any(|e| e.message.contains("only `[int]`")));
+}
+
+#[test]
+fn struct_literals_require_every_field() {
+    let errs =
+        compile("struct P { x: int, y: int }\nfn main() { let p: P = P { x: 1 }; print(p.x); }")
+            .unwrap_err();
+    assert!(errs.iter().any(|e| e.message.contains("missing field")));
+}
+
+#[test]
+fn struct_names_cannot_shadow_rust_codegen_types() {
+    let errs = compile("struct String { x: int }\nfn main() { print(1); }").unwrap_err();
+    assert!(errs
+        .iter()
+        .any(|e| e.message.contains("conflicts with a Rust type")));
 }
 
 #[test]

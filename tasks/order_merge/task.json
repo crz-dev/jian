@@ -1,0 +1,9 @@
+{
+  "id": "order_merge",
+  "title": "Merge orders",
+  "kind": "implement",
+  "spec": "Define struct Order { price: int, qty: int } and a function merge(a: Order, b: Order) -> Order that returns a new Order with the price and quantity summed. Create orders (price 120, qty 2) and (price 80, qty 3), merge them, and print the merged price times the merged quantity on one line.",
+  "expected_stdout": ["1000"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

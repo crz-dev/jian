@@ -1,0 +1,9 @@
+{
+  "id": "reverse_string",
+  "title": "Reverse a string",
+  "kind": "implement",
+  "spec": "Write reverse(s: string) -> string that returns the characters of s in reverse order, using a loop over the string. Print the reverse of \"hello\" on one line.",
+  "expected_stdout": ["olleh"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

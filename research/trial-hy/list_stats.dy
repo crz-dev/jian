@@ -1,0 +1,23 @@
+fn sum_list(xs: [整]) -> 整 {
+  let mut total: 整 = 0;
+  for x 于 xs {
+    total = total + x;
+  }
+  return total;
+}
+
+fn max_list(xs: [整]) -> 整 {
+  let mut best: 整 = xs[0];
+  for x 于 xs {
+    if x > best {
+      best = x;
+    }
+  }
+  return best;
+}
+
+fn main() {
+  let xs: [整] = [4, 8, 15, 16, 23, 42];
+  print(sum_list(xs));
+  print(max_list(xs));
+}

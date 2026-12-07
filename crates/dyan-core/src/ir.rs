@@ -9,11 +9,31 @@ use crate::check::Checked;
 pub fn emit(checked: &Checked) -> String {
     let mut out = String::new();
     out.push_str("; dyan-ir v1\n(module\n");
+    for s in &checked.module.structs {
+        emit_struct(&mut out, s, 1);
+    }
     for f in &checked.module.fns {
         emit_fn(&mut out, checked, f, 1);
     }
     out.push_str(")\n");
     out
+}
+
+fn emit_struct(out: &mut String, s: &StructDecl, depth: usize) {
+    out.push_str(&pad(depth));
+    out.push_str("(struct ");
+    out.push_str(&s.name);
+    if s.fields.is_empty() {
+        out.push_str(")\n");
+        return;
+    }
+    out.push('\n');
+    for field in &s.fields {
+        out.push_str(&pad(depth + 1));
+        out.push_str(&format!("(field {} {})\n", field.name, field.ty));
+    }
+    out.push_str(&pad(depth));
+    out.push_str(")\n");
 }
 
 fn pad(depth: usize) -> String {
@@ -29,11 +49,11 @@ fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl, depth: usize) {
         if i > 0 {
             out.push(' ');
         }
-        out.push_str(&format!("({} {})", p.name, p.ty.name()));
+        out.push_str(&format!("({} {})", p.name, p.ty));
     }
     out.push(')');
     out.push(' ');
-    out.push_str(f.ret.name());
+    out.push_str(&format!("{}", f.ret));
     if f.body.is_empty() {
         out.push_str(")\n");
         return;
@@ -61,7 +81,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             }
             out.push_str(name);
             out.push(' ');
-            out.push_str(checked.expr_type(init).name());
+            out.push_str(&format!("{}", checked.expr_type(init)));
             out.push(' ');
             out.push_str(&expr(init));
             out.push_str(")\n");
@@ -142,6 +162,18 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             out.push_str(&pad(depth));
             out.push_str(")\n");
         }
+        StmtKind::ForEach {
+            var,
+            iterable,
+            body,
+        } => {
+            out.push_str(&format!("(foreach {} {}\n", var, expr(iterable)));
+            for s in body {
+                emit_stmt(out, checked, s, depth + 1);
+            }
+            out.push_str(&pad(depth));
+            out.push_str(")\n");
+        }
         StmtKind::Return(value) => match value {
             Some(e) => out.push_str(&format!("(return {})\n", expr(e))),
             None => out.push_str("(return)\n"),
@@ -163,6 +195,29 @@ fn expr(e: &Expr) -> String {
         ExprKind::Bool(b) => format!("(bool {b})"),
         ExprKind::Str(s) => format!("(string \"{}\")", escape_string(s)),
         ExprKind::Var(name) => format!("(var {name})"),
+        ExprKind::List(items) => {
+            let mut s = String::from("(list");
+            for item in items {
+                s.push(' ');
+                s.push_str(&expr(item));
+            }
+            s.push(')');
+            s
+        }
+        ExprKind::Index(list, index) => {
+            format!("(index {} {})", expr(list), expr(index))
+        }
+        ExprKind::Field(object, field) => {
+            format!("(field {} {})", expr(object), field)
+        }
+        ExprKind::StructLit { name, fields } => {
+            let mut s = format!("(new {name}");
+            for (field, value) in fields {
+                s.push_str(&format!(" ({} {})", field, expr(value)));
+            }
+            s.push(')');
+            s
+        }
         ExprKind::Unary(UnOp::Not, inner) => format!("(not {})", expr(inner)),
         ExprKind::Unary(UnOp::Neg, inner) => format!("(neg {})", expr(inner)),
         ExprKind::Binary(op, l, r) => {

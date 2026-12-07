@@ -1,0 +1,15 @@
+构 Order {
+  price: 整,
+  qty: 整,
+}
+
+函 merge(a: Order, b: Order) -> Order {
+  返 Order { price: a.price + b.price, qty: a.qty + b.qty };
+}
+
+函 main() {
+  令 a: Order = Order { price: 120, qty: 2 };
+  令 b: Order = Order { price: 80, qty: 3 };
+  令 m: Order = merge(a, b);
+  印(m.price * m.qty);
+}

@@ -1,0 +1,9 @@
+fn main() {
+  let mut squares: [整] = [];
+  for i 于 1..=10 {
+    if i % 2 == 1 {
+      push(squares, i * i);
+    }
+  }
+  print(squares);
+}

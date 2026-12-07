@@ -1,0 +1,9 @@
+{
+  "id": "odd_squares",
+  "title": "Odd squares",
+  "kind": "implement",
+  "spec": "Build a mutable [int] list containing the squares of the odd numbers from 1 through 10, then print the list on one line. The output should look like [1, 9, 25, 49, 81].",
+  "expected_stdout": ["[1, 9, 25, 49, 81]"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

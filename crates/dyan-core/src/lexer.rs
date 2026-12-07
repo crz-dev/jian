@@ -7,10 +7,13 @@ pub enum Punct {
     RParen,
     LBrace,
     RBrace,
+    LBracket,
+    RBracket,
     Comma,
     Colon,
     Semi,
     Arrow,
+    Dot,
     DotDot,
     DotDotEq,
     Plus,
@@ -37,10 +40,13 @@ impl Punct {
             Punct::RParen => ")",
             Punct::LBrace => "{",
             Punct::RBrace => "}",
+            Punct::LBracket => "[",
+            Punct::RBracket => "]",
             Punct::Comma => ",",
             Punct::Colon => ":",
             Punct::Semi => ";",
             Punct::Arrow => "->",
+            Punct::Dot => ".",
             Punct::DotDot => "..",
             Punct::DotDotEq => "..=",
             Punct::Plus => "+",
@@ -101,6 +107,7 @@ fn keyword_name(k: Keyword) -> &'static str {
         Keyword::True => "true",
         Keyword::False => "false",
         Keyword::Print => "print",
+        Keyword::Struct => "struct",
         Keyword::TypeInt => "int",
         Keyword::TypeBool => "bool",
         Keyword::TypeString => "string",
@@ -124,6 +131,8 @@ fn normalize(c: char) -> char {
         '）' => ')',
         '｛' => '{',
         '｝' => '}',
+        '［' | '【' => '[',
+        '］' | '】' => ']',
         '＋' => '+',
         '－' => '-',
         '＊' => '*',
@@ -236,6 +245,8 @@ impl Lexer {
                 ')' => Punct::RParen,
                 '{' => Punct::LBrace,
                 '}' => Punct::RBrace,
+                '[' => Punct::LBracket,
+                ']' => Punct::RBracket,
                 ',' => Punct::Comma,
                 ':' => Punct::Colon,
                 ';' => Punct::Semi,
@@ -313,16 +324,12 @@ impl Lexer {
                             Punct::DotDot
                         }
                     } else {
-                        return Err(Diag::new(span, "unexpected `.`")
-                            .with_hint("the only dot forms are `..` and `..=`"));
+                        Punct::Dot
                     }
                 }
                 other => {
                     let diag = Diag::new(span, format!("unexpected character `{other}`"));
                     let diag = match other {
-                        '[' | ']' => diag.with_hint(
-                            "arrays and indexing are not supported; use `char_at(s, i)` for strings",
-                        ),
                         '\'' => diag.with_hint(
                             "character literals are not supported; use a double-quoted string and `char_at(s, i)`",
                         ),

@@ -4,25 +4,34 @@ use dyan_core::{compile, render};
 use crate::tasks::Task;
 
 const EXAMPLE: &str = r#"
+struct Pair {
+  left: int,
+  right: int,
+}
+
 fn add(a: int, b: int) -> int {
   return a + b;
 }
+
 fn main() {
-  let mut total: int = 0;
-  for i in 1..4 {
-    total = total + add(i, i);
+  let mut nums: [int] = [1, 2, 3];
+  push(nums, 4);
+  let p: Pair = Pair { left: nums[0], right: len(nums) };
+  for n in nums {
+    print(add(n, p.left) + p.right);
   }
-  if total > 10 {
+  for c in "ab" {
+    print(c);
+  }
+  if p.right > 3 {
     print("big");
-  } else {
-    print(total);
   }
 }
 "#;
 
 fn keywords(v: &Variant) -> String {
     format!(
-        "fn={} let={} mut={} if={} else={} while={} for={} in={} return={} break={} continue={} true={} false={} print={} int={} bool={} string={}",
+        "fn={} let={} mut={} if={} else={} while={} for={} in={} return={} break={} continue={} true={} false={} print={} struct={} int={} bool={} string={}",
         v.spell(Keyword::Fn),
         v.spell(Keyword::Let),
         v.spell(Keyword::Mut),
@@ -37,6 +46,7 @@ fn keywords(v: &Variant) -> String {
         v.spell(Keyword::True),
         v.spell(Keyword::False),
         v.spell(Keyword::Print),
+        v.spell(Keyword::Struct),
         v.spell(Keyword::TypeInt),
         v.spell(Keyword::TypeBool),
         v.spell(Keyword::TypeString),
@@ -66,14 +76,19 @@ pub fn initial(task: &Task, v: &Variant) -> String {
     p.push_str("Rules:\n");
     p.push_str("- Entry point is always `fn main() { ... }`; the name `main` is literal in every variant.\n");
     p.push_str("- Statements end with `;`; blocks use `{ }`.\n");
-    p.push_str("- Types are int (64-bit), bool and string. There are no implicit conversions.\n");
+    p.push_str("- Types are int (64-bit), bool, string, `[int]` lists, and struct names. There are no implicit conversions.\n");
     p.push_str("- `let` bindings are immutable unless declared `let mut`.\n");
-    p.push_str("- Conditions must be bool. `for i in a..b` iterates from a to b-1.\n");
+    p.push_str(
+        "- Conditions must be bool. `for i in a..b` iterates from a to b-1; `a..=b` includes b.\n",
+    );
     p.push_str("- Functions: `fn name(a: int) -> int { return a; }`; omit `-> T` if there is no return value.\n");
+    p.push_str("- Lists: `[1, 2, 3]`, `xs[0]`, `len(xs)`, `for x in xs`. `push(xs, value);` needs a mutable list.\n");
+    p.push_str("- Strings: `for c in s` yields one-character strings; `char_at(s, i)` also returns one character.\n");
+    p.push_str("- Structs: `struct Point { x: int, y: int }`, `Point { x: 1, y: 2 }`, `p.x`. Struct literals need every field.\n");
     p.push_str(
         "- Operators: + - * / % == != < <= > >= && || !  (`+` also concatenates two strings).\n",
     );
-    p.push_str("- Builtins: `print(x);`, `len(s)`, `to_string(x)`, `char_at(s, i)`. No arrays, structs, floats or file I/O.\n\n");
+    p.push_str("- Builtins: `print(x);`, `len(s)`, `to_string(x)`, `char_at(s, i)`, `push(xs, v);`. No floats, maps or file I/O.\n\n");
     p.push_str(&format!(
         "Variant: {} ({}). Use exactly these keyword spellings:\n{}\n",
         v.id,
@@ -141,7 +156,8 @@ mod tests {
                 )
             });
             assert!(keywords(v).contains(v.spell(Keyword::Fn)));
-            assert!(src.contains(v.spell(Keyword::If)));
+            assert!(src.contains(v.spell(Keyword::Struct)));
+            assert!(src.contains(v.spell(Keyword::For)));
         }
     }
 }

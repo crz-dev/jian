@@ -1,0 +1,13 @@
+fn max_list(xs: [int]) -> int {
+  let mut best: int = xs[0];
+  for x in xs {
+    if x > best {
+      best = x;
+    }
+  }
+  return best;
+}
+
+fn main() {
+  print(max_list([-5, -2, -9]));
+}

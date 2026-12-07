@@ -1,0 +1,11 @@
+fn reverse(s: string) -> string {
+  let mut out: string = "";
+  for c in s {
+    out = c + out;
+  }
+  return out;
+}
+
+fn main() {
+  print(reverse("hello"));
+}

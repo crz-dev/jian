@@ -8,11 +8,30 @@ pub fn emit(checked: &Checked) -> String {
     out.push_str(
         "#![allow(unused_variables, unused_mut, unused_must_use, dead_code, non_snake_case, unused_parens)]\n\n",
     );
+    for s in &checked.module.structs {
+        emit_struct(&mut out, s);
+        out.push('\n');
+    }
     for f in &checked.module.fns {
         emit_fn(&mut out, checked, f);
         out.push('\n');
     }
     out
+}
+
+fn emit_struct(out: &mut String, s: &StructDecl) {
+    out.push_str("#[derive(Clone, Debug)]\n");
+    out.push_str("struct ");
+    out.push_str(&ident(&s.name));
+    out.push_str(" {\n");
+    for field in &s.fields {
+        out.push_str("    ");
+        out.push_str(&ident(&field.name));
+        out.push_str(": ");
+        out.push_str(&rust_type(&field.ty));
+        out.push_str(",\n");
+    }
+    out.push_str("}\n");
 }
 
 fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
@@ -25,12 +44,12 @@ fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
         }
         out.push_str(&ident(&p.name));
         out.push_str(": ");
-        out.push_str(rust_type(p.ty));
+        out.push_str(&rust_type(&p.ty));
     }
     out.push(')');
-    if f.ret != Type::Unit {
+    if !matches!(f.ret, Type::Unit) {
         out.push_str(" -> ");
-        out.push_str(rust_type(f.ret));
+        out.push_str(&rust_type(&f.ret));
     }
     out.push_str(" {\n");
     for s in &f.body {
@@ -48,7 +67,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             ty,
             init,
         } => {
-            let resolved = ty.unwrap_or_else(|| checked.expr_type(init));
+            let resolved = ty.clone().unwrap_or_else(|| checked.expr_type(init));
             out.push_str(&pad);
             out.push_str("let ");
             if *mutable {
@@ -56,7 +75,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             }
             out.push_str(&ident(name));
             out.push_str(": ");
-            out.push_str(rust_type(resolved));
+            out.push_str(&rust_type(&resolved));
             out.push_str(" = ");
             out.push_str(&owned_expr(checked, init));
             out.push_str(";\n");
@@ -117,6 +136,34 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             out.push_str(&pad);
             out.push_str("}\n");
         }
+        StmtKind::ForEach {
+            var,
+            iterable,
+            body,
+        } => {
+            out.push_str(&pad);
+            out.push_str("for ");
+            out.push_str(&ident(var));
+            out.push_str(" in ");
+            match checked.expr_type(iterable) {
+                Type::List(_) => {
+                    out.push_str(&format!("({}).clone()", expr(checked, iterable)));
+                }
+                Type::Str => {
+                    out.push_str(&format!(
+                        "({}).clone().chars().map(|c| c.to_string())",
+                        expr(checked, iterable)
+                    ));
+                }
+                _ => out.push_str(&expr(checked, iterable)),
+            }
+            out.push_str(" {\n");
+            for s in body {
+                emit_stmt(out, checked, s, depth + 1);
+            }
+            out.push_str(&pad);
+            out.push_str("}\n");
+        }
         StmtKind::Return(value) => {
             out.push_str(&pad);
             match value {
@@ -138,7 +185,12 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
         }
         StmtKind::Print(value) => {
             out.push_str(&pad);
-            out.push_str("println!(\"{}\", ");
+            match checked.expr_type(value) {
+                Type::List(_) | Type::Named(_) => {
+                    out.push_str("println!(\"{:?}\", ");
+                }
+                _ => out.push_str("println!(\"{}\", "),
+            }
             out.push_str(&expr(checked, value));
             out.push_str(");\n");
         }
@@ -164,25 +216,20 @@ fn emit_else(out: &mut String, checked: &Checked, branch: &Option<ElseBranch>, d
         }
         ElseBranch::ElseIf(stmt) => {
             out.push_str(" else ");
-            // `emit_stmt` writes its own indentation; strip it so we produce
-            // `} else if ...` rather than `} else     if ...`.
             let mut inner = String::new();
             emit_stmt(&mut inner, checked, stmt, depth);
-            let trimmed = inner.trim_start();
-            out.push_str(trimmed.trim_end());
+            out.push_str(inner.trim_start().trim_end());
         }
     }
 }
 
 /// Expressions in "owned" positions (let, assign, call arguments, return).
-/// Strings are cloned from variables so the generated Rust does not accidentally
-/// move a value the Dyan program still uses.
+/// Heap-owned values are cloned when they come from a variable or field so the
+/// generated Rust does not accidentally move something Dyan still uses.
 fn owned_expr(checked: &Checked, e: &Expr) -> String {
     let ty = checked.expr_type(e);
-    if ty == Type::Str {
-        if let ExprKind::Var(name) = &e.kind {
-            return format!("{}.clone()", ident(name));
-        }
+    if ty.is_owned() && matches!(e.kind, ExprKind::Var(_) | ExprKind::Field(_, _)) {
+        return format!("{}.clone()", expr(checked, e));
     }
     expr(checked, e)
 }
@@ -193,6 +240,43 @@ fn expr(checked: &Checked, e: &Expr) -> String {
         ExprKind::Bool(b) => b.to_string(),
         ExprKind::Str(s) => format!("String::from(\"{}\")", escape_string(s)),
         ExprKind::Var(name) => ident(name),
+        ExprKind::List(items) => {
+            if items.is_empty() {
+                return "Vec::<i64>::new()".to_string();
+            }
+            let mut s = String::from("vec![");
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    s.push_str(", ");
+                }
+                s.push_str(&owned_expr(checked, item));
+            }
+            s.push(']');
+            s
+        }
+        ExprKind::Index(list, index) => {
+            format!(
+                "({})[({}) as usize]",
+                expr(checked, list),
+                expr(checked, index)
+            )
+        }
+        ExprKind::Field(object, field) => {
+            format!("({}).{}", expr(checked, object), ident(field))
+        }
+        ExprKind::StructLit { name, fields } => {
+            let mut s = format!("{} {{ ", ident(name));
+            for (i, (field, value)) in fields.iter().enumerate() {
+                if i > 0 {
+                    s.push_str(", ");
+                }
+                s.push_str(&ident(field));
+                s.push_str(": ");
+                s.push_str(&owned_expr(checked, value));
+            }
+            s.push_str(" }");
+            s
+        }
         ExprKind::Unary(op, inner) => match op {
             UnOp::Not => format!("(!{})", expr(checked, inner)),
             UnOp::Neg => format!("(-{})", expr(checked, inner)),
@@ -214,13 +298,23 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             }
         }
         ExprKind::Call(name, args) => match name.as_str() {
-            "len" => format!("({}.chars().count() as i64)", expr(checked, &args[0])),
+            "len" => match checked.expr_type(&args[0]) {
+                Type::List(_) => format!("({}).len() as i64", expr(checked, &args[0])),
+                _ => format!("({}.chars().count() as i64)", expr(checked, &args[0])),
+            },
             "to_string" => format!("format!(\"{{}}\", {})", expr(checked, &args[0])),
             "char_at" => format!(
                 "{}.chars().nth({} as usize).map(|c| c.to_string()).unwrap_or_default()",
                 expr(checked, &args[0]),
                 expr(checked, &args[1])
             ),
+            "push" => {
+                let list = match &args[0].kind {
+                    ExprKind::Var(name) => ident(name),
+                    _ => expr(checked, &args[0]),
+                };
+                format!("{}.push({})", list, owned_expr(checked, &args[1]))
+            }
             _ => {
                 let mut s = String::new();
                 s.push_str(&ident(name));
@@ -238,12 +332,14 @@ fn expr(checked: &Checked, e: &Expr) -> String {
     }
 }
 
-fn rust_type(ty: Type) -> &'static str {
+fn rust_type(ty: &Type) -> String {
     match ty {
-        Type::Int => "i64",
-        Type::Bool => "bool",
-        Type::Str => "String",
-        Type::Unit => "()",
+        Type::Int => "i64".to_string(),
+        Type::Bool => "bool".to_string(),
+        Type::Str => "String".to_string(),
+        Type::List(inner) => format!("Vec<{}>", rust_type(inner)),
+        Type::Named(name) => ident(name),
+        Type::Unit => "()".to_string(),
     }
 }
 

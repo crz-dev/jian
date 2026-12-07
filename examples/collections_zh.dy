@@ -1,0 +1,25 @@
+构 Pair {
+  total: 整,
+  count: 整,
+}
+
+函 求和(xs: [整]) -> 整 {
+  令 变 总: 整 = 0;
+  逐 x 于 xs {
+    总 = 总 + x;
+  }
+  返 总;
+}
+
+函 main() {
+  令 变 xs: [整] = [1, 2, 3];
+  push(xs, 4);
+
+  令 p: Pair = Pair { total: 求和(xs), count: len(xs) };
+  印(p.total);
+  印(p.count);
+
+  逐 c 于 "dy" {
+    印(c);
+  }
+}

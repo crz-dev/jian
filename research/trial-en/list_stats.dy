@@ -1,0 +1,23 @@
+fn sum_list(xs: [int]) -> int {
+  let mut total: int = 0;
+  for x in xs {
+    total = total + x;
+  }
+  return total;
+}
+
+fn max_list(xs: [int]) -> int {
+  let mut best: int = xs[0];
+  for x in xs {
+    if x > best {
+      best = x;
+    }
+  }
+  return best;
+}
+
+fn main() {
+  let xs: [int] = [4, 8, 15, 16, 23, 42];
+  print(sum_list(xs));
+  print(max_list(xs));
+}

@@ -1,0 +1,9 @@
+fn main() {
+  let mut out: [int] = [];
+  for x in 1..=10 {
+    if x % 2 == 1 {
+      push(out, x * x);
+    }
+  }
+  print(out);
+}

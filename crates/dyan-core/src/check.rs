@@ -1,6 +1,6 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A successfully checked module plus the resolved type of every expression.
 #[derive(Clone, Debug)]
@@ -13,7 +13,7 @@ impl Checked {
     pub fn expr_type(&self, expr: &Expr) -> Type {
         self.expr_types
             .get(expr.id as usize)
-            .copied()
+            .cloned()
             .unwrap_or(Type::Unit)
     }
 }
@@ -24,7 +24,21 @@ struct FnSig {
     ret: Type,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
+struct StructInfo {
+    fields: Vec<(String, Type)>,
+}
+
+impl StructInfo {
+    fn field(&self, name: &str) -> Option<&Type> {
+        self.fields
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, ty)| ty)
+    }
+}
+
+#[derive(Clone, Debug)]
 struct Var {
     ty: Type,
     mutable: bool,
@@ -33,6 +47,7 @@ struct Var {
 pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
     let mut checker = Checker {
         fns: HashMap::new(),
+        structs: HashMap::new(),
         scopes: Vec::new(),
         types: Vec::new(),
         errors: Vec::new(),
@@ -40,22 +55,89 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         loop_depth: 0,
     };
 
+    // First reserve every struct and function name, so field and parameter
+    // types can refer forward without ordering rules.
+    for s in &module.structs {
+        if matches!(
+            s.name.as_str(),
+            "String"
+                | "Vec"
+                | "Box"
+                | "Option"
+                | "Result"
+                | "Clone"
+                | "Debug"
+                | "i32"
+                | "i64"
+                | "u32"
+                | "u64"
+                | "usize"
+                | "f64"
+                | "str"
+                | "char"
+        ) {
+            checker.error(
+                s.span,
+                format!(
+                    "struct name `{}` conflicts with a Rust type used by codegen",
+                    s.name
+                ),
+            );
+        }
+        if checker.structs.contains_key(&s.name) {
+            checker.error(s.span, format!("struct `{}` is defined twice", s.name));
+        } else {
+            checker
+                .structs
+                .insert(s.name.clone(), StructInfo { fields: Vec::new() });
+        }
+    }
     for f in &module.fns {
-        if matches!(f.name.as_str(), "len" | "to_string" | "char_at") {
+        if matches!(f.name.as_str(), "len" | "to_string" | "char_at" | "push") {
             checker.error(
                 f.span,
                 format!("`{}` is a builtin and cannot be redefined", f.name),
             );
             continue;
         }
+        if checker.structs.contains_key(&f.name) {
+            checker.error(
+                f.span,
+                format!("`{}` is already used as a struct name", f.name),
+            );
+        }
         let sig = FnSig {
-            params: f.params.iter().map(|p| p.ty).collect(),
-            ret: f.ret,
+            params: f.params.iter().map(|p| p.ty.clone()).collect(),
+            ret: f.ret.clone(),
         };
         if checker.fns.insert(f.name.clone(), sig).is_some() {
             checker.error(f.span, format!("function `{}` is defined twice", f.name));
         }
     }
+
+    // Resolve struct fields now that all names exist.
+    for s in &module.structs {
+        let mut fields = Vec::new();
+        let mut seen = HashSet::new();
+        for field in &s.fields {
+            if !seen.insert(field.name.clone()) {
+                checker.error(
+                    field.span,
+                    format!(
+                        "field `{}` appears more than once in `{}`",
+                        field.name, s.name
+                    ),
+                );
+            }
+            if let Some(ty) = checker.resolve_type(&field.ty, field.span) {
+                fields.push((field.name.clone(), ty));
+            }
+        }
+        if let Some(info) = checker.structs.get_mut(&s.name) {
+            info.fields = fields;
+        }
+    }
+    checker.check_struct_cycles(&module.structs);
 
     if !checker.fns.contains_key("main") {
         checker.error(Span::new(1, 1), "missing entry point `fn main()`");
@@ -77,6 +159,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
 
 struct Checker {
     fns: HashMap<String, FnSig>,
+    structs: HashMap<String, StructInfo>,
     scopes: Vec<HashMap<String, Var>>,
     types: Vec<Type>,
     errors: Vec<Diag>,
@@ -93,8 +176,64 @@ impl Checker {
         self.errors.push(Diag::new(span, message).with_hint(hint));
     }
 
+    fn resolve_type(&mut self, ty: &Type, span: Span) -> Option<Type> {
+        match ty {
+            Type::Int | Type::Bool | Type::Str | Type::Unit => Some(ty.clone()),
+            Type::List(inner) => {
+                let inner = self.resolve_type(inner, span)?;
+                if inner != Type::Int {
+                    self.error(
+                        span,
+                        format!("only `[int]` lists are supported for now, found `[{inner}]`"),
+                    );
+                    return Some(Type::List(Box::new(Type::Int)));
+                }
+                Some(Type::List(Box::new(Type::Int)))
+            }
+            Type::Named(name) => {
+                if self.structs.contains_key(name) {
+                    Some(Type::Named(name.clone()))
+                } else {
+                    self.error(span, format!("unknown type `{name}`"));
+                    None
+                }
+            }
+        }
+    }
+
+    fn check_struct_cycles(&mut self, structs: &[StructDecl]) {
+        let mut reported = HashSet::new();
+        for s in structs {
+            let mut visiting = HashSet::new();
+            if self.struct_has_cycle(&s.name, &mut visiting) && reported.insert(s.name.clone()) {
+                self.error(
+                    s.span,
+                    format!("struct `{}` contains itself by value", s.name),
+                );
+            }
+        }
+    }
+
+    fn struct_has_cycle(&self, name: &str, visiting: &mut HashSet<String>) -> bool {
+        if !visiting.insert(name.to_string()) {
+            return true;
+        }
+        let Some(info) = self.structs.get(name) else {
+            return false;
+        };
+        for (_, ty) in &info.fields {
+            if let Type::Named(field) = ty {
+                if self.struct_has_cycle(field, visiting) {
+                    return true;
+                }
+            }
+        }
+        visiting.remove(name);
+        false
+    }
+
     fn check_fn(&mut self, f: &FnDecl) {
-        self.ret = f.ret;
+        self.ret = self.resolve_type(&f.ret, f.span).unwrap_or(Type::Unit);
         self.loop_depth = 0;
         self.scopes.clear();
         self.scopes.push(HashMap::new());
@@ -106,13 +245,11 @@ impl Checker {
                     format!("parameter `{}` appears more than once", p.name),
                 );
             }
-            self.scopes.last_mut().unwrap().insert(
-                p.name.clone(),
-                Var {
-                    ty: p.ty,
-                    mutable: false,
-                },
-            );
+            let ty = self.resolve_type(&p.ty, p.span).unwrap_or(Type::Int);
+            self.scopes
+                .last_mut()
+                .unwrap()
+                .insert(p.name.clone(), Var { ty, mutable: false });
         }
         self.check_stmts(&f.body);
         self.scopes.clear();
@@ -121,10 +258,10 @@ impl Checker {
             if !f.params.is_empty() {
                 self.error(f.span, "`main` cannot take parameters yet");
             }
-            if f.ret != Type::Unit {
+            if !matches!(self.ret, Type::Unit) {
                 self.error(
                     f.span,
-                    format!("`main` must not return a value (found `{}`)", f.ret),
+                    format!("`main` must not return a value (found `{}`)", self.ret),
                 );
             }
         }
@@ -148,18 +285,20 @@ impl Checker {
             } => {
                 let init_ty = self.check_expr(init);
                 let final_ty = match ty {
-                    Some(ann) => {
-                        if *ann != init_ty {
-                            self.error(
-                                init.span,
-                                format!(
-                                    "`{name}` is declared as `{}` but its value is `{}`",
-                                    ann, init_ty
-                                ),
-                            );
+                    Some(ann) => match self.resolve_type(ann, stmt.span) {
+                        Some(ann_ty) => {
+                            if ann_ty != init_ty {
+                                self.error(
+                                    init.span,
+                                    format!(
+                                        "`{name}` is declared as `{ann_ty}` but its value is `{init_ty}`"
+                                    ),
+                                );
+                            }
+                            ann_ty
                         }
-                        *ann
-                    }
+                        None => init_ty,
+                    },
                     None => init_ty,
                 };
                 if final_ty.is_unit() {
@@ -169,8 +308,10 @@ impl Checker {
                     );
                 }
                 if self.scopes.last().unwrap().contains_key(name) {
-                    let span = stmt.span;
-                    self.error(span, format!("`{name}` is already defined in this scope"));
+                    self.error(
+                        stmt.span,
+                        format!("`{name}` is already defined in this scope"),
+                    );
                 } else {
                     self.scopes.last_mut().unwrap().insert(
                         name.clone(),
@@ -195,7 +336,7 @@ impl Checker {
                         if var.ty != value_ty {
                             self.error(
                                 value.span,
-                                format!("`{name}` is `{}` but the value is `{}`", var.ty, value_ty),
+                                format!("`{name}` is `{}` but the value is `{value_ty}`", var.ty),
                             );
                         }
                     }
@@ -212,10 +353,7 @@ impl Checker {
                 if let Some(branch) = else_body {
                     match branch {
                         ElseBranch::Else(body) => self.check_stmts(body),
-                        ElseBranch::ElseIf(s) => {
-                            // Share the enclosing scope for the nested if.
-                            self.check_stmt(s);
-                        }
+                        ElseBranch::ElseIf(s) => self.check_stmt(s),
                     }
                 }
             }
@@ -259,29 +397,62 @@ impl Checker {
                 self.loop_depth -= 1;
                 self.scopes.pop();
             }
-            StmtKind::Return(value) => match (value, self.ret) {
-                (None, Type::Unit) => {}
-                (Some(e), ret) => {
-                    let ty = self.check_expr(e);
-                    if ret.is_unit() {
+            StmtKind::ForEach {
+                var,
+                iterable,
+                body,
+            } => {
+                let iter_ty = self.check_expr(iterable);
+                let item_ty = match &iter_ty {
+                    Type::List(inner) if **inner == Type::Int => Type::Int,
+                    Type::Str => Type::Str,
+                    _ => {
+                        self.error(
+                            iterable.span,
+                            format!("cannot iterate `{iter_ty}`; expected `[int]` or `string`"),
+                        );
+                        Type::Int
+                    }
+                };
+                self.scopes.push(HashMap::new());
+                self.scopes.last_mut().unwrap().insert(
+                    var.clone(),
+                    Var {
+                        ty: item_ty,
+                        mutable: false,
+                    },
+                );
+                self.loop_depth += 1;
+                self.check_stmts(body);
+                self.loop_depth -= 1;
+                self.scopes.pop();
+            }
+            StmtKind::Return(value) => {
+                let ret = self.ret.clone();
+                match (value, &ret) {
+                    (None, Type::Unit) => {}
+                    (Some(e), ret) => {
+                        let ty = self.check_expr(e);
+                        if ret.is_unit() {
+                            self.error(
+                                stmt.span,
+                                "this function returns no value, but `return` has one",
+                            );
+                        } else if ty != *ret {
+                            self.error(
+                                e.span,
+                                format!("returning `{ty}` from a function declared `{ret}`"),
+                            );
+                        }
+                    }
+                    (None, ret) => {
                         self.error(
                             stmt.span,
-                            "this function returns no value, but `return` has one",
-                        );
-                    } else if ty != ret {
-                        self.error(
-                            e.span,
-                            format!("returning `{ty}` from a function declared `{ret}`"),
+                            format!("this function must return a value of type `{ret}`"),
                         );
                     }
                 }
-                (None, ret) => {
-                    self.error(
-                        stmt.span,
-                        format!("this function must return a value of type `{ret}`"),
-                    );
-                }
-            },
+            }
             StmtKind::Break => {
                 if self.loop_depth == 0 {
                     self.error(stmt.span, "`break` is only valid inside a loop");
@@ -312,7 +483,7 @@ impl Checker {
     }
 
     fn lookup(&self, name: &str) -> Option<Var> {
-        self.scopes.iter().rev().find_map(|s| s.get(name).copied())
+        self.scopes.iter().rev().find_map(|s| s.get(name).cloned())
     }
 
     fn set_type(&mut self, expr: &Expr, ty: Type) -> Type {
@@ -320,7 +491,7 @@ impl Checker {
         if self.types.len() <= idx {
             self.types.resize(idx + 1, Type::Unit);
         }
-        self.types[idx] = ty;
+        self.types[idx] = ty.clone();
         ty
     }
 
@@ -336,6 +507,117 @@ impl Checker {
                     Type::Int
                 }
             },
+            ExprKind::List(items) => {
+                for item in items {
+                    let item_ty = self.check_expr(item);
+                    if item_ty != Type::Int {
+                        self.error(
+                            item.span,
+                            format!("list elements must be `int`, found `{item_ty}`"),
+                        );
+                    }
+                }
+                Type::List(Box::new(Type::Int))
+            }
+            ExprKind::Index(list, index) => {
+                let list_ty = self.check_expr(list);
+                let index_ty = self.check_expr(index);
+                if index_ty != Type::Int {
+                    self.error(
+                        index.span,
+                        format!("list index must be `int`, found `{index_ty}`"),
+                    );
+                }
+                match &list_ty {
+                    Type::List(inner) if **inner == Type::Int => Type::Int,
+                    Type::Str => {
+                        self.hint_error(
+                            expr.span,
+                            "string indexing is not supported",
+                            "use `char_at(s, i)` for one character",
+                        );
+                        Type::Int
+                    }
+                    _ => {
+                        self.error(
+                            list.span,
+                            format!("cannot index `{list_ty}`; expected `[int]`"),
+                        );
+                        Type::Int
+                    }
+                }
+            }
+            ExprKind::Field(object, field) => {
+                let object_ty = self.check_expr(object);
+                match &object_ty {
+                    Type::Named(name) => {
+                        let field_ty = self
+                            .structs
+                            .get(name)
+                            .and_then(|info| info.field(field))
+                            .cloned();
+                        match field_ty {
+                            Some(ty) => ty,
+                            None => {
+                                self.error(
+                                    expr.span,
+                                    format!("struct `{name}` has no field `{field}`"),
+                                );
+                                Type::Int
+                            }
+                        }
+                    }
+                    _ => {
+                        self.error(
+                            object.span,
+                            format!("field access needs a struct, found `{object_ty}`"),
+                        );
+                        Type::Int
+                    }
+                }
+            }
+            ExprKind::StructLit { name, fields } => {
+                let info = self.structs.get(name).cloned();
+                let Some(info) = info else {
+                    self.error(expr.span, format!("unknown struct `{name}`"));
+                    for (_, value) in fields {
+                        self.check_expr(value);
+                    }
+                    return self.set_type(expr, Type::Int);
+                };
+                let mut seen = HashSet::new();
+                for (field, value) in fields {
+                    if !seen.insert(field.clone()) {
+                        self.error(value.span, format!("field `{field}` is set more than once"));
+                    }
+                    let value_ty = self.check_expr(value);
+                    match info.field(field) {
+                        Some(expected) => {
+                            if *expected != value_ty {
+                                self.error(
+                                    value.span,
+                                    format!(
+                                        "field `{field}` of `{name}` must be `{expected}`, found `{value_ty}`"
+                                    ),
+                                );
+                            }
+                        }
+                        None => self.error(
+                            value.span,
+                            format!("struct `{name}` has no field `{field}`"),
+                        ),
+                    }
+                }
+                for (field, _) in &info.fields {
+                    if !seen.contains(field) {
+                        self.error(
+                            expr.span,
+                            format!("missing field `{field}` for struct `{name}`"),
+                        );
+                    }
+                }
+                Type::Named(name.clone())
+            }
             ExprKind::Unary(op, inner) => {
                 let inner_ty = self.check_expr(inner);
                 match op {
@@ -380,6 +662,11 @@ impl Checker {
                                     "cannot compare `{lt}` with `{rt}` using `{}`",
                                     op.symbol()
                                 ),
+                            );
+                        } else if !lt.is_scalar() {
+                            self.error(
+                                expr.span,
+                                format!("cannot compare values of type `{lt}` yet"),
                             );
                         }
                         Type::Bool
@@ -436,10 +723,13 @@ impl Checker {
             "len" => {
                 if arg_types.len() != 1 {
                     self.error(expr.span, "`len` takes exactly one argument");
-                } else if arg_types[0] != Type::Str {
+                } else if !matches!(arg_types[0], Type::Str | Type::List(_)) {
                     self.error(
                         args[0].span,
-                        format!("`len` needs a `string`, found `{}`", arg_types[0]),
+                        format!(
+                            "`len` needs a `string` or `[int]`, found `{}`",
+                            arg_types[0]
+                        ),
                     );
                 }
                 Type::Int
@@ -447,8 +737,11 @@ impl Checker {
             "to_string" => {
                 if arg_types.len() != 1 {
                     self.error(expr.span, "`to_string` takes exactly one argument");
-                } else if arg_types[0].is_unit() {
-                    self.error(args[0].span, "`to_string` cannot convert a unit value");
+                } else if !arg_types[0].is_scalar() {
+                    self.error(
+                        args[0].span,
+                        format!("`to_string` cannot convert `{}`", arg_types[0]),
+                    );
                 }
                 Type::Str
             }
@@ -470,6 +763,41 @@ impl Checker {
                     }
                 }
                 Type::Str
+            }
+            "push" => {
+                if arg_types.len() != 2 {
+                    self.error(expr.span, "`push` takes exactly two arguments");
+                } else {
+                    let ok_list = arg_types[0] == Type::List(Box::new(Type::Int));
+                    if !ok_list {
+                        self.error(
+                            args[0].span,
+                            format!("`push` needs a `[int]`, found `{}`", arg_types[0]),
+                        );
+                    }
+                    if arg_types[1] != Type::Int {
+                        self.error(
+                            args[1].span,
+                            format!("`push` value must be `int`, found `{}`", arg_types[1]),
+                        );
+                    }
+                    match &args[0].kind {
+                        ExprKind::Var(var) => match self.lookup(var) {
+                            Some(v) if !v.mutable => self.hint_error(
+                                args[0].span,
+                                format!("cannot push to immutable `{var}`"),
+                                "declare the list with `let mut`",
+                            ),
+                            None => {}
+                            _ => {}
+                        },
+                        _ => self.error(
+                            args[0].span,
+                            "`push` needs a mutable list variable as its first argument",
+                        ),
+                    }
+                }
+                Type::Unit
             }
             _ => {
                 let Some(sig) = self.fns.get(name).cloned() else {
