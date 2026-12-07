@@ -1,315 +1,201 @@
 # Dyan
 
-Dyan is an experimental programming language for finding out which code
-representations help AI models write, understand, modify and debug programs.
+Dyan is a small programming language built to answer one question: what should
+source code look like when an AI is writing most of it?
 
-It is not an attempt to make Chinese syntax "the answer". Every surface choice —
-English, Chinese, hybrid, types, punctuation, terminator style — is a hypothesis
-that the benchmark harness can test.
+It targets Rust so the output stays readable and `rustc` catches problems the
+Dyan checker does not. This is v0.1, so it is intentionally small. The language,
+the compiler and the benchmark harness are all here to be tested, not admired.
 
-The compiler is written in Rust and targets Rust. It has no third-party
-dependencies.
+## What it looks like
 
+A normal Dyan program:
+
+```dyan
+fn sum_to(n: int) -> int {
+  let mut total: int = 0;
+  for i in 1..=n {
+    total = total + i;
+  }
+  return total;
+}
+
+fn main() {
+  print(sum_to(10));
+}
 ```
-source.dy -> lexer -> parser -> AST -> type checker -> canonical IR -> Rust -> rustc/cargo
+
+The same program using Chinese keywords:
+
+```dyan
+函 求和(n: 整) -> 整 {
+  令 变 总: 整 = 0;
+  逐 i 于 1..=n {
+    总 = 总 + i;
+  }
+  返 总;
+}
+
+函 main() {
+  印(求和(10));
+}
 ```
+
+There is a hybrid variant too. It keeps English control flow and swaps in
+Chinese types and `于`:
+
+```dyan
+fn main() {
+  let total: 整 = 0;
+  for i 于 1..=3 {
+    print(total + i);
+  }
+}
+```
+
+And this is what the first example turns into:
+
+```rust
+fn sum_to(n: i64) -> i64 {
+    let mut total: i64 = 0;
+    for i in 1..=n {
+        total = (total + i);
+    }
+    return total;
+}
+
+fn main() {
+    println!("{}", sum_to(10));
+}
+```
+
+The generated file has a header and a few `allow` attributes, but nothing
+surprising. You can run `dyan build` and read the whole thing.
+
+The rules are ordinary on purpose: static types (`int`, `bool`, `string`),
+mandatory `let mut` for mutation, `if`/`while`/`for`, functions, and no implicit
+conversions. Full grammar and semantics live in [SPEC.md](SPEC.md).
+
+## Why three variants?
+
+They share one lexer, parser, type checker, IR and Rust backend. A variant is
+just a table of keyword spellings. That means changing English `if` to Chinese
+`若` does not switch compilers or evaluation rules. The benchmark is comparing
+syntax, not two different implementations.
+
+The lexer accepts all spellings at once, so a file can mix them. `dyan fmt
+--variant en|zh|hy` rewrites a checked program into another surface form, and
+the IR stays identical.
 
 ## Status
 
-Proof of concept (v0.1). Working:
+Working today:
 
-- English, Chinese and hybrid keyword variants through one compiler and one IR.
-- Lexer/parser with Unicode identifiers, comments, full-width punctuation and
-  digits, `..`/`..=` ranges, operator precedence.
-- Static type checker with spans, mutability, scopes, function signatures,
-  return checking and builtins.
-- Canonical, variant-independent S-expression IR (`dyan ir`).
-- Readable Rust code generation; programs compile with `cargo` and run.
-- A variant formatter that rewrites one checked program into any variant.
-- An offline mock benchmark plus an OpenAI-compatible API benchmark harness
-  measuring tokens, cost, time, compile/test success, repair attempts and
-  run-to-run consistency.
-- Task suite covering implementation, debugging and modification.
+- English, Chinese and hybrid keywords through the same compiler.
+- Static checking with scopes, mutability, signatures and builtins.
+- Functions, recursion, `if`, `while`, `for ..`/`..=`, `break`, `continue`.
+- Strings with `len`, `to_string` and `char_at`.
+- A canonical S-expression IR, printed with `dyan ir`.
+- Readable Rust output, built and run through Cargo or `rustc`.
+- A variant formatter, so one program can be shown in any syntax.
+- A benchmark harness with offline mocks, an OpenAI-compatible API provider,
+  JSONL results and Markdown summaries.
 
-Not yet: structs, arrays, floats, I/O, modules, generics, variant-specific error
-messages. Real-model benchmark results are not claimed without an API key.
+Missing for now: arrays, structs, floats, file I/O, modules, contracts and
+variant-aware error messages.
 
-## Quick start
+## Performance and early results
+
+Dyan has no runtime. A loop in Dyan becomes a loop in Rust, so runtime speed is
+Rust speed, not some new VM. The cost is compile time: the full check, codegen,
+`rustc` and test cycle takes roughly 2.5 to 3.3 seconds per task in the mock runs,
+and most of that is `rustc` starting up.
+
+The honest state of measurement:
+
+| Check | Result |
+|---|---|
+| Workspace tests | 21 passing |
+| Mock pipeline (5 tasks × 3 variants) | 15/15 pass, 1.00 attempts/run |
+| Repair-loop probe | 5/5 recover on the second attempt |
+| AI trial, Chinese required tasks | 3/3 passed first try |
+| AI trial, English tasks | 3/4 first try; 4/4 after adding `char_at` |
+| Real model token/cost benchmark | Not run yet, no API key |
+
+The mock provider uses checked-in solutions. It proves the pipeline works. It is
+not evidence about a model. I have not invented token or cost numbers, and the
+README should not pretend otherwise.
+
+The harness is ready for the real run. It records input/output/total tokens,
+estimated cost per successful task, generation and end-to-end time, compile and
+test success, repair attempts, pass@1 and consistency across repeats. The
+headline number is cost per successful task, not raw token count: a short answer
+that needs three repairs is not cheaper. Details are in [RESULTS.md](RESULTS.md).
+
+## What the trials changed
+
+Two AI test-drivers wrote and ran programs with only the spec and examples. The
+useful part was not the score, it was what broke:
+
+- String work was impossible without character access, so `char_at(s, i)` was
+  added. The same vowel-counting task went from unsolved to passing, and the
+  tester's expressiveness rating rose from 3/10 to 8/10.
+- Full-width punctuation worked, but full-width digits did not. Digits are now
+  normalized outside strings.
+- The Chinese formatter leaked English `else` into output (`} else 若`). Fixed,
+  with a regression test.
+- Parallel `dyan run` calls could pick up each other's binaries. Each run now
+  gets its own temporary crate, and the retest passed.
+
+The Chinese trial rated clarity 7/10, then 7.5/10 after fixes. Hybrid scored
+6/10; mixing `for` with `于` felt awkward. The weakest Chinese keywords were
+`布` for bool and `印` for print. Those are hypotheses for the next test, not
+reasons to change the language yet.
+
+## Reports
+
+- [RESULTS.md](RESULTS.md): actual commands and measurements, including what is
+  not measured.
+- [SPEC.md](SPEC.md): grammar, keyword table, semantics and limitations.
+- [research/agent-en/REPORT.md](research/agent-en/REPORT.md): English trial,
+  errors and retest.
+- [research/agent-zh/REPORT.md](research/agent-zh/REPORT.md): Chinese and hybrid
+  trial, errors and retest.
+- `tasks/`: the five benchmark tasks and their expected output.
+
+## Running it
 
 ```sh
 cargo build --release
 
-# check, inspect IR, format, build a crate, run
-./target/release/dyan check examples/fizzbuzz.dy
+./target/release/dyan run examples/fizzbuzz.dy
+./target/release/dyan check examples/zh.dy
 ./target/release/dyan ir examples/fizzbuzz.dy
 ./target/release/dyan fmt examples/zh.dy --variant en
 ./target/release/dyan build examples/fizzbuzz.dy --out build/fizzbuzz
-./target/release/dyan run examples/fizzbuzz.dy
+
+cargo test --workspace
+cargo run -q -p dyan-bench -- --provider mock --runs 2
 ```
 
-On Windows use `.\target\release\dyan.exe`. Without `--release`, use
-`cargo run -q -p dyan-cli -- <command> ...`.
+On Windows use `.\target\release\dyan.exe`.
 
-`dyan run` writes a temporary Cargo crate and runs it. Cargo's target directory
-is reused, but every invocation gets a unique crate, so parallel runs do not
-collide.
-
-## The language in one page
-
-```dyan
-fn classify(n: int) -> string {
-  if n % 15 == 0 {
-    return "FizzBuzz";
-  }
-  if n % 3 == 0 {
-    return "Fizz";
-  }
-  return to_string(n);
-}
-
-fn main() {
-  let mut total: int = 0;
-  for i in 1..=15 {
-    print(classify(i));
-  }
-}
-```
-
-Chinese variant of the same pipeline:
-
-```dyan
-函 平方(n: 整) -> 整 {
-  返 n * n;
-}
-
-函 main() {
-  令 变 总: 整 = 0;
-  逐 i 于 1..=10 {
-    总 = 总 + 平方(i);
-  }
-  印(总);
-}
-```
-
-Hybrid variant uses English control-flow words with Chinese types and `于`:
-`fn main() { let x: 整 = 1; for i 于 1..=3 { print(i); } }`.
-
-Key rules:
-
-- Types: `int` (i64), `bool`, `string`; no implicit conversions.
-- `let` is immutable unless `let mut`.
-- Statements end in `;`; blocks use `{ }`.
-- Conditions must be `bool`; no truthiness.
-- `for i in a..b` / `a..=b`; `while`, `break`, `continue`.
-- Builtins: `print(x);`, `len(s)`, `to_string(x)`, `char_at(s, i)`.
-- Entry point is always `fn main()`, literal in every variant.
-
-Full grammar, keyword table and semantics: [SPEC.md](SPEC.md).
-
-## Architecture
-
-| Path | Role |
-|---|---|
-| `crates/dyan-core/src/lang.rs` | Variant keyword tables; the only surface-syntax switch |
-| `crates/dyan-core/src/lexer.rs` | Union lexer over all variants |
-| `crates/dyan-core/src/parser.rs` | Recursive descent + precedence climbing |
-| `crates/dyan-core/src/ast.rs` | Variant-neutral AST with spans and expression ids |
-| `crates/dyan-core/src/check.rs` | Scopes, mutability, signatures, types, builtins |
-| `crates/dyan-core/src/ir.rs` | Canonical S-expression IR with resolved types |
-| `crates/dyan-core/src/render.rs` | Rewrites a checked module into any variant |
-| `crates/dyan-core/src/codegen.rs` | Readable Rust backend |
-| `crates/dyan-cli/src/main.rs` | `check`, `ir`, `fmt`, `build`, `run` |
-| `crates/dyan-bench/src/` | Task runner, API/mock providers, metrics, reports |
-| `tasks/<id>/` | `task.json`, optional `start.dy` and `fixture.dy` |
-
-The lexer accepts the union of all keyword spellings, so a single file can mix
-variants. A variant only changes the emitted surface. This is what makes
-cross-variant benchmarks fair: parser, checker, IR and backend are identical.
-
-Example IR:
-
-```
-; dyan-ir v1
-(module
-  (fn add ((a int) (b int)) int
-    (return (add (var a) (var b))))
-  (fn main () unit
-    (print (call add (int 2) (int 3))))
-)
-```
-
-## Benchmarking
-
-The harness is a core deliverable, not an afterthought. It measures:
-
-- input, output and total tokens (from API `usage`; mock reports 0),
-- estimated cost with user-supplied input/output prices,
-- generation and end-to-end time,
-- Dyan compile success, rustc success, exact stdout test success,
-- correction attempts used,
-- pass@1 and pass rate across repeated runs,
-- consistency across repeats.
-
-Tasks currently include FizzBuzz, prime summing, vowel counting, an off-by-one
-debug task and a modify task. All variants receive the same task text, expected
-output and attempt budget. The prompt language is always English; only the
-keyword table and the rendered syntax example change. Each run uses temperature
-0 and at most two attempts (initial + one repair). Compilation and tests are
-identical for every variant.
-
-### Mock run (pipeline validation)
+For a real model run, set `DYAN_API_KEY` and optional prices, then point the
+harness at any OpenAI-compatible endpoint:
 
 ```sh
-cargo run -q -p dyan-bench -- --provider mock --runs 1
-```
-
-The mock provider renders each task's known-good fixture in the selected
-variant, then runs the full compile/test pipeline. On the current suite this
-passes 15/15 (5 tasks x 3 variants) at one attempt each. These numbers validate
-the harness only; they are **not** model measurements. Results are written to
-`bench/results/session-*/`. `bench/work/` keeps generated `.dy`, Rust, IR,
-stdout and stderr for inspection.
-
-### Real API run
-
-```sh
-export DYAN_API_KEY=...
-export DYAN_PRICE_INPUT=...    # USD per 1M input tokens
-export DYAN_PRICE_OUTPUT=...   # USD per 1M output tokens
-
-cargo run -q -p dyan-bench -- \
-  --provider api \
+cargo run -q -p dyan-bench -- --provider api \
   --model deepseek-v4.1-flash \
   --base-url https://api.deepseek.com \
   --runs 5
 ```
 
-The provider speaks the OpenAI-compatible `/chat/completions` protocol through
-`curl`, so any compatible endpoint works. Keys are read only from
-`DYAN_API_KEY` or `DEEPSEEK_API_KEY`. If prices are unset, cost is reported as
-`null` rather than guessed. Model ids and prices change; always verify them
-against the provider.
+## Known rough edges
 
-The full API path (curl invocation, auth header, usage/cost parsing, fenced-code
-extraction, compile and test) was also validated against a local fake
-OpenAI-compatible server; see [RESULTS.md](RESULTS.md). That probe used a fake
-model and is not model evidence.
-
-Every run is written immediately as JSONL; a Markdown summary is printed and
-saved. `cost/success` is total estimated cost across all runs divided by the
-number of successful runs, so failed attempts and repairs count against the
-surface being tested.
-
-## Findings so far (tentative)
-
-- Two independent AI test-drivers wrote FizzBuzz, prime summing, a hybrid
-  average program and an off-by-one fix first try, with only the spec and
-  examples. See `research/agent-en/REPORT.md` and `research/agent-zh/REPORT.md`.
-- The first English trial exposed that string work was inexpressible. A
-  `char_at(s, i)` builtin was added; the tester then wrote vowel counting
-  naturally and both expressiveness and error-message ratings rose from 3/10 and
-  5/10 to 8/10 and 8/10. This is the clearest evidence so far that missing
-  primitives, not syntax language, dominate failures.
-- The Chinese trial found `令 mut` in the zh example (now `变`), and that
-  full-width digits failed while full-width punctuation worked. Both are fixed
-  and retested.
-- The formatter initially leaked English `else` into Chinese output. The
-  Chinese retest caught `} else 若`; `render.rs` now uses the variant's `else`
-  keyword and a regression test covers it.
-- One trial found parallel `dyan run` calls could mix binaries. Each invocation
-  now gets a unique temporary crate and package name; the tester confirmed two
-  rounds of concurrent runs produce correct, unmixed output.
-- Test-drivers rated English syntax clarity 7/10; after the missing-primitive
-  fixes, expressiveness and error-message helpfulness rose to 8/10. Chinese
-  clarity was rated 7/10 initially and 7.5/10 on retest; hybrid was 6/10, with
-  mixed `for ... 于` singled out as awkward. Preferred zh spellings:
-  `逐`/`于`, `若`/`否`; weakest: `布` (bool) and `印` (print).
-- All diagnostics remain English-only and hints are not variant-aware. Both
-  testers rated that the weakest area until the missing-feature hints were
-  improved.
-
-No claim of Chinese superiority is made. Trial sample sizes are tiny and were
-run on one model family.
-
-## Design decisions and tradeoffs
-
-- **Rust only.** Fast, memory-safe backend with visible output; costs Rust
-  compile time per attempt and exposes Rust semantics in generated code.
-- **Union keyword lexer.** One compiler, trivial variant switching, no
-  duplicated parsers. Downside: keywords from every variant are globally
-  reserved, and mixed-variant files are legal by design.
-- **Explicit function types, optional `let` annotations.** Signatures are always
-  explicit for checkability; `let` infers from the initializer. Tradeoff:
-  verbosity vs. local type errors.
-- **Required semicolons.** Deterministic statement boundaries and simpler
-  parsing, at the cost of a few tokens; newline-sensitive syntax remains an open
-  experiment.
-- **No implicit conversions / truthiness.** Deliberately strict to make model
-  mistakes local and diagnosable.
-- **Canonical textual IR.** Inspectable and diffable without tooling, but not
-  yet a stable binary format or API.
-- **Owned strings with selective clones.** Value-like semantics for AI ease;
-  generated Rust is less efficient and occasionally clones.
-- **No dependencies.** Small, auditable repo; the benchmark hand-parses JSON and
-  shells out to `curl`, which is less robust than a full HTTP client but keeps
-  setup trivial.
-- **Benchmark-first honesty.** The mock provider is clearly labeled; token/cost
-  metrics are `null` when unknown; prompts and tasks are versioned in-repo.
-
-## Testing
-
-```sh
-cargo test --workspace
-```
-
-Core tests cover lexing, variant keywords, full-width normalization, type
-errors, mutability, arity, IR/source round-trips, and an end-to-end rustc
-compile+run of generated FizzBuzz. The benchmark crate tests JSON parsing and
-fence extraction.
-
-## Next experiments (ranked)
-
-1. **Run the real benchmark.** 5 tasks x 3 variants x 5 seeds against DeepSeek
-   V4.1 Flash; report tokens, cost/success, pass@1 and repair rate. Requires a
-   key.
-2. **Keyword ablations.** One change at a time: `布` vs `逻辑`/`真值`, `印` vs
-   `打印`/`输出`, `函` vs `定义`/`函数`. Measure correctness before tokens.
-3. **Terminator policy.** Required `;` vs newline-terminated vs optional, using
-   the same AST/IR.
-4. **Type-annotation policy.** Inferred `let` vs required annotations; measure
-   type-error and repair rates.
-5. **Variant-aware diagnostics.** Emit error messages and hints in the source
-   variant; measure correction speed.
-6. **Contracts.** Test `requires`/`ensures` clauses or asserts against plain
-   comments; measure whether explicit preconditions reduce repair attempts.
-7. **Prompt strategy.** Rules-only vs example-heavy vs IR-first prompts, with
-   identical tasks and evaluation.
-8. **IR-first workflows.** Ask the model to edit canonical IR instead of source;
-   compare comprehension and modification accuracy.
-9. **Expressiveness.** Add arrays/structs and string iteration, then expand the
-   task suite. More tasks will matter more than more syntax variants.
-10. **Cross-model replication.** Test whether any Chinese advantage is
-    tokenizer-specific or model-specific.
-11. **Tokenizer accounting.** Count prompt/completion tokens per spelling with
-    the target tokenizer, not characters.
-12. **Statistical rigor.** More seeds, confidence intervals, hidden tests, and
-    independent graders.
-
-## Limitations (v0.1)
-
-- No structs, arrays, enums, generics, closures, modules, floats or file/network
-  I/O. Programs are single-file, stdout-only.
-- No contracts (`requires`/`ensures`), assertions, or exception handling; failed
-  runtime operations panic in Rust.
-- `main` takes no arguments; no stdin.
-- Return-path completeness for non-unit functions is left to rustc.
-- Error messages are English-only, and repairs are opaque to the language
-  variant.
-- Benchmark tasks are small and the suite is not yet predictive of larger
-  programs. No real-model results have been produced in this environment (no
-  API key).
-- Generated Rust is readable but not optimized; strings are cloned in owned
-  positions.
+No arrays or structs yet, so real programs are limited. Errors are English-only
+even when the source is Chinese. Return-path checking is left to `rustc`. The
+task suite is small, and two AI trials are not a statistical result. Treat the
+current numbers as a starting point, not a verdict.
 
 ## License
 
