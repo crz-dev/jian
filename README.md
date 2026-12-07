@@ -1,16 +1,60 @@
 # Dyan
 
-Dyan is a small programming language built to answer one question: what should
-source code look like when an AI is writing most of it?
+Dyan is a small programming language for AI models that need to write reliable
+Rust with fewer tokens.
 
-It targets Rust so the output stays readable and `rustc` catches problems the
-Dyan checker does not. This is v0.1, so it is intentionally small. The language,
-the compiler and the benchmark harness are all here to be tested, not admired.
+If you don't write code: Dyan is a shorthand for a real compiled language. A
+model writes a short, typed Dyan file; Dyan checks it and translates it into
+ordinary Rust; Rust builds a normal fast program. The model does not write
+imports, build files or memory-management code.
+
+The primary target is DeepSeek V4.1 Flash writing Rust. The compiler is
+model-agnostic, but the prompt templates and the benchmark default are tuned for
+DeepSeek, and the output is deliberately ordinary Rust so the model can inspect
+it. "Tuned" is a design target here, not a claim that it has already beaten other
+languages; the real token and cost comparison is still pending.
+
+## Why this shape?
+
+Models read and write text in chunks called tokens. Fewer tokens means lower
+cost, less context used and fewer places to make mistakes. Dyan reduces the
+surface in a few concrete ways:
+
+- One source file, one `main`, no imports and no Cargo manifest to write.
+- A small typed grammar with explicit mutability, explicit `;` and no implicit
+  conversions.
+- Short builtins and a canonical IR, so every surface form reaches the same
+  backend.
+- Generated Rust that stays readable and is checked by `rustc`.
+
+Reliability is not just a slogan here. Dyan rejects unknown names, wrong
+argument counts, bad types, mutation of immutable bindings, invalid list and
+struct fields, and recursive structs before code generation. Then `rustc`
+compiles the generated Rust and the benchmark compares exact stdout, not just
+whether the file looks plausible.
+
+## Chinese keywords, without a second compiler
+
+Chinese is a surface option because one character often carries a whole concept:
+`若` is `if`, `返` is `return`, `整` is `int`, `串` is `string`. That makes the
+source shorter and, for some models, easier to scan.
+
+English, Chinese and hybrid spellings go through the same lexer, parser, type
+checker, IR and Rust backend. Only the keyword table and the formatter change:
+
+```sh
+dyan fmt examples/collections.dy --variant zh
+```
+
+This is not a separate Chinese compiler and not a claim that Chinese always
+wins. In the latest trials, the same four programs passed 4/4 on the first try
+in every variant. English tied Chinese on clarity and was the primary choice of
+all three reviewers; Chinese used about 20% fewer characters. Character counts
+are not token counts, so the cost question still belongs to the benchmark.
 
 ## What it looks like
 
-English is the primary example. All three testers recommended it after the
-latest trial, mainly because it never switches scripts mid-line.
+English, the primary surface:
 
 ```dyan
 struct Pair {
@@ -40,10 +84,7 @@ fn main() {
 }
 ```
 
-The same program with Chinese keywords. Chinese is not a fallback: it passed the
-same tests on the first try, produced shorter source, and one tester called it
-slightly easier to read. The README leads with English because all three testers
-recommended it as the primary surface.
+The same program with Chinese keywords:
 
 ```dyan
 构 Pair {
@@ -73,9 +114,10 @@ recommended it as the primary surface.
 }
 ```
 
-A hybrid variant exists too, but it lost points in testing. Lines like
-`for x 于 xs` force too many small script decisions. It is supported; it is just
-not the one to learn first.
+A hybrid variant exists too: English control flow with Chinese types and `于`.
+It is supported and benchmarked, but it lost points in testing because lines like
+`for x 于 xs` force several small script decisions. It is not the one to learn
+first.
 
 The rules are deliberately plain:
 
@@ -83,22 +125,11 @@ The rules are deliberately plain:
 - `let` is immutable unless declared `let mut`.
 - `for x in xs` walks a list, `for c in s` walks a string as one-character
   strings, and `for i in a..b` / `a..=b` walks a range.
-- Structs use familiar `Name { field: value }` literals and `p.field` access.
+- Structs use `Name { field: value }` literals and `p.field` access.
 - `push(xs, value);` needs a mutable list.
 - Entry point is always `fn main()`; the name is literal in every variant.
 
 Full grammar and semantics live in [SPEC.md](SPEC.md).
-
-## Why variants?
-
-All three share one lexer, parser, type checker, IR and Rust backend. A variant
-is only a table of keyword spellings. Changing English `if` to Chinese `若` does
-not switch compilers or evaluation rules, so benchmarks compare syntax rather
-than two different implementations.
-
-The lexer accepts every spelling at once, so a file can mix them. `dyan fmt
---variant en|zh|hy` rewrites a checked program into another surface form, and the
-IR stays identical.
 
 ## Status
 
