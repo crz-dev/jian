@@ -1,0 +1,178 @@
+# ---------------------------------------------------------------------------
+# Secrets and credentials - never commit these
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.envrc
+!.envrc.example
+
+# Key material / certificates with private keys
+*.pem
+*.key
+*.ppk
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.p8
+*.mobileprovision
+*.kdbx
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+
+# Auth files
+.netrc
+_netrc
+.npmrc
+.yarnrc.yml
+.pypirc
+.docker/config.json
+kubeconfig
+*.kubeconfig
+.kube/
+.aws/
+.azure/
+.gcloud/
+.config/gcloud/
+.digitalocean/
+.terraformrc
+terraform.rc
+
+# Common secret-bearing files
+*.secret
+*.secrets
+secrets/
+private/
+credentials.json
+credentials*.json
+service-account*.json
+*service-account*.json
+*-credentials.json
+*.ovpn
+.htpasswd
+
+# ---------------------------------------------------------------------------
+# Local data that may contain real user content
+# ---------------------------------------------------------------------------
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.bak
+*.backup
+
+# ---------------------------------------------------------------------------
+# Logs and temporary files
+# ---------------------------------------------------------------------------
+*.log
+logs/
+tmp/
+temp/
+.cache/
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# ---------------------------------------------------------------------------
+# OS files
+# ---------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------------------
+# Editors and IDEs
+# ---------------------------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+.idea/
+*.iml
+*.sublime-workspace
+*.sublime-project
+.project
+.classpath
+
+# ---------------------------------------------------------------------------
+# Node.js
+# ---------------------------------------------------------------------------
+node_modules/
+.pnp.*
+.yarn/cache/
+.yarn/install-state.gz
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+coverage/
+.nyc_output/
+dist/
+build/
+.next/
+.nuxt/
+.svelte-kit/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+*.egg-info/
+.eggs/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Go / Rust / JVM / .NET
+# ---------------------------------------------------------------------------
+/bin/
+*.exe
+*.exe~
+*.dll
+*.dylib
+*.test
+*.out
+target/
+*.class
+.gradle/
+out/
+obj/
+*.user
+*.suo
+
+# ---------------------------------------------------------------------------
+# Infrastructure
+# ---------------------------------------------------------------------------
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
