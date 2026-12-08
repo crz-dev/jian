@@ -198,7 +198,7 @@ fn write_config(work: &Path, model: &str) -> Result<(), String> {
             "      \"models\": {{\n",
             "        \"{}\": {{\n",
             "          \"variants\": [\n",
-            "            {{ \"id\": \"no-think\", \"body\": {{ \"thinking\": {{ \"type\": \"disabled\" }} }} }}\n",
+            "            {{ \"id\": \"no-think\", \"body\": {{ \"thinking\": {{ \"type\": \"disabled\" }}, \"temperature\": 0 }} }}\n",
             "          ]\n",
             "        }}\n",
             "      }}\n",

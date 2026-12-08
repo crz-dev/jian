@@ -36,12 +36,17 @@ no return value is required in the project that is compiled (`jian test` does no
 require one). Functions may be declared in any order; calls may refer to later
 functions.
 
+A function or a file whose top level is only statements gets an implicit
+`main`; a trailing `main()` call is ignored. The function named `主` or `入口`
+is treated as `main`, so a Chinese program may write `函 主() { ... }`.
+
 `import "path.ji"` includes another file's structs and functions in the same
 flat namespace. Paths are resolved relative to the importing file. A file may be
 imported more than once, and import cycles are tolerated, but each file is
 included exactly once. Imports are a loader concern, not a language construct:
 the parser keeps them for the formatter, and everything after parsing sees one
-module.
+module. An import path that does not end in `.ji` (`import "json"`) is a no-op
+standard-library hint.
 
 ## Projects and foreign functions
 
@@ -79,7 +84,8 @@ extern.
 
 Identifiers may contain Unicode letters, digits and `_`. This includes Chinese
 characters. Keywords are reserved in every variant and cannot be identifiers.
-The entry point is always literally `main`, even in the Chinese variant.
+The entry point is `main` or its Chinese spelling `主`/`入口`, even in the
+Chinese variant. `主`/`入口` are normalized to `main` before checking.
 
 ## Lexical rules
 
@@ -90,11 +96,13 @@ The entry point is always literally `main`, even in the Chinese variant.
   exponent form (`1.5`, not `.5`, `1.` or `1e3`); stored as `f64`.
 - Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`. `{name}` and
   `{value.field}` interpolate a variable or field path (converted with
-  `to_string`); `{{` and `}}` are literal braces. `"hi {name}"` is shorthand for
-  `"hi " + to_string(name)`.
+  `to_string`); `{{`, `}}` and an empty `{}` are literal braces. `"hi {name}"`
+  is shorthand for `"hi " + to_string(name)`. Curly quotes (`“ ”`) are accepted
+  as string delimiters, and a raw newline inside a string is kept as `\n`.
 - Statements end with `;` **or at the end of a line**. A newline is a valid
-  terminator when the next token starts on a later line; multiple statements on
-  one line still need `;`. Blocks use `{ }`.
+  terminator when the next token starts on a later line; a statement keyword
+  (`设`, `若`, `印`, `返`, ...) also starts a new statement on the same line.
+  Blocks use `{ }`. Extra `;` are ignored at the top level and in blocks.
 - Chinese source may omit spaces between a keyword and its operand:
   `若n%2==0{返n}`, `否则若`, `设t=0`. The lexer splits the longest keyword
   prefix from a non-ASCII word; `设备` stays a single identifier. ASCII words
@@ -115,7 +123,17 @@ The entry point is always literally `main`, even in the Chinese variant.
 - `印 e;` is accepted as `印(e);`. The Chinese formatter emits the
   parenthesis-free `印 e;`; the parenthesized form remains accepted.
 - List syntax uses `[ ]`; field access uses `.`. The range operators are `..` and
-  `..=`.
+  `..=`; `..<` is accepted as an exclusive range.
+- AI-shaped forgiving forms are accepted: `设 mut x = e` is the same as
+  `设 x = e`; a function parameter may put the type first (`函 f(串 s)`); a
+  function may put the return type first (`结果[整] f(s: 串) { ... }`);
+  `环 i 自 0 至 n { ... }` and `逐 i 从 0 到 n { ... }` are range loops;
+  `构 E { A, B(整) }` is an enum when the body has no `name:` fields;
+  `E.A` and `E.B(2)` are unqualified enum variants; struct-literal fields may be
+  separated by whitespace instead of commas; match arms may omit braces
+  (`A -> e`, `A => e`, `A 返 e`); `if r?` tests `is_ok(r)`; `片(s, i)` is
+  `char_at(s, i)`; `合(a, b)` concatenates two strings; `拼` concatenates two
+  lists or two strings; `推(xs, v)` returns the list as well as appending.
 - Full-width CJK punctuation is normalized outside strings: `（），；：。｛｝［］`
   and full-width operators (`＝`, `＋`, `！`, ...) are accepted as their ASCII
   forms. Full-width digits (`０`-`９`) are also accepted outside strings.
@@ -152,7 +170,9 @@ Operators and punctuation are always ASCII: `+ - * / % == != < <= > >= && || !`
 and `( ) { } , : ; -> ..`.
 
 `是` and `否` are also accepted as true and false in every variant. `否` is
-therefore not the `else` keyword: Chinese `else` is `否则`.
+therefore not the `else` keyword: Chinese `else` is `否则`. `枚` is `枚举`,
+`匹`/`配` is `匹配`, `结构性`/`特征` is `特性`, `引`/`使用` is `导入`, `断` is
+`停`, and `继续` is `续`.
 
 Builtins are ordinary function names rather than keywords, so they are not in
 the table above. The `zh` variant accepts short builtin aliases (`长`, `转串`,
@@ -167,25 +187,26 @@ not the `join` builtin.
 
 ```
 file     := (import_decl | extern_decl | struct_decl | enum_decl | trait_decl
-           | impl_decl | fn_decl)*
+           | impl_decl | fn_decl | stmt)*
 import_decl := "import" STRING ";"?
 extern_decl := "extern" "fn" IDENT "(" params? ")" ("->" type)? ";"?
-struct_decl := "struct" IDENT type_names? "{" (struct_member ("," struct_member)* ","?)? "}"
+struct_decl := "struct" IDENT type_names? "{" (struct_member (","|";")? struct_member*)? "}"
 type_names := "<" IDENT ("," IDENT)* ">"
 struct_member := field | method
 field    := IDENT ":" type
 enum_decl := "enum" IDENT type_names? "{" (enum_member ("," enum_member)* ","?)? "}"
 enum_member := variant | method
 variant  := IDENT ("(" (type ("," type)*)? ")")?
-method   := "fn" IDENT "(" "self" ("," param)* ")" ("->" type)? block
+method   := "fn"? IDENT "(" ("self"|"自身"|"己"|"本") ("," param)* ")" ("->" type)? block
 trait_decl := "trait" IDENT "{" (method_sig)* "}"
-method_sig := "fn" IDENT "(" "self" ("," param)* ")" ("->" type)? ";"?
+method_sig := "fn" IDENT "(" ("self"|"自身"|"己"|"本") ("," param)* ")" ("->" type)? ";"?
 impl_decl := "impl" IDENT "for" IDENT "{" (method)* "}"
 field    := IDENT ":" type
 fn_decl  := "fn" IDENT type_params? "(" params? ")" ("->" type)? block
+           | type IDENT type_params? "(" params? ")" ("->" type)? block
 type_params := "<" IDENT (":" IDENT ("+" IDENT)*)? ("," IDENT (":" IDENT ("+" IDENT)*)?)* ">"
 params   := param ("," param)*
-param    := IDENT ":" type
+param    := IDENT ":" type | type IDENT
 type     := "int" | "float" | "bool" | "string" | "Json" | "[" type "]" | "{" type ":" type "}"
           | ("Result" | "结果") "[" type "]"
           | "fn" "(" (type ("," type)*)? ")" ("->" type)?
@@ -203,8 +224,11 @@ while_stmt := "while" expr block
 for_stmt := "for" IDENT "," IDENT "in" expr block
           | "for" IDENT "in" expr (".." | "..=") expr block
           | "for" IDENT "in" expr block
-match_stmt := "match" expr "{" (pattern "=>" block)* "}"
-pattern  := "_" | IDENT ("::" IDENT)? ("(" (IDENT | "_") ("," (IDENT | "_"))* ")")?
+          | "环" IDENT ("自"|"从") expr ("至"|"到") expr block
+          | "逐" IDENT ("从"|"自") expr ("到"|"至") expr block
+match_stmt := "match" expr "{" (pattern ("=>"|"->")? arm_body (","|";")?)* "}"
+arm_body := block | expr | stmt
+pattern  := "_" | IDENT (("::"|".") IDENT)? ("(" (IDENT | "_") ("," (IDENT | "_"))* ")")?
 return_stmt := "return" expr? ";"
 break_stmt := "break" ";"
 continue_stmt := "continue" ";"
@@ -267,23 +291,34 @@ must be `bool`.
 | Call | `zh` alias | Signature | Rust lowering |
 |---|---|---|---|
 | `print(x);` (statement) | `印(x);` / `印 x;` | any non-unit | `println!`; lists/structs use debug formatting |
-| `len(s)` | `长(s)` | `string -> int` | Unicode scalar count |
+| `len(s)` | `长(s)` / `字数` / `词数` | `string -> int` | Unicode scalar count |
 | `len(xs)` | `长(xs)` | `[int] -> int` | list length |
 | `len(m)` | `长(m)` | `{K: V} -> int` | map entry count |
 | `to_string(x)` | `转串(x)` | int/bool/string -> string | `format!` |
 | `char_at(s, i)` | `字(s, i)` / `取(s, i)` | `string -> string`; `[T], int -> T` | one character, or a list element; `字(s)` / `取(xs)` returns the length |
 | `range(n)` | `列(n)` | `int -> [int]` | `0..n`; `for i in 列(n)` lowers to a lazy range |
-| `push(xs, v);` | `推(xs, v);` | `[T], T -> unit` | appends; first argument must be a list variable |
-| `split(s, sep)` | `分(s, sep)` | `string, string -> [string]` | split on a separator |
+| `push(xs, v)` | `推(xs, v)` / `追加` | `[T], T -> [T]` | appends and returns the list; first argument must be a list variable |
+| `split(s, sep)` | `分(s, sep)` / `拆` | `string, string -> [string]` | split on a separator |
 | `join(xs, sep)` | `合(xs, sep)` | `[string], string -> string` | join a string list |
-| `trim(s)` / `upper(s)` / `lower(s)` | `修` / `升` / `降` | `string -> string` | whitespace trim / case conversion |
+| `join(a, b)` | `合(a, b)` | `string, string -> string` | concatenate two strings |
+| `trim(s)` / `upper(s)` / `lower(s)` | `修` / `升` / `降` | `string -> string` | whitespace trim / case conversion (`裁` is trim) |
 | `str_reverse(s)` | `倒串(s)` | `string -> string` | Unicode-aware reverse; the short English `reverse` is free for user functions |
 | `contains(s, t)` | `含(s, t)` | `string, string -> bool` | substring test |
 | `starts_with(s, t)` / `ends_with(s, t)` | `始` / `末` | `string, string -> bool` | prefix / suffix test |
 | `to_int(s)` | `转整(s)` | `string` or `float` -> `int` | parse after trimming; `0` on failure; floats truncate |
 | `to_float(x)` | `转浮(x)` | `int`, `float` or `string` -> `float` | conversion; `0.0` on a bad string |
 | `replace(s, a, b)` | `换(s, a, b)` | `string, string, string -> string` | replace all |
-| `abs(n)` / `min(a, b)` / `max(a, b)` | `绝` / `小` / `大` | `int -> int` / `int, int -> int` | also accept `float` pairs |
+| `abs(n)` / `min(a, b)` / `max(a, b)` | `绝` / `小` / `大` | `int -> int` / `int, int -> int` | also accept `float` pairs; one list argument reduces it; one string argument upper/lowercases |
+| `words(s)` | `词(s)` | `string -> [string]` | split on whitespace |
+| `slice(s, a[, b])` | `片(s, a[, b])` | `string, int[, int] -> string` | one character, or a character slice |
+| `concat(a, b)` | `拼(a, b)` | two strings or two lists -> same | concatenate |
+| `repeat(s, n)` | `重复(s, n)` / `重` | `string, int -> string` | repeat a string |
+| `lines(s)` | `分行(s)` | `string -> [string]` | split on newlines |
+| `sum(xs)` | `求和(xs)` / `和` | `[int]` or `[float] -> number` | list sum |
+| `sort(xs)` | `排序(xs)` | `[int]/[float]/[string] -> same` | sorted copy |
+| `sort_by(xs, f)` | `排序按(xs, f)` | `[T], fn(T, T) -> bool -> [T]` | sorted copy; `f(a,b)` means `a` before `b` |
+| `find(xs, f)` | `查找(xs, f)` | `[T], fn(T) -> bool -> int` | first matching index, `-1` if none |
+| `index_of(xs, v)` | `位置(xs, v)` | `[T], T -> int` | first index, `-1` if none |
 | `get(m, k)` | `取值(m, k)` | `{K: V}, K -> Result[V]` | missing key is an error |
 | `get(m, k, d)` | `取值(m, k, d)` | `{K: V}, K, V -> V` | missing key yields `d` |
 | `set(m, k, v);` | `置(m, k, v);` | `{K: V}, K, V -> unit` | insert or overwrite |
@@ -323,12 +358,12 @@ must be `bool`.
 | `json_path_set(v, p, x)` | `JSON设路(v, p, x)` | `Json, string, Json -> Json` | updated copy; creates missing objects/arrays |
 | `json_as_int(v)` | `JSON转整(v)` | `Json -> int` | number as int (panics on another type) |
 | `json_as_float(v)` | `JSON转浮(v)` | `Json -> float` | number as float |
-| `json_as_str(v)` | `JSON转串(v)` | `Json -> string` | string payload |
+| `json_as_str(v)` | `JSON转串(v)` | `Json -> string` | string payload; other values are serialized |
 | `json_as_bool(v)` | `JSON转真假(v)` | `Json -> bool` | bool payload |
 | `json_null()` | `JSON空()` | `() -> Json` | null value |
 | `json_bool(b)` / `json_int(n)` / `json_float(f)` / `json_str(s)` | `JSON布尔` / `JSON整数` / `JSON小数` / `JSON文本` | scalar -> `Json` | scalar values |
-| `json_array(xs)` | `JSON列(xs)` | `[Json] -> Json` | array value |
-| `json_object(m)` | `JSON表(m)` | `{string: Json} -> Json` | object value |
+| `json_array(xs)` | `JSON列(xs)` | `[Json]` or a plain list literal -> `Json` | array value; plain elements are converted |
+| `json_object(m)` | `JSON表(m)` | `{string: Json}` or a plain map literal -> `Json` | object value; plain elements are converted |
 | `now()` | `现在()` | `() -> int` | Unix seconds |
 | `now_ms()` | `现在毫秒()` | `() -> int` | Unix milliseconds |
 | `sleep(ms);` | `等待(ms);` | `int -> unit` | sleep for milliseconds |
@@ -398,11 +433,17 @@ must be `bool`.
   `to_float` and `to_int`. Float division by zero yields infinity or NaN rather
   than a panic. `float` is not a valid map key.
 - Enums are `enum Name { Variant, Variant(T, ...) }`. Construct values with
-  `Name::Variant` or `Name::Variant(args)`; payloads follow the same value
-  semantics as other owned values. `match` is a statement over an enum: each arm
-  is `Name::Variant`, `Variant(bind, ...)` or `_`, and every variant must be
-  covered unless there is a `_` arm. Bindings are scoped to the arm and `_`
-  ignores a payload. Enums support `==`/`!=` and have no fields.
+  `Name::Variant` or `Name::Variant(args)`; `Name.Variant`, unqualified
+  `Variant` and `Variant(args)` are accepted when the variant name is unique.
+  Payloads follow the same value semantics as other owned values. `match` is a
+  statement over an enum: each arm is `Name::Variant`, `Variant(bind, ...)` or
+  `_`, and every variant must be covered unless there is a `_` arm. An arm may
+  be a block or a single expression, `->` is accepted for `=>`, and the arm's
+  last expression is its value. Bindings are scoped to the arm and `_` ignores a
+  payload. Enums support `==`/`!=` and have no fields.
+- An `if` in tail position is an expression: its branches' last expressions are
+  the value, so `函 f() -> 整 { 若 c { 1 } 否则 { 2 } }` returns `1` or `2`.
+  A `match` in tail position behaves the same way.
 - Strings, lists, maps, results and structs are owned values. The backend clones
   them when needed so Jian behaves value-like even though generated Rust moves by
   default.
@@ -422,7 +463,7 @@ must be `bool`.
   parameter types come from the list element type and may be omitted; anywhere
   else, the parameters must be annotated. A function name is a value too, so
   `apply(5, double)` passes the named function. Closing over `self` or locals is
-  allowed; `return`, `break`, `continue` and `?` are not allowed inside a
+  allowed; `return` returns from the closure. `?` is not allowed inside a
   closure. `filter` must return `bool`; `reduce` threads the accumulator.
   Function values cannot be stored in lists, maps, results, struct fields or
   enum payloads, cannot be printed or compared, and a returned closure must not
@@ -489,9 +530,11 @@ fn main() {
 ```
 
 `self` is a mutable reference to the receiver: fields can be read and assigned
-(`self.n = ...`), but `self` itself cannot be reassigned. Calls are resolved on
-the receiver's type (`value.add(4)`), so two types may share a method name.
-Structs and enums compare with `==`/`!=` by field or variant value.
+(`self.n = ...`), but `self` itself cannot be reassigned. The receiver may also
+be spelled `自身`, `己` or `本`, and a method body inside a struct may omit
+`fn`. Calls are resolved on the receiver's type (`value.add(4)`), so two types
+may share a method name. Structs and enums compare with `==`/`!=` by field or
+variant value.
 
 `assert(cond)` and `assert_eq(a, b)` panic on failure. `jian test file.ji` runs
 every top-level function named `test_*` that takes no parameters, prints

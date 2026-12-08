@@ -382,3 +382,38 @@ unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through Cargo.
   double input/output/cache prices.
 - Character counts are not token counts. Chinese source characters are
   shorter, but DeepSeek tokens are not proportionally cheaper.
+
+## v0.3: the output-token win (2026-12-08)
+
+The v0.2 result was a small prompt win. The v0.3 measurement changes the story:
+at temperature 0, from scratch (no skeletons), 24 tasks, two seeds, Chinese
+Jian used **1,176** tokens/run versus Rust **1,327** (-11.4%) and **$0.000221**
+versus **$0.000332** per success (-33.4%). Both surfaces passed 48/48; Chinese
+was first-try on 45/48 (93.8%), Rust on 42/48 (87.5%). Generation was 4.24s vs
+5.25s (-19.3%) and wall time 7.31s vs 8.18s.
+
+The token anatomy is the point:
+
+| | Chinese | Rust |
+|---|---:|---:|
+| input tokens/run | 1,077 | 1,031 |
+| output tokens/run | 99 | 296 |
+| cost/success | $0.000221 | $0.000332 |
+
+Input is within 5%; output is **3x smaller**. On trivial tasks the grammar card
+costs ~46 more input tokens and Rust can be cheaper in total; on code-heavy
+tasks (`json_config` -58%, `time_window` -76%, `closure_stats` -48%,
+`string_report` -44%) Chinese wins by a lot. That is the honest shape of the
+advantage: Jian does not beat Rust on every tiny program, but it removes most
+of the generated code on the tasks where an AI would otherwise write a lot.
+
+The main changes were compiler correctness (match and `if` tails, string
+indexing, JSON fallbacks, list concatenation, `push` returning the list) and a
+forgiving surface for model-shaped code (implicit `main`, enum/match shorthand,
+smart quotes, type-first signatures, range-loop synonyms, per-tag feature
+notes). Temperature 0 on the `no-think` variant removed most of the sampling
+variance in the earlier pilot.
+
+A 1-seed template-assisted path (skeletons) reached 1,031 tokens/run and 24/24
+first-try. It is kept separate because the skeletons give away task structure;
+the headline is the from-scratch number.

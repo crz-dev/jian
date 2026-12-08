@@ -7,7 +7,7 @@
                  "closures",
                  "stdlib"
              ],
-    "spec":  "For list [5, 2, 8, 1, 9, 3], print the even values, those values doubled, their sum, the list sorted descending, the first index whose value is greater than 7, and the index of 8. Use \filter, map, \reduce, sort_by, \find and index_of.",
+    "spec":  "For list [5, 2, 8, 1, 9, 3], print the even values, those values doubled, the sum of the original list, the list sorted descending, the first index whose value is greater than 7, and the index of 8. Use filter, map, reduce, sort_by, find and index_of.",
     "expected_stdout":  [
                             "[2, 8]",
                             "[4, 16]",

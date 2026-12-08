@@ -6,7 +6,7 @@
     "tags":  [
                  "json"
              ],
-    "spec":  "Parse [1,2,3], print the value at index 1, set that index to 20 and print the serialized result. Build an object with \name = jian, ok = true and items = [1,2]; print its type, its name, whether items[1] exists, and its serialized form.",
+    "spec":  "Parse [1,2,3], print the value at index 1, set that index to 20 and print the serialized result. Build an object with name = jian, ok = true and items = [1,2]; print its type, its name, whether items[1] exists, and its serialized form.",
     "expected_stdout":  [
                             "2",
                             "[1,20,3]",

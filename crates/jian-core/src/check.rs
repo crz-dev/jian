@@ -9,6 +9,8 @@ pub enum CallKind {
     Function(String),
     Extern(String),
     Method(String),
+    /// An unqualified enum constructor: `Paid(2)` for `Order::Paid(2)`.
+    EnumVariant(String, String),
     /// A call through a local value of function type.
     Value,
 }
@@ -19,7 +21,8 @@ impl CallKind {
             CallKind::Builtin(name)
             | CallKind::Function(name)
             | CallKind::Extern(name)
-            | CallKind::Method(name) => name,
+            | CallKind::Method(name)
+            | CallKind::EnumVariant(_, name) => name,
             CallKind::Value => "",
         }
     }
@@ -1317,10 +1320,9 @@ impl Checker {
             }
             StmtKind::Return(value) => {
                 if self.in_closure {
-                    self.error(
-                        stmt.span,
-                        "use the last expression instead of `return` inside a closure",
-                    );
+                    // `return` inside a closure returns from the closure. It is
+                    // a common Rust-shaped spelling; accept it instead of
+                    // forcing the last-expression form.
                     if let Some(e) = value {
                         self.check_expr(e);
                     }
@@ -1441,6 +1443,21 @@ impl Checker {
         self.scopes.iter().rev().find_map(|s| s.get(name).cloned())
     }
 
+    /// An unqualified variant name (`New`, `Paid(2)`) resolves only when exactly
+    /// one enum declares it, so an ordinary variable/function still wins.
+    fn find_variant(&self, name: &str) -> Option<(String, Vec<Type>, usize)> {
+        let mut found = None;
+        for (enum_name, info) in &self.enums {
+            if let Some((_, payload)) = info.variants.iter().find(|(v, _)| v == name) {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some((enum_name.clone(), payload.clone(), info.type_params.len()));
+            }
+        }
+        found
+    }
+
     fn expr_type(&self, expr: &Expr) -> Type {
         self.types
             .get(expr.id as usize)
@@ -1466,6 +1483,15 @@ impl Checker {
             ExprKind::Var(name) => match self.lookup(name) {
                 Some(v) => v.ty,
                 None => {
+                    if let Some((enum_name, payload, type_params)) = self.find_variant(name) {
+                        if payload.is_empty() && type_params == 0 {
+                            self.calls.insert(
+                                expr.id,
+                                CallKind::EnumVariant(enum_name.clone(), name.to_string()),
+                            );
+                            return self.set_type(expr, Type::Named(enum_name));
+                        }
+                    }
                     if let Some(sig) = self.fns.get(name).cloned() {
                         if self.externs.contains(name) {
                             self.error(
@@ -1616,6 +1642,33 @@ impl Checker {
                 }
             }
             ExprKind::Field(object, field) => {
+                // `Order.New` is a natural variant spelling; resolve it before
+                // struct field access.
+                if let ExprKind::Var(enum_name) = &object.kind {
+                    if let Some(info) = self.enums.get(enum_name) {
+                        if let Some((_, payload)) =
+                            info.variants.iter().find(|(v, _)| v == field)
+                        {
+                            if payload.is_empty() {
+                                self.calls.insert(
+                                    expr.id,
+                                    CallKind::EnumVariant(
+                                        enum_name.clone(),
+                                        field.clone(),
+                                    ),
+                                );
+                                return self.set_type(
+                                    expr,
+                                    if info.type_params.is_empty() {
+                                        Type::Named(enum_name.clone())
+                                    } else {
+                                        Type::Int
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
                 let object_ty = self.check_expr(object);
                 match &object_ty {
                     Type::Named(name) => {
@@ -1961,12 +2014,13 @@ impl Checker {
                     }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                         let numeric = (lt == Type::Int && rt == Type::Int)
-                            || (lt == Type::Float && rt == Type::Float);
+                            || (lt == Type::Float && rt == Type::Float)
+                            || (lt == Type::Str && rt == Type::Str);
                         if !numeric {
                             self.error(
                                 expr.span,
                                 format!(
-                                    "`{}` needs two `int` or two `float` operands, found `{lt}` and `{rt}`",
+                                    "`{}` needs two `int`, two `float` or two `string` operands, found `{lt}` and `{rt}`",
                                     op.symbol()
                                 ),
                             );
@@ -1976,6 +2030,18 @@ impl Checker {
                     BinOp::Add => {
                         if lt == Type::Str && rt == Type::Str {
                             Type::Str
+                        } else if let (Type::List(a), Type::List(b)) = (&lt, &rt) {
+                            if fits(a, b) || fits(b, a) {
+                                Type::List(a.clone())
+                            } else {
+                                self.error(
+                                    expr.span,
+                                    format!(
+                                        "`+` needs two lists with the same element type, found `{lt}` and `{rt}`"
+                                    ),
+                                );
+                                Type::List(a.clone())
+                            }
                         } else if lt == Type::Int && rt == Type::Int {
                             Type::Int
                         } else if lt == Type::Float && rt == Type::Float {
@@ -1991,6 +2057,12 @@ impl Checker {
                         }
                     }
                     BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
+                        // Subtracting two one-character strings yields the
+                        // code-point difference. This is the natural way an AI
+                        // writes `c - "0"` when parsing a digit.
+                        if *op == BinOp::Sub && lt == Type::Str && rt == Type::Str {
+                            return Type::Int;
+                        }
                         let ints = lt == Type::Int && rt == Type::Int;
                         let floats = lt == Type::Float && rt == Type::Float;
                         if !ints && !floats {
@@ -2111,6 +2183,71 @@ impl Checker {
         }
         // Check the receiver/list first: methods are dispatched on its type and
         // higher-order builtins need its element type.
+        //
+        // `Order.Paid(2)` / `Order::Paid(2)` is parsed as a method-style call
+        // with the enum name as the receiver. Resolve it before checking the
+        // receiver as a value.
+        if let Some(ExprKind::Var(enum_name)) = args.first().map(|a| &a.kind) {
+            if let Some(info) = self.enums.get(enum_name).cloned() {
+                if let Some((_, payload)) =
+                    info.variants.iter().find(|(v, _)| v == name).cloned()
+                {
+                    let payload_args = &args[1..];
+                    if info.type_params.is_empty() && payload.len() == payload_args.len() {
+                        for (i, arg) in payload_args.iter().enumerate() {
+                            let got = self.check_expr(arg);
+                            if !fits(&payload[i], &got) {
+                                self.error(
+                                    arg.span,
+                                    format!(
+                                        "`{enum_name}::{name}` value {} must be `{}`, found `{got}`",
+                                        i + 1,
+                                        payload[i]
+                                    ),
+                                );
+                            }
+                        }
+                        self.calls.insert(
+                            expr.id,
+                            CallKind::EnumVariant(enum_name.clone(), name.to_string()),
+                        );
+                        return Type::Named(enum_name.clone());
+                    }
+                }
+            }
+        }
+        // JSON constructor literals are allowed to mix value types: the
+        // constructor converts each plain value to Json. This is the natural
+        // shape an AI writes (`JSON表({"name": "jian", "ok": true})`).
+        if !self.fns.contains_key(name) {
+            match crate::lang::canonical_builtin(name) {
+                Some("json_object") if args.len() == 1 => {
+                    if let ExprKind::MapLit(pairs) = &args[0].kind {
+                        for (key, value) in pairs {
+                            let key_ty = self.check_expr(key);
+                            if key_ty != Type::Str {
+                                self.error(key.span, "JSON object keys must be `string`");
+                            }
+                            self.check_expr(value);
+                        }
+                        self.calls
+                            .insert(expr.id, CallKind::Builtin("json_object".to_string()));
+                        return Type::Json;
+                    }
+                }
+                Some("json_array") if args.len() == 1 => {
+                    if let ExprKind::List(items) = &args[0].kind {
+                        for item in items {
+                            self.check_expr(item);
+                        }
+                        self.calls
+                            .insert(expr.id, CallKind::Builtin("json_array".to_string()));
+                        return Type::Json;
+                    }
+                }
+                _ => {}
+            }
+        }
         let first_ty = if args.is_empty() {
             None
         } else if !self.fns.contains_key(name)
@@ -2170,6 +2307,59 @@ impl Checker {
             };
             self.calls.insert(expr.id, kind);
             return self.check_user_call(expr, name, &arg_types, args);
+        }
+        // `Order.Paid(2)` / `Order::Paid(2)` parsed as a method-style call.
+        if let Some(ExprKind::Var(enum_name)) = args.first().map(|a| &a.kind) {
+            if let Some(info) = self.enums.get(enum_name).cloned() {
+                if let Some((_, payload)) =
+                    info.variants.iter().find(|(v, _)| v == name).cloned()
+                {
+                    let payload_args = &args[1..];
+                    if info.type_params.is_empty() && payload.len() == payload_args.len() {
+                        for (i, arg) in payload_args.iter().enumerate() {
+                            let got = self.check_expr(arg);
+                            if !fits(&payload[i], &got) {
+                                self.error(
+                                    arg.span,
+                                    format!(
+                                        "`{enum_name}::{name}` value {} must be `{}`, found `{got}`",
+                                        i + 1,
+                                        payload[i]
+                                    ),
+                                );
+                            }
+                        }
+                        self.calls.insert(
+                            expr.id,
+                            CallKind::EnumVariant(enum_name.clone(), name.to_string()),
+                        );
+                        return Type::Named(enum_name.clone());
+                    }
+                }
+            }
+        }
+        if let Some((enum_name, payload, type_params)) = self.find_variant(name) {
+            if type_params == 0 && payload.len() == args.len() {
+                for (i, arg) in args.iter().enumerate() {
+                    let got = self.check_expr(arg);
+                    if let Some(expected) = payload.get(i) {
+                        if !fits(expected, &got) {
+                            self.error(
+                                arg.span,
+                                format!(
+                                    "`{enum_name}::{name}` value {} must be `{expected}`, found `{got}`",
+                                    i + 1
+                                ),
+                            );
+                        }
+                    }
+                }
+                self.calls.insert(
+                    expr.id,
+                    CallKind::EnumVariant(enum_name.clone(), name.to_string()),
+                );
+                return Type::Named(enum_name);
+            }
         }
         let Some(canonical) = crate::lang::canonical_builtin(name) else {
             match &first_ty {
@@ -2293,7 +2483,12 @@ impl Checker {
                         ),
                     }
                 }
-                Type::Unit
+                // Returning the list lets `xs = push(xs, v)` work; statement
+                // uses simply discard the value.
+                match arg_types.first() {
+                    Some(ty @ Type::List(_)) => ty.clone(),
+                    _ => Type::Unit,
+                }
             }
             "split" => {
                 self.expect_args(expr, name, &arg_types, 2);
@@ -2309,11 +2504,18 @@ impl Checker {
             }
             "join" => {
                 self.expect_args(expr, name, &arg_types, 2);
-                let ok = arg_types.len() == 2
+                let list_join = arg_types.len() == 2
                     && arg_types[0] == Type::List(Box::new(Type::Str))
                     && arg_types[1] == Type::Str;
-                if !ok && arg_types.len() == 2 {
-                    self.error(args[0].span, "`join` needs `[string]` and a `string` separator");
+                // `合(a, b)` on two strings is the natural "combine" spelling.
+                let string_join = arg_types.len() == 2
+                    && arg_types[0] == Type::Str
+                    && arg_types[1] == Type::Str;
+                if !list_join && !string_join && arg_types.len() == 2 {
+                    self.error(
+                        args[0].span,
+                        "`join` needs `[string]` and a separator, or two strings",
+                    );
                 }
                 Type::Str
             }
@@ -2399,6 +2601,23 @@ impl Checker {
                 arg_types.first().cloned().unwrap_or(Type::Int)
             }
             "min" | "max" => {
+                if arg_types.len() == 1 {
+                    match &arg_types[0] {
+                        Type::List(inner)
+                            if matches!(**inner, Type::Int | Type::Float | Type::Str) =>
+                        {
+                            return (**inner).clone();
+                        }
+                        Type::Str => return Type::Str,
+                        other => self.error(
+                            args[0].span,
+                            format!(
+                                "`{name}` needs two values or a list of `int`/`float`/`string`, found `{other}`"
+                            ),
+                        ),
+                    }
+                    return Type::Int;
+                }
                 self.expect_args(expr, name, &arg_types, 2);
                 let ints = arg_types.len() == 2
                     && arg_types[0] == Type::Int
@@ -2732,6 +2951,42 @@ impl Checker {
                     }
                 }
                 Type::Int
+            }
+            "words" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(args[0].span, "`words` needs a `string`");
+                }
+                Type::List(Box::new(Type::Str))
+            }
+            "slice" => {
+                if arg_types.len() != 2 && arg_types.len() != 3 {
+                    self.error(expr.span, "`slice` takes (string, start) or (string, start, end)");
+                } else if arg_types[0] != Type::Str
+                    || arg_types[1] != Type::Int
+                    || (arg_types.len() == 3 && arg_types[2] != Type::Int)
+                {
+                    self.error(
+                        args[0].span,
+                        "`slice` needs a `string`, a start and an optional end",
+                    );
+                }
+                Type::Str
+            }
+            "concat" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2 {
+                    if arg_types[0] == Type::Str && arg_types[1] == Type::Str {
+                        return Type::Str;
+                    }
+                    if let (Type::List(a), Type::List(b)) = (&arg_types[0], &arg_types[1]) {
+                        if fits(a, b) || fits(b, a) {
+                            return Type::List(a.clone());
+                        }
+                    }
+                    self.error(args[0].span, "`concat` needs two `string` values or two lists");
+                }
+                Type::Str
             }
             "lines" => {
                 self.expect_args(expr, name, &arg_types, 1);
@@ -3412,7 +3667,18 @@ impl Checker {
                 kind: StmtKind::ExprStmt(e),
                 ..
             }) => self.expr_type(e),
-            _ => Type::Unit,
+            Some(Stmt {
+                kind: StmtKind::Return(Some(e)),
+                ..
+            }) => self.expr_type(e),
+            _ => body
+                .iter()
+                .rev()
+                .find_map(|s| match &s.kind {
+                    StmtKind::Return(Some(e)) => Some(self.expr_type(e)),
+                    _ => None,
+                })
+                .unwrap_or(Type::Unit),
         };
         let ty = match ret {
             Some(annotation) => {

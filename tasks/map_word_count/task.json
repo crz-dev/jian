@@ -7,7 +7,7 @@
                  "maps",
                  "strings"
              ],
-    "spec":  "Split the sentence \the cat and the dog and the bird on spaces, count each word, and print one word:count line per unique word in sorted key order.",
+    "spec":  "Split the sentence the cat and the dog and the bird on spaces, count each word, and print one word:count line per unique word in sorted key order.",
     "expected_stdout":  [
                             "and:2",
                             "bird:1",

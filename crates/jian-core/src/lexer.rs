@@ -271,7 +271,7 @@ impl Lexer {
                 return Ok(tokens);
             };
 
-            if raw == '"' {
+            if raw == '"' || raw == '“' || raw == '”' {
                 let value = self.read_string(span)?;
                 tokens.push(Token {
                     tok: Tok::Str(value),
@@ -495,6 +495,10 @@ impl Lexer {
                             self.bump();
                             Punct::DotDotEq
                         } else {
+                            // `..<` is a Rust-shaped exclusive range.
+                            if self.peek(0) == Some('<') {
+                                self.bump();
+                            }
                             Punct::DotDot
                         }
                     } else {
@@ -634,7 +638,7 @@ impl Lexer {
         let mut value = String::new();
         loop {
             match self.bump() {
-                Some('"') => return Ok(value),
+                Some('"') | Some('“') | Some('”') => return Ok(value),
                 Some('\\') => match self.bump() {
                     Some('n') => value.push('\n'),
                     Some('t') => value.push('\t'),
@@ -651,12 +655,8 @@ impl Lexer {
                     }
                     None => return Err(Diag::new(start, "unterminated string literal")),
                 },
-                Some('\n') => {
-                    return Err(
-                        Diag::new(start, "string literal cannot contain a raw newline")
-                            .with_hint("use `\\n` for a newline"),
-                    );
-                }
+                Some('\n') => value.push('\n'),
+                Some('\r') => {}
                 Some(c) => value.push(c),
                 None => return Err(Diag::new(start, "unterminated string literal")),
             }

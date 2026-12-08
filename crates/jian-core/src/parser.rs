@@ -104,6 +104,11 @@ impl<'a> Parser<'a> {
         if self.span().line > prev_line {
             return Ok(());
         }
+        // A following statement keyword is an unambiguous boundary even on one
+        // line: `设 s = "x" 印 s` is common in AI output.
+        if starts_statement(self.peek()) {
+            return Ok(());
+        }
         Err(Diag::new(
             self.span(),
             format!(
@@ -131,8 +136,29 @@ impl<'a> Parser<'a> {
             if self.eat(Punct::Semi) {
                 continue;
             }
+            // Tolerate a stray Chinese lead-in before a declaration
+            // (`理 枚举 E { ... }`, `定义 构 P { ... }`).
+            if matches!(self.peek(), Tok::Ident(name) if name == "理" || name == "定义" || name == "声明")
+                && matches!(
+                    self.peek_n(1),
+                    Tok::Kw(
+                        Keyword::Enum
+                            | Keyword::Struct
+                            | Keyword::Fn
+                            | Keyword::Trait
+                            | Keyword::Impl
+                    )
+                )
+            {
+                self.bump();
+                continue;
+            }
             if self.at_kw(Keyword::Struct) {
-                structs.push(self.parse_struct()?);
+                if self.struct_is_enum() {
+                    enums.push(self.parse_enum()?);
+                } else {
+                    structs.push(self.parse_struct()?);
+                }
             } else if self.at_kw(Keyword::Enum) {
                 enums.push(self.parse_enum()?);
             } else if self.at_kw(Keyword::Trait) {
@@ -143,6 +169,39 @@ impl<'a> Parser<'a> {
                 imports.push(self.parse_import()?);
             } else if self.at_kw(Keyword::Extern) {
                 externs.push(self.parse_extern()?);
+            } else if self.at_kw(Keyword::Fn) {
+                fns.push(self.parse_fn()?);
+            } else if self.at_leading_type() {
+                fns.push(self.parse_typed_fn()?);
+            } else if matches!(self.peek(), Tok::Ident(name) if name == "main")
+                && matches!(self.peek_n(1), Tok::Punct(Punct::LParen))
+            {
+                // A trailing `main()` call is redundant in a single-file
+                // program; ignore it rather than treating it as a top-level
+                // statement without an entry point.
+                self.bump();
+                self.bump();
+                self.expect(Punct::RParen)?;
+                self.end_stmt()?;
+            } else if !fns.iter().any(|f| f.name == "main") {
+                // Forgiving entry point: a file made only of statements gets an
+                // implicit `main`. AI models often omit the wrapper.
+                let span = self.span();
+                let mut body = Vec::new();
+                while !matches!(self.peek(), Tok::Eof) {
+                    if self.eat(Punct::Semi) {
+                        continue;
+                    }
+                    body.push(self.parse_stmt()?);
+                }
+                fns.push(FnDecl {
+                    name: "main".to_string(),
+                    type_params: Vec::new(),
+                    params: Vec::new(),
+                    ret: Type::Unit,
+                    body,
+                    span,
+                });
             } else {
                 fns.push(self.parse_fn()?);
             }
@@ -435,14 +494,34 @@ impl<'a> Parser<'a> {
         let mut params = Vec::new();
         if !self.at(Punct::RParen) {
             loop {
-                let (pname, pspan) = self.expect_ident()?;
-                self.expect(Punct::Colon)?;
-                let ty = self.parse_type()?;
-                params.push(Param {
-                    name: pname,
-                    ty,
-                    span: pspan,
-                });
+                // `fn f(string s)` is Rust-shaped; accept a leading type
+                // keyword too, not only the canonical `s: string`.
+                if matches!(
+                    self.peek(),
+                    Tok::Kw(
+                        Keyword::TypeInt
+                            | Keyword::TypeBool
+                            | Keyword::TypeString
+                            | Keyword::TypeFloat
+                    )
+                ) {
+                    let ty = self.parse_type()?;
+                    let (pname, pspan) = self.expect_ident()?;
+                    params.push(Param {
+                        name: pname,
+                        ty,
+                        span: pspan,
+                    });
+                } else {
+                    let (pname, pspan) = self.expect_ident()?;
+                    self.expect(Punct::Colon)?;
+                    let ty = self.parse_type()?;
+                    params.push(Param {
+                        name: pname,
+                        ty,
+                        span: pspan,
+                    });
+                }
                 if !self.eat(Punct::Comma) {
                     break;
                 }
@@ -475,7 +554,24 @@ impl<'a> Parser<'a> {
             }
         };
         self.end_stmt()?;
+        // Jian's standard library is built in; an import of a name without a
+        // `.ji` path (e.g. `import "json"`) is a no-op hint, not a file.
+        let path = if path.ends_with(".ji") {
+            path
+        } else {
+            String::new()
+        };
         Ok(ImportDecl { path, span })
+    }
+
+    /// `构 Name { A, B(int) }` is a natural slip for an enum declaration.
+    /// Struct fields always start `name:`, so a leading identifier without a
+    /// following colon means the body is an enum variant list.
+    fn struct_is_enum(&self) -> bool {
+        matches!(self.peek_n(1), Tok::Ident(_))
+            && matches!(self.peek_n(2), Tok::Punct(Punct::LBrace))
+            && matches!(self.peek_n(3), Tok::Ident(_))
+            && !matches!(self.peek_n(4), Tok::Punct(Punct::Colon))
     }
 
     fn parse_struct(&mut self) -> Result<StructDecl, Diag> {
@@ -487,11 +583,17 @@ impl<'a> Parser<'a> {
         let mut fields = Vec::new();
         let mut methods = Vec::new();
         while !self.at(Punct::RBrace) {
-            if self.eat(Punct::Comma) {
+            if self.eat(Punct::Comma) || self.eat(Punct::Semi) {
                 continue;
             }
             if self.at_kw(Keyword::Fn) {
                 methods.push(self.parse_method(&name)?);
+            } else if matches!(self.peek(), Tok::Ident(_))
+                && matches!(self.peek_n(1), Tok::Punct(Punct::LParen))
+            {
+                // `add(self, n: int) { ... }` inside a struct is a method even
+                // without the `fn` keyword.
+                methods.push(self.parse_bare_method(&name)?);
             } else {
                 let (fname, fspan) = self.expect_ident()?;
                 self.expect(Punct::Colon)?;
@@ -503,6 +605,7 @@ impl<'a> Parser<'a> {
                 });
             }
             self.eat(Punct::Comma);
+            self.eat(Punct::Semi);
         }
         self.expect(Punct::RBrace)?;
         Ok(StructDecl {
@@ -519,6 +622,15 @@ impl<'a> Parser<'a> {
     fn parse_method(&mut self, owner: &str) -> Result<FnDecl, Diag> {
         let span = self.span();
         self.bump(); // fn
+        self.parse_method_rest(owner, span)
+    }
+
+    fn parse_bare_method(&mut self, owner: &str) -> Result<FnDecl, Diag> {
+        let span = self.span();
+        self.parse_method_rest(owner, span)
+    }
+
+    fn parse_method_rest(&mut self, owner: &str, span: Span) -> Result<FnDecl, Diag> {
         let (name, _) = self.expect_ident()?;
         self.expect(Punct::LParen)?;
         let mut params = Vec::new();
@@ -528,9 +640,11 @@ impl<'a> Parser<'a> {
                 "a method must start with `self`",
             ));
         }
+        let receiver_alias;
         match self.peek() {
-            Tok::Ident(first) if first == "self" => {
-                let (_, pspan) = self.expect_ident()?;
+            Tok::Ident(first) if first == "self" || first == "自身" || first == "己" || first == "本" => {
+                let (recv, pspan) = self.expect_ident()?;
+                receiver_alias = recv;
                 if self.at(Punct::Colon) {
                     return Err(Diag::new(self.span(), "`self` takes no type annotation"));
                 }
@@ -570,6 +684,9 @@ impl<'a> Parser<'a> {
             Type::Unit
         };
         let mut body = self.parse_block()?;
+        if receiver_alias != "self" {
+            body = crate::codegen::subst_body(&body, &receiver_alias, "self");
+        }
         // The last expression of a value-returning method is its result.
         if !matches!(ret, Type::Unit) {
             if let Some(last) = body.pop() {
@@ -607,7 +724,10 @@ impl<'a> Parser<'a> {
             ));
         }
         self.bump();
-        let (name, _) = self.expect_ident()?;
+        let (mut name, _) = self.expect_ident()?;
+        if name == "主" || name == "入口" {
+            name = "main".to_string();
+        }
         let type_params = self.parse_type_params()?;
         self.expect(Punct::LParen)?;
         let params = self.parse_params()?;
@@ -642,6 +762,82 @@ impl<'a> Parser<'a> {
             body,
             span,
         })
+    }
+
+    fn at_leading_type(&self) -> bool {
+        matches!(
+            self.peek(),
+            Tok::Kw(
+                Keyword::TypeInt
+                    | Keyword::TypeBool
+                    | Keyword::TypeString
+                    | Keyword::TypeFloat
+            ) | Tok::Punct(Punct::LBracket)
+                | Tok::Punct(Punct::LBrace)
+        ) || matches!(self.peek(), Tok::Ident(name) if name == "结果" || name == "Result" || name == "Option")
+    }
+
+    /// `结果[整] parse(s: 串) { ... }` puts the return type first.
+    fn parse_typed_fn(&mut self) -> Result<FnDecl, Diag> {
+        let span = self.span();
+        let ret = self.parse_type()?;
+        let (mut name, _) = self.expect_ident()?;
+        if name == "主" || name == "入口" {
+            name = "main".to_string();
+        }
+        let type_params = self.parse_type_params()?;
+        self.expect(Punct::LParen)?;
+        let params = self.parse_params()?;
+        self.expect(Punct::RParen)?;
+        let ret = if self.eat(Punct::Arrow) {
+            self.parse_type()?
+        } else {
+            ret
+        };
+        let mut body = self.parse_block()?;
+        if !matches!(ret, Type::Unit) {
+            if let Some(last) = body.pop() {
+                match last.kind {
+                    StmtKind::ExprStmt(value) => body.push(Stmt {
+                        kind: StmtKind::Return(Some(value)),
+                        span: last.span,
+                    }),
+                    kind => body.push(Stmt {
+                        kind,
+                        span: last.span,
+                    }),
+                }
+            }
+        }
+        Ok(FnDecl {
+            name,
+            type_params,
+            params,
+            ret,
+            body,
+            span,
+        })
+    }
+
+    fn parse_typed_empty_list(&mut self) -> Option<(Type, Expr)> {
+        if !self.at(Punct::LBracket) {
+            return None;
+        }
+        let save = self.pos;
+        let span = self.span();
+        let parsed = (|| -> Result<(Type, Expr), Diag> {
+            let ty = self.parse_type()?;
+            self.expect(Punct::LParen)?;
+            self.expect(Punct::RParen)?;
+            Ok((ty, self.new_expr(ExprKind::List(Vec::new()), span)))
+        })();
+        match parsed {
+            Ok(value) => Some(value),
+            Err(_) => {
+                self.pos = save;
+                None
+            }
+        }
     }
 
     fn parse_type(&mut self) -> Result<Type, Diag> {
@@ -755,20 +951,28 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Tok::Kw(Keyword::Let) => {
                 self.bump();
-                let mutable = if self.at_kw(Keyword::Mut) {
+                // `设` already lexes as `let mut`; a follow-up `mut`/`变`
+                // (e.g. `设 mut x = 1`) is redundant but harmless.
+                let mut mutable = false;
+                while self.at_kw(Keyword::Mut) {
                     self.bump();
-                    true
-                } else {
-                    false
-                };
+                    mutable = true;
+                }
                 let (name, _) = self.expect_ident()?;
-                let ty = if self.eat(Punct::Colon) {
+                let mut ty = if self.eat(Punct::Colon) {
                     Some(self.parse_type()?)
                 } else {
                     None
                 };
                 self.expect(Punct::Eq)?;
-                let init = self.parse_expr()?;
+                let init = if let Some((list_ty, empty)) = self.parse_typed_empty_list() {
+                    if ty.is_none() {
+                        ty = Some(list_ty);
+                    }
+                    empty
+                } else {
+                    self.parse_expr()?
+                };
                 self.end_stmt()?;
                 Ok(Stmt {
                     kind: StmtKind::Let {
@@ -781,10 +985,48 @@ impl<'a> Parser<'a> {
                 })
             }
             Tok::Kw(Keyword::If) => self.parse_if(),
+            Tok::Ident(name)
+                if name == "合"
+                    && !matches!(self.peek_n(1), Tok::Punct(Punct::LParen)) =>
+            {
+                // `合 e { ... }` is a natural spelling of `match e { ... }`.
+                // `合(xs, "-")` stays the join builtin.
+                self.bump();
+                self.parse_match_body(span)
+            }
+            Tok::Ident(name) if name == "环" => {
+                self.bump();
+                let (var, _) = self.expect_ident()?;
+                if matches!(self.peek(), Tok::Ident(w) if w == "自" || w == "从") {
+                    self.bump();
+                }
+                let start = self.parse_expr()?;
+                if matches!(self.peek(), Tok::Ident(w) if w == "至" || w == "到") {
+                    self.bump();
+                } else {
+                    return Err(Diag::new(
+                        self.span(),
+                        "expected `至` in `环 i 自 0 至 n { ... }`",
+                    ));
+                }
+                let end = self.parse_expr()?;
+                let body = self.parse_block()?;
+                Ok(Stmt {
+                    kind: StmtKind::For {
+                        var,
+                        start,
+                        end,
+                        inclusive: false,
+                        body,
+                    },
+                    span,
+                })
+            }
             Tok::Kw(Keyword::Match) => self.parse_match(),
             Tok::Kw(Keyword::While) => {
                 self.bump();
                 let cond = self.parse_condition()?;
+                let cond = self.condition_expr(cond);
                 let body = self.parse_block()?;
                 Ok(Stmt {
                     kind: StmtKind::While { cond, body },
@@ -799,42 +1041,65 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                if !self.at_kw(Keyword::In) {
-                    return Err(Diag::new(
-                        self.span(),
-                        format!("expected `in`, found {}", self.peek().describe()),
-                    ));
-                }
-                self.bump();
-                let first = self.parse_expr()?;
-                if self.at(Punct::DotDot) || self.at(Punct::DotDotEq) {
-                    let inclusive = self.eat(Punct::DotDotEq);
-                    if !inclusive {
-                        self.expect(Punct::DotDot)?;
+                if self.at_kw(Keyword::In) {
+                    self.bump();
+                    let first = self.parse_expr()?;
+                    if self.at(Punct::DotDot) || self.at(Punct::DotDotEq) {
+                        let inclusive = self.eat(Punct::DotDotEq);
+                        if !inclusive {
+                            self.expect(Punct::DotDot)?;
+                        }
+                        let end = self.parse_expr()?;
+                        let body = self.parse_block()?;
+                        Ok(Stmt {
+                            kind: StmtKind::For {
+                                var,
+                                start: first,
+                                end,
+                                inclusive,
+                                body,
+                            },
+                            span,
+                        })
+                    } else {
+                        let body = self.parse_block()?;
+                        Ok(Stmt {
+                            kind: StmtKind::ForEach {
+                                var,
+                                var2,
+                                iterable: first,
+                                body,
+                            },
+                            span,
+                        })
                     }
+                } else if matches!(self.peek(), Tok::Ident(w) if w == "从" || w == "自") {
+                    self.bump();
+                    let start = self.parse_expr()?;
+                    if !matches!(self.peek(), Tok::Ident(w) if w == "到" || w == "至") {
+                        return Err(Diag::new(
+                            self.span(),
+                            "expected `到` in `逐 i 从 0 到 n { ... }`",
+                        ));
+                    }
+                    self.bump();
                     let end = self.parse_expr()?;
                     let body = self.parse_block()?;
                     Ok(Stmt {
                         kind: StmtKind::For {
                             var,
-                            start: first,
+                            start,
                             end,
-                            inclusive,
+                            inclusive: false,
                             body,
                         },
                         span,
                     })
                 } else {
-                    let body = self.parse_block()?;
-                    Ok(Stmt {
-                        kind: StmtKind::ForEach {
-                            var,
-                            var2,
-                            iterable: first,
-                            body,
-                        },
-                        span,
-                    })
+                    Err(Diag::new(
+                        self.span(),
+                        format!("expected `in`, found {}", self.peek().describe()),
+                    ))
                 }
             }
             Tok::Kw(Keyword::Return) => {
@@ -916,6 +1181,7 @@ impl<'a> Parser<'a> {
         let span = self.span();
         self.bump(); // if
         let cond = self.parse_condition()?;
+        let cond = self.condition_expr(cond);
         let then_body = self.parse_block()?;
         // `否则` is the Chinese else. Accept legacy `否 { ... }` / `否 若 ...`
         // too: `否` is the false literal, but a bare block cannot follow an
@@ -945,6 +1211,10 @@ impl<'a> Parser<'a> {
     fn parse_match(&mut self) -> Result<Stmt, Diag> {
         let span = self.span();
         self.bump(); // match
+        self.parse_match_body(span)
+    }
+
+    fn parse_match_body(&mut self, span: Span) -> Result<Stmt, Diag> {
         let scrutinee = self.parse_expr()?;
         self.expect(Punct::LBrace)?;
         let mut arms = Vec::new();
@@ -954,14 +1224,42 @@ impl<'a> Parser<'a> {
             }
             let arm_span = self.span();
             let pattern = self.parse_pattern()?;
-            self.expect(Punct::FatArrow)?;
-            let body = self.parse_block()?;
+            let arrow = if self.eat(Punct::FatArrow) {
+                true
+            } else if self.eat(Punct::Arrow) {
+                true
+            } else {
+                false
+            };
+            let body = if self.at(Punct::LBrace) {
+                self.parse_block()?
+            } else if !arrow
+                || matches!(
+                    self.peek(),
+                    Tok::Kw(
+                        Keyword::Return
+                            | Keyword::Print
+                            | Keyword::Break
+                            | Keyword::Continue
+                    )
+                )
+            {
+                // `pattern return expr` / `pattern -> return expr` is accepted.
+                vec![self.parse_stmt()?]
+            } else {
+                let expr = self.parse_expr()?;
+                vec![Stmt {
+                    kind: StmtKind::ExprStmt(expr),
+                    span: arm_span,
+                }]
+            };
             arms.push(MatchArm {
                 pattern,
                 body,
                 span: arm_span,
             });
             self.eat(Punct::Comma);
+            self.eat(Punct::Semi);
         }
         self.expect(Punct::RBrace)?;
         Ok(Stmt {
@@ -976,7 +1274,7 @@ impl<'a> Parser<'a> {
             return Ok(Pattern::Wildcard);
         }
         let (first, _) = self.expect_ident()?;
-        let (enum_name, variant) = if self.eat(Punct::ColonColon) {
+        let (enum_name, variant) = if self.eat(Punct::ColonColon) || self.eat(Punct::Dot) {
             let (variant, _) = self.expect_ident()?;
             (Some(first), variant)
         } else {
@@ -1025,6 +1323,18 @@ impl<'a> Parser<'a> {
         Ok(cond)
     }
 
+    /// `if r? { ... }` means "if r is ok". A propagate in condition position is
+    /// not a useful bool, so rewrite it to `is_ok(r)`.
+    fn condition_expr(&mut self, cond: Expr) -> Expr {
+        let span = cond.span;
+        match cond.kind {
+            ExprKind::Propagate(inner) => {
+                self.new_expr(ExprKind::Call("is_ok".to_string(), vec![*inner]), span)
+            }
+            _ => cond,
+        }
+    }
+
     fn parse_binary(&mut self, min_bp: u8) -> Result<Expr, Diag> {
         let mut lhs = self.parse_unary()?;
         loop {
@@ -1058,6 +1368,14 @@ impl<'a> Parser<'a> {
     fn parse_unary(&mut self) -> Result<Expr, Diag> {
         let span = self.span();
         if self.at(Punct::Bang) {
+            self.bump();
+            let inner = self.parse_unary()?;
+            return Ok(self.new_expr(ExprKind::Unary(UnOp::Not, Box::new(inner)), span));
+        }
+        // Natural Chinese `否 expr` means logical not. A bare `否` is still the
+        // false literal; only treat it as a prefix operator when an expression
+        // clearly follows.
+        if self.at_kw(Keyword::False) && starts_expression(self.peek_n(1)) {
             self.bump();
             let inner = self.parse_unary()?;
             return Ok(self.new_expr(ExprKind::Unary(UnOp::Not, Box::new(inner)), span));
@@ -1151,6 +1469,22 @@ impl<'a> Parser<'a> {
                 Ok(self.new_expr(ExprKind::Bool(false), span))
             }
             Tok::Kw(Keyword::Fn) => self.parse_closure(),
+            // Forgiving struct literal: `构 P { x: 1 }` is accepted alongside
+            // `P { x: 1 }` because the declaration keyword is also a natural
+            // constructor marker in Chinese.
+            Tok::Kw(Keyword::Struct) => {
+                self.bump();
+                let (name, _) = self.expect_ident()?;
+                let type_args = if self.at(Punct::Lt) {
+                    self.parse_type_args()?
+                } else {
+                    Vec::new()
+                };
+                if !self.at(Punct::LBrace) {
+                    return Err(Diag::new(span, "expected `{` after a struct literal name"));
+                }
+                self.parse_struct_literal(name, type_args, span)
+            }
             Tok::Ident(name) => {
                 self.bump();
                 if self.at(Punct::ColonColon) {
@@ -1332,6 +1666,13 @@ impl<'a> Parser<'a> {
                     if !closed {
                         return Err(Diag::new(span, "unclosed `{` in an interpolated string"));
                     }
+                    // `{}` is a literal brace pair (common in JSON strings),
+                    // not an interpolation hole.
+                    if path.is_empty() {
+                        literal.push('{');
+                        literal.push('}');
+                        continue;
+                    }
                     if !literal.is_empty() {
                         parts.push(
                             self.new_expr(ExprKind::Str(std::mem::take(&mut literal)), span),
@@ -1426,9 +1767,12 @@ impl<'a> Parser<'a> {
             self.expect(Punct::Colon)?;
             let value = self.parse_expr()?;
             fields.push((field, value));
-            if !self.eat(Punct::Comma) {
+            if self.at(Punct::RBrace) {
                 break;
             }
+            // Commas are optional between struct-literal fields: a newline or
+            // just the next `name:` is enough. A trailing comma is also fine.
+            self.eat(Punct::Comma);
             if self.at(Punct::RBrace) {
                 break;
             }
@@ -1443,4 +1787,46 @@ impl<'a> Parser<'a> {
             span,
         ))
     }
+}
+
+/// Whether a token can begin an expression. Used to distinguish `否 x` (not x)
+/// from the bare `否` false literal.
+fn starts_expression(tok: &Tok) -> bool {
+    matches!(
+        tok,
+        Tok::Ident(_)
+            | Tok::Int(_)
+            | Tok::Float(_)
+            | Tok::Str(_)
+            | Tok::Punct(Punct::LParen)
+            | Tok::Punct(Punct::LBracket)
+            | Tok::Punct(Punct::LBrace)
+            | Tok::Punct(Punct::Bang)
+            | Tok::Punct(Punct::Minus)
+            | Tok::Kw(Keyword::True)
+            | Tok::Kw(Keyword::False)
+            | Tok::Kw(Keyword::Fn)
+    )
+}
+
+/// A token that clearly begins a new statement, used for semicolon-free,
+/// single-line programs.
+fn starts_statement(tok: &Tok) -> bool {
+    matches!(
+        tok,
+        Tok::Ident(_)
+            | Tok::Kw(Keyword::Let)
+            | Tok::Kw(Keyword::If)
+            | Tok::Kw(Keyword::While)
+            | Tok::Kw(Keyword::For)
+            | Tok::Kw(Keyword::Return)
+            | Tok::Kw(Keyword::Print)
+            | Tok::Kw(Keyword::Break)
+            | Tok::Kw(Keyword::Continue)
+            | Tok::Kw(Keyword::Match)
+            | Tok::Kw(Keyword::Struct)
+            | Tok::Kw(Keyword::Enum)
+            | Tok::Kw(Keyword::Import)
+            | Tok::Kw(Keyword::Extern)
+    )
 }

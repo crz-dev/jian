@@ -971,8 +971,9 @@ fn closure_errors_are_reported() {    let bare = compile("fn main() { let f = fn
         .iter()
         .any(|e| e.message.contains("must return `bool`")));
 
-    let ret = compile("fn main() { print(map([1], fn(x) { return x; })); }").unwrap_err();
-    assert!(ret.iter().any(|e| e.message.contains("inside a closure")));
+    // `return` inside a closure is accepted; it returns from the closure.
+    let ret = compile("fn main() { print(map([1], fn(x) { return x; })); }").unwrap();
+    assert!(ret.ir.contains("(return (var x))"), "{}", ret.ir);
 
     let prop = compile("fn main() { print(map([1], fn(x) { ok(x)? })); }").unwrap_err();
     assert!(prop.iter().any(|e| e.message.contains("`?` cannot be used")));
@@ -1455,8 +1456,9 @@ fn interpolation_and_slicing_round_trip() {
 
 #[test]
 fn string_errors_are_reported() {
-    let empty = compile("fn main() { print(\"{}\") }").unwrap_err();
-    assert!(empty.iter().any(|e| e.message.contains("cannot interpolate")));
+    // `{}` is a literal brace pair, not an interpolation hole.
+    let empty = compile("fn main() { print(\"{}\") }").unwrap();
+    assert!(empty.ir.contains("(string \"{}\")"), "{}", empty.ir);
 
     let expr = compile("fn main() { print(\"{1+2}\") }").unwrap_err();
     assert!(expr.iter().any(|e| e.message.contains("cannot interpolate")));
@@ -2005,10 +2007,12 @@ fn json_and_time_type_errors_are_reported() {
         .iter()
         .any(|e| e.message.contains("needs a `Json` object")));
 
-    let array = compile("fn main() { print(json_array([1, 2])) }").unwrap_err();
-    assert!(array
-        .iter()
-        .any(|e| e.message.contains("list of `Json`")));
+    // Plain list/object literals are converted element-wise to Json.
+    let array = compile("fn main() { print(json_array([1, 2])) }").unwrap();
+    assert!(array.ir.contains("json_array"), "{}", array.ir);
+
+    let object = compile("fn main() { print(json_object({\"a\": \"x\", \"n\": 1, \"ok\": true})) }").unwrap();
+    assert!(object.ir.contains("json_object"), "{}", object.ir);
 
     let sleep = compile("fn main() { sleep(\"x\") }").unwrap_err();
     assert!(sleep.iter().any(|e| e.message.contains("milliseconds")));
@@ -2075,4 +2079,49 @@ fn compile_file_with_source_uses_an_unsaved_buffer() {
     assert!(run.status.success(), "{}", out.rust);
     assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn forgiving_ai_shapes_compile() {
+    // Unqualified / dot enum variants, arrow-less match arms, `if r?`,
+    // smart quotes, a Chinese main name, and top-level statements.
+    let src = r#"
+构 订单{新, 已付(整), 已发(整)}
+函 标签(o:订单)->串{
+  匹配 o{ 新 返 "new" 已付(n) 返 "paid:"+转串(n) 已发(n) -> 返 "shipped:"+转串(n) }
+}
+函 pick(n:整)->串{ 若 n>0{ "pos" } 否则 { "neg" } }
+函 pick2(o:订单)->串{ 匹配 o{ 新 => "new" 已付(n) => "paid" 已发(n) => "ship" } }
+函 辅助(){
+  设 xs=[整]()
+  设 ys=[1,2]
+  xs = 推(xs, 3)
+  设 zs = ys + [4]
+  印 片("abc",0)
+  印 合("a","b")
+  印 pick(1)
+  印 pick2(订单.新)
+  设 j = JSON表({"a": "b", "n": 1})
+  印 JSON类(j)
+}
+函 主(){
+  设 xs=[“3”, “-1”]
+  设 r=好(6)
+  若 r?{ 印 标签(订单.已付(20)) }
+  印 xs[0]
+  印 "{}"
+  辅助()
+}
+"#;
+    let out = compile(src).unwrap();
+    assert!(out.ir.contains("enum 订单"), "{}", out.ir);
+    let rust = jian_core::compile_to_rust(src).unwrap().rust;
+    assert!(rust.contains("__JianJson"), "{rust}");
+    assert!(rust.contains("fn main"), "{rust}");
+
+    let top = compile("设 x = 1
+印 x
+").unwrap();
+    assert!(top.ir.contains("(fn main"), "{}", top.ir);
 }

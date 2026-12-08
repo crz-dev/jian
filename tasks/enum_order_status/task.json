@@ -7,7 +7,7 @@
                  "enum",
                  "match"
              ],
-    "spec":  "Define enum Order with variants New, Paid(int) and Shipped(int). Define label(o: Order) -\u003e string using match: \new, paid:N, shipped:N. Print the labels for New, Paid(20) and Shipped(5).",
+    "spec":  "Define enum Order with variants New, Paid(int) and Shipped(int). Define label(o: Order) -\u003e string using match, returning \"new\", \"paid:N\" and \"shipped:N\". Print the labels for New, Paid(20) and Shipped(5).",
     "expected_stdout":  [
                             "new",
                             "paid:20",

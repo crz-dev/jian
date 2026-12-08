@@ -6,7 +6,7 @@
     "tags":  [
                  "strings"
              ],
-    "spec":  "For s = \"  jian and rust  \", print the trimmed string, its uppercase form, its words joined by -, the lines of a\\nb\\nc, \"=\" repeated 3 times, the slice t[0..4], and the interpolation \"lang:{t}\".",
+    "spec":  "For s = \"  jian and rust  \", let t = the trimmed s. Print t, its uppercase form, its words joined by -, the list of lines of a\\nb\\nc, \"=\" repeated 3 times, the slice t[0..4], and the interpolation \"lang:{t}\".",
     "expected_stdout":  [
                             "jian and rust",
                             "JIAN AND RUST",

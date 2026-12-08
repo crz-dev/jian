@@ -138,6 +138,9 @@ impl Loader {
         let mut impls = Vec::new();
         let mut fns = Vec::new();
         for import in &parsed.imports {
+            if import.path.is_empty() {
+                continue;
+            }
             let resolved = parent.join(&import.path);
             if !resolved.exists() {
                 self.diags.push(

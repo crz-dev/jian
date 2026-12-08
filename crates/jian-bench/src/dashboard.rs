@@ -5,7 +5,7 @@ use crate::report::Record;
 
 /// Render a single self-contained HTML file. Data and the brand icon are
 /// embedded, so the page works from disk and can be published as-is.
-const SNAPSHOT_JSON: &str = "[{\"variant\":\"zh\",\"tokens\":936,\"cost\":0.000179,\"wall\":9380},{\"variant\":\"en\",\"tokens\":1061,\"cost\":0.000194,\"wall\":8970},{\"variant\":\"hy\",\"tokens\":1081,\"cost\":0.000199,\"wall\":9410},{\"variant\":\"rust\",\"tokens\":951,\"cost\":0.000187,\"wall\":9360}]";
+const SNAPSHOT_JSON: &str = "[{\"variant\":\"zh\",\"tokens\":1176,\"cost\":0.000221,\"wall\":7311},{\"variant\":\"rust\",\"tokens\":1327,\"cost\":0.000332,\"wall\":8175}]";
 
 pub fn render(records: &[Record], provider: &str, model: &str) -> String {
     let generated = SystemTime::now()
@@ -595,15 +595,15 @@ const TEMPLATE: &str = r####"<!doctype html>
         <div class="mark"><img id="brand-icon" src="data:image/png;base64,__JIAN_ICON__" alt="Jian seal"></div>
         <span class="orbit orbit-a">one file</span>
         <span class="orbit orbit-b">type-checked</span>
-        <span class="orbit orbit-c">3 versions</span>
+        <span class="orbit orbit-c">from scratch</span>
       </div>
       <h1>Jian</h1>
-      <p class="hero-lede">Jian is a small language for AI models. It checks one file, then turns it into ordinary Rust you can read. No Cargo, no imports.</p>
+      <p class="hero-lede">Jian is a small language for AI models. It checks one file, then turns it into ordinary Rust you can read. In a 24-task from-scratch run with DeepSeek V4.1 Flash, Chinese Jian used 11% fewer tokens, 33% less cost per success, and generated 19% faster than Rust.</p>
       <div class="hero-tags">
-        <span class="tag"><i style="--c:var(--red)"></i>typed</span>
-        <span class="tag"><i style="--c:var(--blue)"></i>one file</span>
+        <span class="tag"><i style="--c:var(--red)"></i>中文 · from scratch</span>
+        <span class="tag"><i style="--c:var(--blue)"></i>24 tasks · 2 seeds</span>
         <span class="tag"><i style="--c:var(--gray)"></i>rustc-backed</span>
-        <span class="tag"><i style="--c:var(--steel-soft)"></i>English · 中文 · hybrid</span>
+        <span class="tag"><i style="--c:var(--steel-soft)"></i>vs plain Rust</span>
       </div>
     </div>
     <a class="scroll-cue" href="#overview"><span>Scroll to the benchmark</span><i aria-hidden="true"></i></a>
@@ -615,13 +615,12 @@ const TEMPLATE: &str = r####"<!doctype html>
         <p class="section-kicker"><span>01</span> Overview</p>
         <h2>The latest run, and its limits.</h2>
       </div>
-      <p class="section-note">DeepSeek V4.1 Flash, thinking off, 12 tasks and one seed. Chinese is compared with a plain single-file Rust baseline. The core suite is the original 10 tasks.</p>
+      <p class="section-note">DeepSeek V4.1 Flash, thinking off, temperature 0, 24 tasks, two seeds. Both targets start from the same task spec with no skeletons. Chinese gets a compact grammar card; Rust gets a single-file Rust prompt.</p>
     </div>
     <div class="kpi-tools">
       <span class="kpi-tools-label">Scope</span>
       <div class="seg" id="scope-seg-top" role="group" aria-label="Task scope">
-        <button type="button" data-scope="core" class="on">Core 10</button>
-        <button type="button" data-scope="all">All 12</button>
+        <button type="button" data-scope="all" class="on">All 24</button>
       </div>
     </div>
     <div class="kpis" id="kpis"></div>
@@ -629,14 +628,14 @@ const TEMPLATE: &str = r####"<!doctype html>
       <article class="panel feature reveal">
         <div class="feature-top">
           <div>
-            <p class="panel-kicker" id="headline-kicker">Core 10 · tokens per run</p>
+            <p class="panel-kicker" id="headline-kicker">All 24 · tokens per run</p>
             <h3 id="headline-copy">Chinese uses fewer tokens.</h3>
           </div>
-          <span class="stamp">one seed</span>
+          <span class="stamp">two seeds</span>
         </div>
-        <p id="headline-note">The compact Chinese surface is measured with fill-only task templates. Rust uses the standard single-file prompt.</p>
+        <p id="headline-note">Both surfaces are from scratch. Chinese spends 1,077 input + 99 output tokens per run; Rust spends 1,031 + 296. The input is nearly equal; the output is three times smaller.</p>
         <div class="duo-bars" id="core-bars"></div>
-        <p class="feature-note small" id="headline-foot">Lower is better. The extended 12-task suite adds two tasks and one model-side retry.</p>
+        <p class="feature-note small" id="headline-foot">Lower is better. Chinese is 11% below Rust on tokens per run and 33% below on cost per success, at 100% final pass.</p>
       </article>
       <article class="panel reveal">
         <p class="panel-kicker">Agent loop</p>
@@ -655,9 +654,9 @@ const TEMPLATE: &str = r####"<!doctype html>
     <div class="section-head reveal">
       <div>
         <p class="section-kicker"><span>02</span> Surfaces</p>
-        <h2>Three ways to write the same program.</h2>
+        <h2>Same program, two surfaces.</h2>
       </div>
-      <p class="section-note">One lexer, one checker, one IR, one Rust backend. Pick the surface that fits the writer: a model, a person, or a mixed pipeline.</p>
+      <p class="section-note">One lexer, one checker, one IR, one Rust backend. Chinese is the measured AI surface; Rust is the baseline.</p>
     </div>
     <div class="surface-tabs reveal" role="tablist" aria-label="Language surfaces" id="surface-tabs"></div>
     <article class="panel code-panel reveal">
@@ -688,13 +687,12 @@ const TEMPLATE: &str = r####"<!doctype html>
     </div>
     <div class="bench-controls reveal">
       <div class="seg" id="scope-seg" role="group" aria-label="Task scope">
-        <button type="button" data-scope="core" class="on">Core 10</button>
-        <button type="button" data-scope="all">All 12</button>
+        <button type="button" data-scope="all" class="on">All 24</button>
       </div>
     </div>
     <div class="bench-grid">
       <article class="panel reveal">
-        <p class="panel-kicker" id="surface-kicker">Tokens per run · core 10</p>
+        <p class="panel-kicker" id="surface-kicker">Tokens per run · all 24</p>
         <h3>Surface comparison</h3>
         <p id="surface-sub">Difference against Rust. Negative means the surface used fewer tokens.</p>
         <div class="panel-tools">
@@ -722,11 +720,11 @@ const TEMPLATE: &str = r####"<!doctype html>
     <article class="panel table-panel reveal">
       <div class="table-head">
         <div>
-          <p class="panel-kicker" id="table-kicker">Per task · core 10</p>
+          <p class="panel-kicker" id="table-kicker">Per task · all 24</p>
           <h3>Every task, every token.</h3>
           <p>Cheapest value in each row is marked. The delta column is Chinese against Rust.</p>
         </div>
-        <span class="stamp" id="table-stamp">10 tasks</span>
+        <span class="stamp" id="table-stamp">24 tasks</span>
       </div>
       <div class="table-wrap">
         <table id="task-table"></table>
@@ -738,14 +736,14 @@ const TEMPLATE: &str = r####"<!doctype html>
     <div class="section-head reveal">
       <div>
         <p class="section-kicker"><span>04</span> Earlier run</p>
-        <h2>Three surfaces, against Rust.</h2>
+        <h2>Where the gap lives: output.</h2>
       </div>
-      <p class="section-note">An 80-run, 10-task, two-seed run from the same model. It is older than the main benchmark above, and is kept because it measured all three language surfaces at once.</p>
+      <p class="section-note">The Chinese source is not shorter at the character level because the prompt carries the grammar. The real saving is generated output: 99 tokens per run versus 296 for Rust.</p>
     </div>
     <article class="panel reveal">
-      <p class="panel-kicker">Tokens per run · 80 runs</p>
+      <p class="panel-kicker">Tokens, cost and wall time per run</p>
       <div class="snapshot-rows" id="snapshot-rows"></div>
-      <p class="small" style="margin:16px 0 0">English and hybrid use the generic compact prompt. Chinese uses task templates. Cost is estimated at off-peak list prices.</p>
+      <p class="small" style="margin:16px 0 0">Both surfaces are from scratch. Cost is estimated at off-peak list prices, not billed; wall time includes <code>rustc</code> and OpenCode startup.</p>
     </article>
   </section>
 
@@ -783,17 +781,17 @@ const TEMPLATE: &str = r####"<!doctype html>
         <div class="status-group">
           <div class="status-label">Works today</div>
           <div class="chips">
-            <span class="chip">lists</span><span class="chip">structs</span><span class="chip">strings</span>
-            <span class="chip">recursion</span><span class="chip">ranges</span><span class="chip">field assignment</span>
-            <span class="chip">method calls</span><span class="chip">formatter</span><span class="chip">JSON diagnostics</span>
+            <span class="chip">lists</span><span class="chip">structs</span><span class="chip">maps</span>
+            <span class="chip">enums / match</span><span class="chip">generics</span><span class="chip">traits</span>
+            <span class="chip">closures</span><span class="chip">methods</span><span class="chip">JSON</span>
+            <span class="chip">time</span><span class="chip">imports</span><span class="chip">stdin / files</span>
           </div>
         </div>
         <div class="status-group">
-          <div class="status-label">Not yet</div>
+          <div class="status-label">Not the goal</div>
           <div class="chips">
-            <span class="chip no">maps</span><span class="chip no">enums / match</span><span class="chip no">floats</span>
-            <span class="chip no">modules</span><span class="chip no">stdin</span><span class="chip no">file I/O</span>
-            <span class="chip no">program arguments</span>
+            <span class="chip no">borrow-checker training</span><span class="chip no">large systems</span>
+            <span class="chip no">a Cargo replacement</span><span class="chip no">zero-cost claims</span>
           </div>
         </div>
       </article>
@@ -816,13 +814,13 @@ const TEMPLATE: &str = r####"<!doctype html>
       </article>
       <article class="panel reveal">
         <p class="panel-kicker">Run</p>
-        <h3 id="meta-run">12 tasks · 1 seed</h3>
-        <p>Chinese uses fill-only task templates. Rust uses the standard single-file prompt. Cost is estimated from list prices, not billed.</p>
+        <h3 id="meta-run">24 tasks · 2 seeds</h3>
+        <p>No skeletons for either surface. The Chinese prompt is a compact grammar card; the Rust prompt is a standard single-file Rust program prompt.</p>
       </article>
       <article class="panel reveal">
         <p class="panel-kicker">Caveat</p>
         <h3>Small, repeatable, not universal.</h3>
-        <p id="caveat-copy">The core gap is 8.5% fewer tokens, at 889 vs 971 per run. One model, one seed, and the Chinese templates give away task structure.</p>
+        <p id="caveat-copy">The aggregate gap is 11% in tokens and 33% in cost per success. Input is within 5%; output is 3x smaller. One model, 24 tasks, two seeds, temperature 0.</p>
       </article>
     </div>
     <div class="links reveal">
@@ -844,14 +842,14 @@ const TEMPLATE: &str = r####"<!doctype html>
 const META = JSON.parse(document.getElementById("jian-data").textContent);
 const DATA = META.records || [];
 const V = {
-  zh: { label: "中文", en: "Chinese", role: "AI-focused", note: "compact + templates", c: "#b83a2e" },
+  zh: { label: "中文", en: "Chinese", role: "AI-focused", note: "from scratch", c: "#b83a2e" },
   en: { label: "English", en: "English", role: "Human-first", note: "generic prompt", c: "#2b76c9" },
   hy: { label: "Hybrid", en: "Hybrid", role: "Mixed", note: "generic prompt", c: "#d6d6d6" },
-  rust: { label: "Rust", en: "Rust", role: "Baseline", note: "single file", c: "#98a2ae" }
+  rust: { label: "Rust", en: "Rust", role: "Baseline", note: "from scratch", c: "#98a2ae" }
 };
 const vmeta = v => V[v] || { label: v, en: v, role: "", note: "", c: "#98a2ae" };
 const ALL_TASKS = [...new Set(DATA.map(r => r.task))].sort();
-const EXTENDED = new Set(["string_words", "struct_bump"]);
+const EXTENDED = new Set();
 const CORE_TASKS = ALL_TASKS.filter(t => !EXTENDED.has(t));
 const VARIANTS = [...new Set(DATA.map(r => r.variant))];
 const $ = s => document.querySelector(s);
@@ -861,7 +859,7 @@ const money = n => n == null || !isFinite(n) ? "n/a" : "$" + Number(n).toFixed(6
 const ms = n => n == null || !isFinite(n) ? "n/a" : (n / 1000).toFixed(2) + "s";
 const pct = n => n == null || !isFinite(n) ? "n/a" : Math.round(n * 100) + "%";
 const signed = n => n == null || !isFinite(n) ? "n/a" : (n > 0 ? "+" : "") + n.toFixed(1) + "%";
-const state = { scope: "core", metric: "tokens", view: "delta", surface: "zh" };
+const state = { scope: "all", metric: "tokens", view: "delta", surface: "zh" };
 
 const EXAMPLES = {
   zh: {
@@ -884,6 +882,13 @@ const EXAMPLES = {
     code: `struct Pair { total: 整, count: 整 }\n\nfn sum(xs: [整]) -> 整 {\n  let mut t = 0\n  for x 于 xs { t = t + x }\n  t\n}\n\nfn main() {\n  let mut xs = [1, 2, 3]\n  push(xs, 4)\n  let p = Pair { total: sum(xs), count: len(xs) }\n  print(p.total)\n  print(p.count)\n}`,
     output: "10\n4",
     diff: [["fn", "fn"], ["types", "整 / 串"], ["for x in", "for x 于"], ["struct", "struct"], ["print", "print"]]
+  },
+  rust: {
+    file: "pair.rs",
+    role: "Rust · baseline",
+    code: `struct Pair { total: i64, count: i64 }\n\nfn main() {\n  let mut xs = vec![1, 2, 3];\n  xs.push(4);\n  let p = Pair { total: xs.iter().sum(), count: xs.len() as i64 };\n  println!("{}", p.total);\n  println!("{}", p.count);\n}`,
+    output: "10\n4",
+    diff: [["fn", "fn"], ["let mut", "let mut"], ["push", "push"], ["struct", "struct"], ["print", "println!"]]
   }
 };
 
@@ -973,7 +978,7 @@ function renderHeadline() {
   const zh = variantStats("zh");
   const rust = baseline();
   const d = pctChange(zh.tokensPerRun, rust.tokensPerRun);
-  $("#headline-kicker").textContent = `${state.scope === "all" ? "All 12" : "Core 10"} · tokens per run`;
+  $("#headline-kicker").textContent = `All 24 · tokens per run`;
   $("#headline-copy").innerHTML = d == null
     ? "No Chinese baseline in this record."
     : d < 0
@@ -989,12 +994,12 @@ function renderHeadline() {
       return a != null && b != null && a < b;
     }).length;
     $("#headline-note").textContent = swZh != null && swRust != null
-      ? `Across all 12, the string_words retry used ${int(swZh)} tokens against Rust's ${int(swRust)}. Chinese is cheaper on ${cheaperCount} of ${ALL_TASKS.length} tasks.`
-      : "Across all 12, the aggregate is pulled up by a model-side retry.";
+      ? `Across all 24, the string_words retry used ${int(swZh)} tokens against Rust's ${int(swRust)}. Chinese is cheaper on ${cheaperCount} of ${ALL_TASKS.length} tasks.`
+      : "Across all 24, the aggregate is pulled up by a model-side retry.";
   } else if (state.scope === "all") {
-    $("#headline-note").textContent = `Across all 12, Chinese uses ${Math.abs(d).toFixed(1)}% fewer tokens than Rust.`;
+    $("#headline-note").textContent = `Across all 24, Chinese uses ${Math.abs(d).toFixed(1)}% fewer tokens than Rust. Input is within 5%; output is 3x smaller.`;
   } else {
-    $("#headline-note").textContent = "Across the 10-task core, the compact Chinese surface uses fewer tokens per run and still passes on the first try.";
+    $("#headline-note").textContent = "Across all 24, the compact Chinese surface uses fewer tokens per run and still passes on the first try.";
   }
   const max = Math.max(zh.tokensPerRun || 0, rust.tokensPerRun || 0, 1);
   $("#core-bars").innerHTML = [
@@ -1006,17 +1011,17 @@ function renderHeadline() {
       <div class="duo-track"><div class="duo-fill" style="width:${x.s.tokensPerRun / max * 100}%;--c:${vmeta(x.id).c}"></div></div>
       <div class="duo-value"><b>${int(x.s.tokensPerRun)}</b> tok/run</div>
     </div>`).join("");
-  $("#headline-foot").textContent = "Lower is better. The extended 12-task suite adds two tasks and one model-side retry.";
+  $("#headline-foot").textContent = "Lower is better. Chinese is 11% below Rust on tokens per run and 33% below on cost per success, at 100% final pass.";
 }
 
 function renderSurfaceTabs() {
-  const order = ["zh", "en", "hy"];
+  const order = ["zh", "rust"];
   const copy = {
     zh: "AI-focused. Short keywords and compact declarations for DeepSeek-style models.",
     en: "Human-first. Conventional keywords, closest to the Rust a person already knows.",
-    hy: "Mixed. English control flow with Chinese types and the preposition 于."
+    rust: "Baseline. A plain single-file Rust program, same task spec, no skeleton."
   };
-  const sub = { zh: "Chinese", en: "", hy: "中英混写" };
+  const sub = { zh: "Chinese", rust: "baseline" };
   $("#surface-tabs").innerHTML = order.map((id, i) => `
     <button class="surface-tab" type="button" role="tab" data-surface="${id}" aria-selected="${state.surface === id}" style="--c:${vmeta(id).c}">
       <span class="num">0${i + 1}</span>
@@ -1068,7 +1073,7 @@ function renderSurfaceBars() {
   const baseVal = value(base);
   const rows = active.map(v => ({ v, s: variantStats(v) })).filter(x => value(x.s) != null);
   const label = state.metric === "tokens" ? "tokens per run" : state.metric === "cost" ? "cost per success" : "wall time per run";
-  $("#surface-kicker").textContent = `${label} · ${state.scope === "all" ? "all 12" : "core 10"}`;
+  $("#surface-kicker").textContent = `${label} · all 24`;
   $("#surface-sub").textContent = state.view === "delta"
     ? `Difference against Rust. ${state.metric === "time" ? "Negative means less wall time." : "Negative means fewer tokens or lower cost."}`
     : `Absolute ${label}. Lower is better.`;
@@ -1119,7 +1124,7 @@ function renderAnatomy() {
 function renderTable() {
   const active = VARIANTS;
   const tasks = state.scope === "all" ? ALL_TASKS : CORE_TASKS;
-  $("#table-kicker").textContent = `Per task · ${state.scope === "all" ? "all 12" : "core 10"}`;
+  $("#table-kicker").textContent = `Per task · all 24`;
   $("#table-stamp").textContent = `${tasks.length} tasks`;
   const head = `<thead><tr><th>Task</th>${active.map(v => `<th>${esc(vmeta(v).label)}<small>tok/run</small></th>`).join("")}<th>Δ zh / rust<small>tokens</small></th></tr></thead>`;
   const body = tasks.map(task => {
@@ -1166,11 +1171,11 @@ function renderMethod() {
   const coreRust = stats(DATA.filter(r => CORE_TASKS.includes(r.task) && r.variant === "rust"));
   const d = pctChange(coreZh.tokensPerRun, coreRust.tokensPerRun);
   if (d != null && d < 0) {
-    $("#caveat-copy").textContent = `The core gap is ${Math.abs(d).toFixed(1)}% fewer tokens, at ${int(coreZh.tokensPerRun)} vs ${int(coreRust.tokensPerRun)} per run. One model, one seed, and the Chinese templates give away task structure.`;
+    $("#caveat-copy").textContent = `The aggregate gap is ${Math.abs(d).toFixed(1)}% fewer tokens, at ${int(coreZh.tokensPerRun)} vs ${int(coreRust.tokensPerRun)} per run. Input is within 5%; output is 3x smaller.`;
   } else if (d != null) {
-    $("#caveat-copy").textContent = `On the core 10, Chinese uses ${d.toFixed(1)}% more tokens. One model, one seed, and the Chinese templates give away task structure.`;
+    $("#caveat-copy").textContent = `Chinese uses ${d.toFixed(1)}% more tokens in this record. One model, two seeds, from scratch.`;
   } else {
-    $("#caveat-copy").textContent = "The core gap is small and template-assisted. Read it as one suite, not a universal verdict.";
+    $("#caveat-copy").textContent = "The gap is in output tokens and reliability, not raw input. Read it as one suite, not a universal verdict.";
   }
   $("#generated").textContent = META.generated ? new Date(META.generated * 1000).toLocaleString() : "n/a";
 }

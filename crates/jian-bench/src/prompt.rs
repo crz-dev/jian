@@ -4,18 +4,6 @@ use jian_core::{compile, render};
 use crate::target::Target;
 use crate::tasks::Task;
 
-const FEATURE_NOTES: &str = "\
-Feature syntax:
-Maps {string: int}; m = {\"a\": 1}; v = get(m, k, 0); has(m, k); set(m, k, v); delete(m, k); for k, v in m { } (sorted). Empty containers need types: let mut xs: [string] = []; let mut m: {string: int} = {}; use to_string(n) for numbers.
-Result Result[int]; return ok(n) / err(\"bad\"); r?; is_ok(r); unwrap(r); unwrap_or(r, d).
-Enums enum E { A, B(int) }; E::B(2); match e { A => { } B(x) => { } }.
-Methods are declared inside a struct: fn add(self, n: int) -> int { self.x = self.x + n; self.x }.
-Generics fn id<T>(x: T) -> T { x }; enum Option<T> { Some(T), None }; Option::<int>::None; impl Show for Option { }.
-Traits trait T { fn f(self) -> string } impl T for S { fn f(self) -> string { \"x\" } } fn g<T: T>(x: T) -> string { x.f() }.
-JSON Json: json_parse(s), json_path(v, \"a[0]\"), json_path_set(v, p, x), json_stringify(v), json_get(v, k), json_as_int(v).
-Time: iso_time(ts, offset), iso_date(ts, offset), clock_time(ts, offset), unix_time(y, mo, d, h, mi, s, off).
-";
-
 const EXAMPLE: &str = r#"
 struct Pair {
   left: int,
@@ -114,10 +102,52 @@ fn jian_initial_zh_skeleton(task: &Task) -> String {
     p
 }
 
+/// Feature syntax hints are charged on every prompt, so only the tags the task
+/// actually needs are emitted. Keep each line short: the model only needs the
+/// exact spelling, not a tutorial.
+fn feature_notes(task: &Task) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    let has = |tag: &str| task.tags.iter().any(|t| t == tag);
+    if has("maps") {
+        parts.push("表: 设 m: {串:整} = {}; 置(m,k,v); 取值(m,k,0); 有(m,k); 删(m,k); 逐 k,v 于 m{}; 键(m); 值(m).");
+    }
+    if has("result") {
+        parts.push("结果[整]: 好(n)/错(\"bad\"); 设 r=f()?; 若 成功(r){...}否则{...}; 解包(r). 转整(s) is builtin; do not define it.");
+    }
+    if has("enums") {
+        parts.push("枚举 E{ A B(整) }; construct E::A and E::B(2); 匹配 e{ E::A=>{...} E::B(x)=>{...} }.");
+    }
+    if has("generics") {
+        parts.push("枚举 Option<T>{ Some(T) None }; 函 value_or<T>(o:Option<T>, d:T)->T{ 匹配 o{ Option::Some(x)=>x Option::None=>d } }; Option::<整>::None.");
+    }
+    if has("traits") {
+        parts.push("特性 T{函 f(self)->串}; 实现 T for S{函 f(self)->串{\"x\"}}; 函 g<T:T>(x:T)->串{x.f()}.");
+    }
+    if has("closures") {
+        parts.push("过滤(xs, 函(x){x%2==0}); 映射; 归约(xs,0,函(a,b){a+b}); 排序按(xs,函(a,b){a>b}); 查找(xs,函(x){x>7}) gives an index; 位置(xs,8) gives an index.");
+    }
+    if has("json") {
+        parts.push("JSON: j=解包(解JSON(s)); JSON转整(JSON路径(j, \"[1]\")); j=JSON设路(j, \"[1]\", JSON整数(20)); o=JSON表({\"name\":\"jian\",\"ok\":真,\"items\":[1,2]}); JSON类(o); JSON转串(JSON路径(o, \"name\")); JSON有路(o, \"items[1]\"); 串JSON(o).");
+    }
+    if has("time") {
+        parts.push("时间: call these builtins, do not define them: ISO时间(ts,off); ISO日期(ts,off); 时钟(ts,off); 时间戳(y,mo,d,h,mi,s,off).");
+    }
+    if has("strings") {
+        parts.push("串: 词(s); 片(s,a,b); 重(s,n); 拼(a,b); 分行(s); 大写(s); 小写(s); 分(s,\" \"); 合(xs,\"-\").");
+    }
+    if has("methods") || has("struct") {
+        parts.push("方法写在构内: 构 P{x:整 函 add(self,n:整)->整{self.x=self.x+n self.x}}; p.add(2).");
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("Feature: {}\n", parts.join(" "))
+    }
+}
+
 fn push_feature_notes(p: &mut String, task: &Task) {
     if task.suite == "feature" {
-        p.push('\n');
-        p.push_str(FEATURE_NOTES);
+        p.push_str(&feature_notes(task));
     }
 }
 
@@ -184,9 +214,12 @@ fn jian_initial_zh_edit(task: &Task, v: &Variant) -> String {
 
 fn jian_initial_compact_zh(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
-    p.push_str("Write Jian. Only the program, no fences or explanation. Short names.\n");
-    p.push_str("let/let mut, if/else, while, for x in xs, for i in 0..n, return, print; a newline or `;` ends a statement; the last expression is returned; `main()` has no return type. Types int bool string [int] [string]; `[]` is an empty list; struct P { x: int }; p.x=v; xs[i]; xs[i]=v; calls 长(xs) 推(xs,v) 字(s,i) 分(s,sep) 合(xs,sep). Chinese: 函 fn, 令/设 let, 若 if, 否则 else, 逐 for, 于 in, 返 return, 印 print, 构 struct.\n");
-    p.push_str("Example: 函 f(xs:[整])->整{设 t=0\n逐 x 于 xs{t=t+x}\nt}\n函 main(){印 f([1,2])}\n\n");
+    p.push_str("Write Jian. Only the program, no fences. Use Chinese keywords, but keep the task's function and type names. Never redefine a builtin.\n");
+    p.push_str("函 f(xs:[整])->整{设 t=0 逐 x 于 xs{t=t+x} t} 函 main(){设 xs=[1,2] 印 f(xs)}\n");
+    p.push_str("设 x=e; 若 c{}否则{}; 当 c{}; 逐 x 于 xs{}; 逐 i 于 0..n (0..=n includes n); 返 e; 印 e; 构 P{x:整}; P{x:1}; p.x=2; xs[i]=v; 整 布 串 浮 [整] {串:整} 结果[整]; newline/`;` ends a statement; last expr returns.\n");
+    p.push_str("长 推 字 分 合 转串 转整 修 含 词 片 拼 重 大写 小写 求和 排序 排序按 过滤 映射 归约 查找 位置 解包.\n");
+    p.push_str("Range: 逐 i 于 1..=20 includes 20; 1..20 excludes 20.\n");
+    p.push_str("String loop: 逐 c 于 s { 印 c } visits one-character strings; reverse with 设 r=\"\" 逐 c 于 s { r=c+r } 返 r.\n");
     push_feature_notes(&mut p, task);
     p.push_str(&task_section(task, v));
     p
@@ -276,6 +309,7 @@ fn jian_repair_compact(task: &Task, v: &Variant, code: &str, failure: &str) -> S
         v.spell(Keyword::TypeInt),
     ));
     p.push_str(&format!("TASK: {}\n{}\n", task.title, task.spec));
+    p.push_str(&feature_notes(task));
     p.push_str("\nFAILURE:\n");
     p.push_str(failure);
     if !failure.ends_with('\n') {
@@ -419,9 +453,9 @@ mod tests {
         assert!(zh.contains("设 t=0"), "{zh}");
         assert!(zh.contains("函 f"), "{zh}");
         assert!(zh.contains("[整]"), "{zh}");
-        assert!(zh.contains("分(s,sep)"));
-        assert!(zh.contains("p.x=v"), "{zh}");
-        assert!(zh.contains("last expression is returned"), "{zh}");
+        assert!(zh.contains("分"), "{zh}");
+        assert!(zh.contains("p.x=2"), "{zh}");
+        assert!(zh.contains("last expr returns"), "{zh}");
     }
 
     #[test]

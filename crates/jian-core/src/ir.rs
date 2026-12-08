@@ -444,6 +444,7 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 | Some(CallKind::Extern(name))
                 | Some(CallKind::Method(name)) => name.as_str(),
                 Some(CallKind::Value) | None => name.as_str(),
+                Some(CallKind::EnumVariant(_, variant)) => variant.as_str(),
             };
             let mut s = format!("(call {canonical}");
             for a in args {

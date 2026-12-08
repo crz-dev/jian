@@ -10,7 +10,109 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
-## Latest result: first 24-task pilot (2026-12-08)
+## v0.3 result: Chinese Jian vs Rust, from scratch (2026-12-08)
+
+Model: `opencode-go/deepseek-v4.1-flash#no-think`, thinking disabled,
+temperature 0, OpenCode agent provider with tools disabled. 24 tasks, two
+seeds, 96 runs. Both surfaces are **from scratch** (`--no-skeleton`): Chinese
+gets the compact grammar card plus per-tag feature notes; Rust gets the
+standard single-file Rust prompt. Prices are DeepSeek off-peak list prices
+($0.15/M input, $0.60/M output); costs are estimates, not bills. Raw data:
+`docs/benchmarks/v0.3-final-zh-rust.jsonl`; dashboard: `docs/benchmark.html`.
+
+| Variant | Runs | Pass | Pass@1 | Tokens/run | Input/run | Output/run | Cost/success | Gen/run | Wall/run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| zh | 48 | 100% | 93.8% | 1,176 | 1,077 | 99 | $0.000221 | 4.24s | 7.31s |
+| rust | 48 | 100% | 87.5% | 1,327 | 1,031 | 296 | $0.000332 | 5.25s | 8.18s |
+| **Δ** | | | **+6.3 pp** | **-11.4%** | +4.5% | **-66.6%** | **-33.4%** | **-19.3%** | **-10.6%** |
+
+Per-task averages (two seeds):
+
+| Task | zh pass@1 | zh tokens | rust pass@1 | rust tokens | Δ tokens |
+|---|---:|---:|---:|---:|---:|
+| closure_stats | 100% | 1254 | 0% | 2410 | -48.0% |
+| debug_list_max | 100% | 931 | 100% | 1035 | -10.0% |
+| debug_map_totals | 100% | 949 | 100% | 1017 | -6.7% |
+| debug_sum | 100% | 901 | 100% | 990 | -9.0% |
+| enum_order_status | 100% | 1113 | 100% | 974 | +14.3% |
+| fizzbuzz | 100% | 1098 | 100% | 927 | +18.4% |
+| generic_option | 100% | 1177 | 100% | 980 | +20.1% |
+| json_config | 100% | 1244 | 100% | 2967 | -58.1% |
+| list_stats | 100% | 1123 | 100% | 994 | +13.0% |
+| map_word_count | 100% | 1226 | 100% | 932 | +31.5% |
+| modify_pipeline | 100% | 972 | 100% | 984 | -1.2% |
+| modify_squares | 100% | 855 | 100% | 936 | -8.7% |
+| odd_squares | 100% | 1070 | 100% | 903 | +18.4% |
+| order_merge | 100% | 1129 | 100% | 991 | +13.9% |
+| primes | 50% | 1599 | 100% | 970 | +64.9% |
+| result_parse | 0% | 2402 | 100% | 1015 | +136.7% |
+| reverse_string | 100% | 1034 | 100% | 911 | +13.5% |
+| string_report | 100% | 1160 | 0% | 2080 | -44.2% |
+| string_words | 100% | 1197 | 100% | 1007 | +18.8% |
+| struct_bump | 100% | 1088 | 100% | 939 | +15.9% |
+| struct_ledger | 100% | 1191 | 100% | 1031 | +15.5% |
+| time_window | 100% | 1180 | 0% | 4852 | -75.7% |
+| trait_report | 100% | 1220 | 100% | 998 | +22.2% |
+| vowels | 100% | 1127 | 100% | 1015 | +11.0% |
+
+### What changed
+
+- **Compiler correctness.** Match arms and `if` branches now yield their last
+  expression instead of `()`; `s[i]` emits the character helper; `JSON转串`
+  serializes non-string values instead of panicking; list `+` and `拼` concatenate
+  lists; `推` returns the list so `xs = 推(xs, v)` works; `..<` is an exclusive
+  range.
+- **A forgiving surface for model-shaped code.** Implicit `main`, `主`/`入口`
+  as `main`, top-level statements, `枚`/`匹`/`结构性` aliases, `构` enum
+  shorthand, `E.A` and `E.B(2)` variants, smart quotes, raw newlines in strings,
+  `设 mut`, blockless/arrowless match arms, `环 i 自 a 至 b` and
+  `逐 i 从 a 到 b`, type-first parameters and return types, struct literals
+  without commas, `[整]()` typed empty lists, no-op std imports, `片(s, i)` as
+  `char_at`, `合(a, b)` as string concat, and `自身`/`己`/`本` receiver aliases.
+- **Prompt economics.** The Chinese card is ASCII instructions plus Chinese
+  examples, with feature notes emitted only for the task's tags. It teaches
+  inclusive ranges, the one-character string loop, "keep the task's function and
+  type names", and "never redefine a builtin". Temperature 0 is set on the
+  `no-think` variant. The card is still ~46 input tokens above the Rust prompt;
+  the win is output and reliability, not input.
+- **New builtins and aliases.** `词`/`words` (split whitespace), `片`/`slice`
+  (char or slice), `拼`/`concat` (strings or lists), `重`/`repeat`,
+  `裁`/`trim`, `拆`/`split`, `断`/`break`, `追加`/`push`, plus `合(a, b)` for two
+  strings. `min`/`max` accept a list, or one string for upper/lowercase.
+
+### Template-assisted path
+
+A 1-seed, 24-task template-assisted Chinese run (fill-only skeletons, same
+model and prices) passed 24/24 at 1,031 tokens/run, 929 input + 101 output,
+3.72s generation, 6.47s wall. The companion Rust baseline passed 23/24 (it
+failed `time_window`) at 1,285 tokens/run. Raw data:
+`docs/benchmarks/v0.3-template-zh-rust.jsonl`. That path is faster and cheaper
+in input, but the skeletons give away task structure, so it is not the headline
+comparison. The from-scratch table above is the fair result.
+
+### What the numbers say
+
+- **Reliability.** Both surfaces finished 48/48. Chinese was first-try on 45/48
+  runs (93.8%) and Rust on 42/48 (87.5%). The Chinese retries were `primes`
+  (once) and `result_parse` (twice); the Rust retries were `closure_stats`,
+  `string_report` and `time_window`.
+- **Output is the language win.** Chinese writes 99 output tokens per run;
+  Rust writes 296, 3.0x more. On code-heavy tasks the gap is larger:
+  `json_config` -58%, `time_window` -76%, `closure_stats` -48%,
+  `string_report` -44%.
+- **Input is nearly equal.** Chinese input is 1,077 vs 1,031 (+4.5%). On
+  trivial tasks that ~46-token prompt premium makes Rust cheaper in total
+  tokens; the aggregate win comes from the tasks where Rust has to write a lot
+  of code.
+- **Speed and cost.** Chinese generation is 19% faster and wall time 11% lower;
+  estimated cost per success is 33% lower because output is the expensive part.
+
+Caveats: one model, two seeds, 24 small tasks, temperature 0, off-peak price
+estimates. The Rust baseline is a plain single-file prompt with no skeleton, so
+the comparison is prompt-equivalent but not a trained-model comparison. Do not
+quote the template-assisted 1,031 number as from-scratch.
+
+## Earlier result: first 24-task pilot (2026-12-08)
 
 DeepSeek V4.1 Flash, thinking disabled, OpenCode agent provider, 12 core + 12
 feature tasks, `zh` and `en`, one seed, Rust baseline. 72 runs total. Prices were

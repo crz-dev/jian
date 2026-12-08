@@ -285,13 +285,17 @@ runs in milliseconds. `rustc` (and `cargo` for projects) must be on `PATH`.
 
 ## Comparison with Rust
 
-Jian wins by removing setup and repair turns, not by changing what a loop costs
-at runtime.
+Jian wins by removing setup, generated code and repair turns, not by changing
+what a loop costs at runtime.
 
-- **Tokens:** on the core 10-task suite, compact Chinese plus fill-only
-  skeletons used 889 tokens/run versus 971 for the Rust baseline: 8.5% cheaper
-  at the same 100% first-attempt pass rate. On first-attempt successes it is
-  cheaper on 11 of 12 extended tasks.
+- **Tokens:** on 24 tasks, two seeds, from scratch (no skeletons), Chinese Jian
+  used 1,176 tokens/run versus 1,327 for Rust: 11.4% fewer. Both passed 48/48;
+  Chinese was first-try on 93.8% of runs, Rust on 87.5%. Input is nearly equal
+  (1,077 vs 1,031); output is three times smaller (99 vs 296).
+- **Cost and speed:** estimated cost per success is 33% lower and generation is
+  19% faster (4.24s vs 5.25s). The template-assisted Chinese path is cheaper
+  still (1,031 tokens/run, 24/24 first-try), but gives away task structure and is
+  reported separately.
 - **Agent loop:** no Cargo manifest or borrow-checker turns. Locals are mutable,
   `=` is allowed in conditions, redeclaration assigns, and `main` may declare a
   return value that is discarded.
@@ -308,43 +312,28 @@ at runtime.
 
 ## Benchmark
 
-The harness runs 12 core tasks covering implement, debug and modify work:
-FizzBuzz, primes, vowels, list statistics, odd squares, order merge, reverse
-string, string words, struct field updates, and two off-by-one/negative-list
-debugging tasks. Tasks carry a `suite` (`core`, `feature`, `project`, `lsp`) and
-optional tags; `--suite` and `--tag` select them without editing the runner.
-Each candidate is compiled, executed and compared on exact stdout. Tasks may
-retry within a per-task budget; pass@1 and final pass are recorded separately.
+The harness runs 24 tasks covering implementation, debugging, modification and
+feature work: lists, strings, maps, structs, enums, generics, traits, closures,
+JSON and time. Each candidate is compiled, executed and compared on exact
+stdout. Tasks may retry within a per-task budget; pass@1 and final pass are
+recorded separately.
 
 Providers are `mock` (checked-in fixtures, for harness validation), `api`
 (OpenAI-compatible endpoint, key from `JIAN_API_KEY` or `DEEPSEEK_API_KEY`) and
 `agent` (local OpenCode session with tools disabled). The latest published run
-used DeepSeek V4.1 Flash with thinking disabled, one seed, the standard
-single-file Rust prompt as baseline, compact Chinese with templates, and an
-isolated work directory so the repository's `AGENTS.md` was not loaded.
+used DeepSeek V4.1 Flash, thinking disabled, temperature 0, two seeds,
+`--no-skeleton` on both surfaces, and an isolated work directory so the
+repository's `AGENTS.md` was not loaded.
 
-| Path | Pass@1 (core 10) | Tokens/run (core 10) | Pass@1 (12 tasks) | Tokens/run (12) |
-|---|---:|---:|---:|---:|
-| Chinese, compact + templates | 100% | 889 | 92% | 999 |
-| Rust baseline | 100% | 971 | 100% | 971 |
+| Path | Pass | Pass@1 | Tokens/run | Input/run | Output/run | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Chinese, from scratch | 100% | 93.8% | 1,176 | 1,077 | 99 | $0.000221 | 4.24s |
+| Rust baseline | 100% | 87.5% | 1,327 | 1,031 | 296 | $0.000332 | 5.25s |
 
-Estimated cost per task on the core suite is $0.000173 for Chinese versus
-$0.000190 for Rust. The 12-task Chinese pass@1 is pulled down by two model-side
-retries, not by language cost. These are one-seed results from one model, not a
-universal verdict; per-task data, caveats and earlier trials are in
-`docs/RESULTS.md`.
-
-The first **24-task pilot** (12 core + 12 feature, `zh`/`en`, one seed, Rust
-baseline) is in `docs/RESULTS.md` and `docs/benchmark.html`:
-
-| Variant | Pass | Pass@1 | Tokens/run |
-|---|---:|---:|---:|
-| zh | 67% | 54% | 1,737 |
-| en | 67% | 62% | 1,735 |
-| rust | 96% | 88% | 1,310 |
-
-Feature-only pass rates were 42% (`zh`), 58% (`en`) and 92% (Rust). This is a
-failure-finding pilot, not a surface ranking.
+A 1-seed template-assisted Chinese run (skeletons) passed 24/24 at 1,031
+tokens/run; it is labeled separately because the skeletons provide structure.
+These are two-seed results from one model, not a universal verdict; per-task
+data, caveats and earlier trials are in `docs/RESULTS.md`.
 
 ```sh
 # List tasks and their suites/tags
@@ -360,10 +349,11 @@ cargo bench-jian --suite core,feature --provider mock --baseline rust --runs 1
 cargo bench-jian --only fizzbuzz,json_config --provider mock --runs 1
 ```
 
+```sh
 # Reproduce the measured surface
 cargo run -q -p jian-bench -- --provider agent --no-think --compact-prompt \
-  --model deepseek-v4.1-flash --variants zh --baseline rust --runs 1 \
-  --price-in 0.15 --price-out 0.60 --dashboard docs/benchmark.html
+  --no-skeleton --model deepseek-v4.1-flash --variants zh --baseline rust \
+  --runs 2 --price-in 0.15 --price-out 0.60 --dashboard docs/benchmark.html
 ```
 
 Keep the generated-code work directory outside the repository: an OpenCode

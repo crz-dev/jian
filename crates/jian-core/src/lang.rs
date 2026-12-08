@@ -167,8 +167,8 @@ fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=�
 Types 整 布 串 浮 [整] {串:整} 结果[串] fn(整)->整; 设/令 mutable; newline/; ends stmt; last expr returns.
 若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 逐 k,v 于 m { }; 于 0..n / 0..=n.
 构 P{x:整}; P{x:1}; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs type; 枚 E{A,B(浮)}; E::A.
-Calls: 长 推 字 分 合 转串 修 含 转整; 置 有 取值 删 键 值; 好 错 解包 解包或; 映射 过滤 归约 fn(x){x}; \"a{x}\"; s[1..3].
-匹配 e { E::A => {} _ => {} }. IO: 参数 读文件 写文件 读行 环境 退出 误印; 导入 \"x.ji\". JSON 解JSON 串JSON 取 长; 现在 ISO时间.
+Calls: 长 推 字 分 合 转串 修 含 转整 词 片 拼 重 求和 排序 排序按 过滤 映射 归约 查找 位置; 置 有 取值 删 键 值; 好 错 解包 解包或; \"a{x}\"; s[1..3].
+匹配 e { E::A => {} _ => {} }. IO: 参数 读文件 写文件 读行 环境 退出 误印; 导入 \"x.ji\". JSON 解JSON 串JSON; 现在 ISO时间.
 ";
 
 pub const CHEATSHEET_EN: &str = "\
@@ -202,14 +202,14 @@ pub fn variant(id: &str) -> Option<&'static Variant> {
 /// `len`, `char_at` and `to_string`. English spellings stay valid everywhere.
 pub fn canonical_builtin(word: &str) -> Option<&'static str> {
     match word {
-        "push" | "推" => Some("push"),
-        "len" | "长" | "length" | "size" => Some("len"),
+        "push" | "推" | "追加" | "添加" => Some("push"),
+        "len" | "长" | "length" | "size" | "长度" | "字数" | "词数" => Some("len"),
         "char_at" | "字" | "字符" | "取" => Some("char_at"),
         "range" | "列" => Some("range"),
         "to_string" | "转串" => Some("to_string"),
-        "split" | "分" | "切" | "分割" => Some("split"),
-        "join" | "合" | "连接" => Some("join"),
-        "trim" | "修" | "去空格" | "修剪" | "修整" => Some("trim"),
+        "split" | "分" | "切" | "分割" | "拆" | "切开" => Some("split"),
+        "join" | "合" | "连接" | "拼合" => Some("join"),
+        "trim" | "修" | "去空格" | "修剪" | "修整" | "裁" | "裁切" => Some("trim"),
         "contains" | "含" | "包含" => Some("contains"),
         "starts_with" | "始" => Some("starts_with"),
         "ends_with" | "末" => Some("ends_with"),
@@ -250,18 +250,21 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "reduce" | "归约" | "聚合" => Some("reduce"),
         "assert" | "断言" => Some("assert"),
         "assert_eq" | "断言等" => Some("assert_eq"),
-        "sort" | "排序" => Some("sort"),
+        "sort" | "排序" | "升序" => Some("sort"),
         "sort_by" | "排序按" => Some("sort_by"),
         "find" | "查找" => Some("find"),
         "index_of" | "位置" => Some("index_of"),
         "lines" | "分行" => Some("lines"),
-        "repeat" | "重复" => Some("repeat"),
-        "sum" | "求和" => Some("sum"),
+        "words" | "词" | "分词" | "词列" => Some("words"),
+        "slice" | "片" | "切片" => Some("slice"),
+        "concat" | "拼" | "拼接" => Some("concat"),
+        "repeat" | "重复" | "重" => Some("repeat"),
+        "sum" | "求和" | "和" => Some("sum"),
         "reverse" | "倒序" => Some("reverse"),
         "json_parse" | "解JSON" | "解析JSON" => Some("json_parse"),
         "json_stringify" | "串JSON" | "编码JSON" => Some("json_stringify"),
         "json_pretty" | "JSON美" | "美化JSON" => Some("json_pretty"),
-        "json_type" | "JSON类" | "JSON类型" => Some("json_type"),
+        "json_type" | "JSON类" | "JSON类型" | "类" => Some("json_type"),
         "json_get" | "JSON取" | "JSON取值" => Some("json_get"),
         "json_at" | "JSON项" | "JSON索引" => Some("json_at"),
         "json_len" | "JSON长" | "JSON长度" => Some("json_len"),
@@ -276,7 +279,7 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "json_bool" | "JSON布尔" => Some("json_bool"),
         "json_as_int" | "JSON转整" => Some("json_as_int"),
         "json_as_float" | "JSON转浮" => Some("json_as_float"),
-        "json_as_str" | "JSON转串" => Some("json_as_str"),
+        "json_as_str" | "JSON转串" | "JSON串" => Some("json_as_str"),
         "json_as_bool" | "JSON转真假" => Some("json_as_bool"),
         "json_null" | "JSON空" => Some("json_null"),
         "json_array" | "JSON列" => Some("json_array"),
@@ -365,6 +368,9 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "find" => return "查找".to_string(),
             "index_of" => return "位置".to_string(),
             "lines" => return "分行".to_string(),
+            "words" => return "词".to_string(),
+            "slice" => return "片".to_string(),
+            "concat" => return "拼".to_string(),
             "repeat" => return "重复".to_string(),
             "sum" => return "求和".to_string(),
             "reverse" => return "倒序".to_string(),
@@ -431,7 +437,22 @@ pub fn lookup(word: &str) -> Option<Keyword> {
     if word == "打印" || word == "输出" {
         return Some(Keyword::Print);
     }
-    if word == "use" || word == "引入" {
+    if word == "断" || word == "跳出" {
+        return Some(Keyword::Break);
+    }
+    if word == "继续" {
+        return Some(Keyword::Continue);
+    }
+    if word == "枚" {
+        return Some(Keyword::Enum);
+    }
+    if word == "匹" || word == "配" || word == "配对" {
+        return Some(Keyword::Match);
+    }
+    if word == "结构性" || word == "特征" {
+        return Some(Keyword::Trait);
+    }
+    if word == "use" || word == "引入" || word == "引" || word == "使用" {
         return Some(Keyword::Import);
     }
     for v in variants() {
