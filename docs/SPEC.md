@@ -129,6 +129,8 @@ The entry point is always literally `main`, even in the Chinese variant.
 | true / false | `true` / `false` | `真` / `假` | `真` / `假` || print | `print` | `印` | `print` |
 | struct | `struct` | `构` | `struct` |
 | enum | `enum` | `枚举` | `enum` |
+| trait | `trait` | `特性` | `trait` |
+| impl | `impl` | `实现` | `impl` |
 | match | `match` | `匹配` | `match` |
 | import | `import` | `导入` | `import` |
 | extern | `extern` | `外部` | `extern` |
@@ -155,7 +157,8 @@ not the `join` builtin.
 ## Grammar
 
 ```
-file     := (import_decl | extern_decl | struct_decl | enum_decl | fn_decl)*
+file     := (import_decl | extern_decl | struct_decl | enum_decl | trait_decl
+           | impl_decl | fn_decl)*
 import_decl := "import" STRING ";"?
 extern_decl := "extern" "fn" IDENT "(" params? ")" ("->" type)? ";"?
 struct_decl := "struct" IDENT "{" (struct_member ("," struct_member)* ","?)? "}"
@@ -165,8 +168,12 @@ enum_decl := "enum" IDENT "{" (enum_member ("," enum_member)* ","?)? "}"
 enum_member := variant | method
 variant  := IDENT ("(" (type ("," type)*)? ")")?
 method   := "fn" IDENT "(" "self" ("," param)* ")" ("->" type)? block
+trait_decl := "trait" IDENT "{" (method_sig)* "}"
+method_sig := "fn" IDENT "(" "self" ("," param)* ")" ("->" type)? ";"?
+impl_decl := "impl" IDENT "for" IDENT "{" (method)* "}"
 field    := IDENT ":" type
-fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
+fn_decl  := "fn" IDENT type_params? "(" params? ")" ("->" type)? block
+type_params := "<" IDENT (":" IDENT ("+" IDENT)*)? ("," IDENT (":" IDENT ("+" IDENT)*)?)* ">"
 params   := param ("," param)*
 param    := IDENT ":" type
 type     := "int" | "float" | "bool" | "string" | "[" type "]" | "{" type ":" type "}"
@@ -411,6 +418,41 @@ every top-level function named `test_*` that takes no parameters, prints
 `ok name` / `FAIL name`, and exits with status 1 if any test fails. `main` is
 optional in a test file and is not run.
 
+## Generics and traits
+
+Functions may declare type parameters with trait bounds:
+
+```jian
+trait Show {
+  fn show(self) -> string
+}
+
+struct Point {
+  x: int,
+  y: int,
+}
+
+impl Show for Point {
+  fn show(self) -> string {
+    "(" + to_string(self.x) + ", " + to_string(self.y) + ")"
+  }
+}
+
+fn render<T: Show>(x: T) -> string { x.show() }
+
+fn first<T>(xs: [T]) -> T { xs[0] }
+```
+
+Type arguments are inferred from the arguments of the call; every type parameter
+must be inferable from a parameter. Inside a generic function `T` behaves like a
+value type: it can be stored in lists/maps, cloned, assigned, printed (with
+debug formatting) and compared with `==`. Other operations need a method from a
+declared bound. Traits declare instance method signatures (`self` first) and are
+implemented per struct/enum; an impl must match every signature and implement
+every method. Trait methods are called like inherent methods and dispatch
+statically. Generic structs/enums, explicit type arguments and trait objects are
+not supported yet.
+
 ## Canonical IR
 
 `jian ir file.ji` prints a deterministic S-expression tree with resolved types
@@ -499,9 +541,10 @@ fn main() -> Result[int] {
 
 ## Known limitations (v0.1)
 
-- No generics beyond lists/maps, or contracts.
+- No generic structs or enums, explicit type arguments, trait objects, default
+  trait methods, or impls for primitive types.
 - Methods are instance-only: no static/associated methods, overloads, or
-  interfaces/traits.
+  interfaces/traits beyond static trait bounds.
 - `match` is a statement over enums only: no matching on ints/strings, guards,
   ranges, or in expression position. Float literals have no exponent form.
 - `s[a..b]` requires both bounds; there is no `s[..n]`, `s[n..]`, negative
@@ -515,6 +558,8 @@ fn main() -> Result[int] {
   extern signatures, or automatic type conversion.
 - Function values cannot be stored in containers or compared; returned closures
   must not capture locals.
+- Generic functions cannot be used as values, generic parameters cannot be map
+  keys, and operator use is limited to `==` and printing.
 - Generated Rust scopes a binding to the block that introduced it. Reading a
   loop or `if` local after its block (instead of redeclaring it) is not
   supported.

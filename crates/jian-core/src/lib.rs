@@ -108,6 +108,20 @@ pub fn project_names(
                 .iter()
                 .flat_map(|e| e.methods.iter().map(|m| m.name.clone())),
         )
+        .chain(
+            project
+                .module
+                .traits
+                .iter()
+                .flat_map(|t| t.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            project
+                .module
+                .impls
+                .iter()
+                .flat_map(|i| i.methods.iter().map(|m| m.name.clone())),
+        )
         .collect())
 }
 

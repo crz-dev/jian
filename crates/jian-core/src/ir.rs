@@ -15,6 +15,12 @@ pub fn emit(checked: &Checked) -> String {
     for e in &checked.module.enums {
         emit_enum(&mut out, checked, e, 1);
     }
+    for t in &checked.module.traits {
+        emit_trait(&mut out, t, 1);
+    }
+    for imp in &checked.module.impls {
+        emit_impl(&mut out, checked, imp, 1);
+    }
     for f in &checked.module.fns {
         emit_fn(&mut out, checked, f, 1);
     }
@@ -66,8 +72,53 @@ fn emit_enum(out: &mut String, checked: &Checked, e: &EnumDecl, depth: usize) {
     out.push_str(")\n");
 }
 
-fn emit_method(out: &mut String, checked: &Checked, m: &FnDecl, depth: usize) {
+fn emit_trait(out: &mut String, t: &TraitDecl, depth: usize) {
     out.push_str(&pad(depth));
+    out.push_str("(trait ");
+    out.push_str(&t.name);
+    if t.methods.is_empty() {
+        out.push_str(")\n");
+        return;
+    }
+    out.push('\n');
+    for m in &t.methods {
+        emit_trait_method(out, m, depth + 1);
+    }
+    out.push_str(&pad(depth));
+    out.push_str(")\n");
+}
+
+fn emit_trait_method(out: &mut String, m: &FnDecl, depth: usize) {
+    out.push_str(&pad(depth));
+    out.push_str(&format!("(method {} (", m.name));
+    for (i, p) in m.params.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(&format!("({} {})", p.name, p.ty));
+    }
+    out.push_str(&format!(") {})\n", m.ret));
+}
+
+fn emit_impl(out: &mut String, checked: &Checked, imp: &ImplDecl, depth: usize) {
+    out.push_str(&pad(depth));
+    out.push_str(&format!(
+        "(impl {} for {}",
+        imp.trait_name, imp.type_name
+    ));
+    if imp.methods.is_empty() {
+        out.push_str(")\n");
+        return;
+    }
+    out.push('\n');
+    for m in &imp.methods {
+        emit_method(out, checked, m, depth + 1);
+    }
+    out.push_str(&pad(depth));
+    out.push_str(")\n");
+}
+
+fn emit_method(out: &mut String, checked: &Checked, m: &FnDecl, depth: usize) {    out.push_str(&pad(depth));
     out.push_str(&format!("(method {} (", m.name));
     for (i, p) in m.params.iter().enumerate() {
         if i > 0 {
@@ -116,6 +167,13 @@ fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl, depth: usize) {
     out.push_str(&pad(depth));
     out.push_str("(fn ");
     out.push_str(&f.name);
+    if !f.type_params.is_empty() {
+        out.push_str(" (type-params");
+        for tp in &f.type_params {
+            out.push_str(&format!(" ({} {})", tp.name, tp.bounds.join(" ")));
+        }
+        out.push(')');
+    }
     out.push_str(" (");
     for (i, p) in f.params.iter().enumerate() {
         if i > 0 {

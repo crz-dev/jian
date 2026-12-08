@@ -11,6 +11,8 @@ pub enum Type {
     Map(Box<Type>, Box<Type>),
     Result(Box<Type>),
     Fn(Vec<Type>, Box<Type>),
+    /// A generic type parameter such as `T` inside a generic function.
+    Param(String),
     Named(String),
     Unit,
 }
@@ -30,7 +32,12 @@ impl Type {
     pub fn is_owned(&self) -> bool {
         matches!(
             self,
-            Type::Str | Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_)
+            Type::Str
+                | Type::List(_)
+                | Type::Map(_, _)
+                | Type::Result(_)
+                | Type::Param(_)
+                | Type::Named(_)
         )
     }
 
@@ -65,6 +72,7 @@ impl fmt::Display for Type {
                 }
                 write!(f, ") -> {ret}")
             }
+            Type::Param(name) => f.write_str(name),
             Type::Named(name) => f.write_str(name),
             Type::Unit => f.write_str("unit"),
         }
@@ -79,7 +87,31 @@ pub struct Module {
     pub externs: Vec<ExternDecl>,
     pub structs: Vec<StructDecl>,
     pub enums: Vec<EnumDecl>,
+    pub traits: Vec<TraitDecl>,
+    pub impls: Vec<ImplDecl>,
     pub fns: Vec<FnDecl>,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeParam {
+    pub name: String,
+    pub bounds: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct TraitDecl {
+    pub name: String,
+    /// Signatures only; `body` is empty.
+    pub methods: Vec<FnDecl>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImplDecl {
+    pub trait_name: String,
+    pub type_name: String,
+    pub methods: Vec<FnDecl>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +161,7 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub struct FnDecl {
     pub name: String,
+    pub type_params: Vec<TypeParam>,
     pub params: Vec<Param>,
     pub ret: Type,
     pub body: Vec<Stmt>,

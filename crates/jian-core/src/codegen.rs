@@ -64,6 +64,14 @@ fn emit_inner(checked: &Checked, tests: Option<&[String]>) -> String {
         emit_enum(&mut out, checked, e);
         out.push('\n');
     }
+    for t in &checked.module.traits {
+        emit_trait(&mut out, t);
+        out.push('\n');
+    }
+    for imp in &checked.module.impls {
+        emit_trait_impl(&mut out, checked, imp);
+        out.push('\n');
+    }
     if !checked.module.externs.is_empty() {
         // `rust/shim.rs` supplies the bodies for `extern fn` declarations.
         out.push_str("mod shim;\n\n");
@@ -140,8 +148,43 @@ fn emit_enum(out: &mut String, checked: &Checked, e: &EnumDecl) {
     emit_impl(out, checked, &e.name, &e.methods);
 }
 
-fn emit_impl(out: &mut String, checked: &Checked, owner: &str, methods: &[FnDecl]) {
-    if methods.is_empty() {
+fn emit_trait(out: &mut String, t: &crate::ast::TraitDecl) {
+    out.push_str("trait ");
+    out.push_str(&ident(&t.name));
+    out.push_str(" {\n");
+    for m in &t.methods {
+        out.push_str("    fn ");
+        out.push_str(&ident(&m.name));
+        out.push_str("(&mut self");
+        for p in m.params.iter().skip(1) {
+            out.push_str(", ");
+            out.push_str(&ident(&p.name));
+            out.push_str(": ");
+            out.push_str(&rust_type(&p.ty));
+        }
+        out.push(')');
+        if !matches!(m.ret, Type::Unit) {
+            out.push_str(" -> ");
+            out.push_str(&rust_type(&m.ret));
+        }
+        out.push_str(";\n");
+    }
+    out.push_str("}\n");
+}
+
+fn emit_trait_impl(out: &mut String, checked: &Checked, imp: &crate::ast::ImplDecl) {
+    out.push_str("impl ");
+    out.push_str(&ident(&imp.trait_name));
+    out.push_str(" for ");
+    out.push_str(&ident(&imp.type_name));
+    out.push_str(" {\n");
+    for m in &imp.methods {
+        emit_method(out, checked, m);
+    }
+    out.push_str("}\n");
+}
+
+fn emit_impl(out: &mut String, checked: &Checked, owner: &str, methods: &[FnDecl]) {    if methods.is_empty() {
         return;
     }
     out.push_str("impl ");
@@ -198,6 +241,16 @@ fn is_user_fn(checked: &Checked, name: &str) -> bool {
             .enums
             .iter()
             .any(|e| e.methods.iter().any(|m| m.name == name))
+        || checked
+            .module
+            .traits
+            .iter()
+            .any(|t| t.methods.iter().any(|m| m.name == name))
+        || checked
+            .module
+            .impls
+            .iter()
+            .any(|i| i.methods.iter().any(|m| m.name == name))
 }
 
 fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
@@ -207,6 +260,24 @@ fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
     let main_result = discard_return && matches!(f.ret, Type::Result(_));
     out.push_str("fn ");
     out.push_str(&ident(&f.name));
+    if !f.type_params.is_empty() {
+        out.push('<');
+        for (i, tp) in f.type_params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&ident(&tp.name));
+            out.push_str(": ");
+            for bound in &tp.bounds {
+                out.push_str(&ident(bound));
+                out.push_str(" + ");
+            }
+            // Jian values are cloneable, printable and comparable; every
+            // generated struct/enum derives these.
+            out.push_str("Clone + std::fmt::Debug + PartialEq");
+        }
+        out.push('>');
+    }
     out.push('(');
     for (i, p) in f.params.iter().enumerate() {
         if i > 0 {
@@ -566,14 +637,10 @@ fn emit_stmt(
                 }
                 Some(e) => {
                     out.push_str("return ");
-                    if matches!(&e.kind, ExprKind::Var(name) if name == "self") {
-                        // The receiver is a `&mut Self` binding in a method.
-                        out.push_str(&owned_expr(checked, e));
-                    } else {
-                        // The function ends here, so an owned local can move out
-                        // instead of being cloned.
-                        out.push_str(&expr(checked, e));
-                    }
+                    // Value semantics: clone owned variables/fields/indices
+                    // instead of moving them (a `&mut self` receiver has to be
+                    // cloned too).
+                    out.push_str(&owned_expr(checked, e));
                     out.push_str(";\n");
                 }
                 None => out.push_str("return;\n"),
@@ -590,7 +657,7 @@ fn emit_stmt(
         StmtKind::Print(value) => {
             out.push_str(&pad);
             match checked.expr_type(value) {
-                Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) => {
+                Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) | Type::Param(_) => {
                     out.push_str("println!(\"{:?}\", ");
                 }
                 _ => out.push_str("println!(\"{}\", "),
@@ -1782,6 +1849,7 @@ fn rust_type(ty: &Type) -> String {
             format!("impl Fn({}) -> {}", params.join(", "), rust_type(ret))
         }
         Type::Named(name) => ident(name),
+        Type::Param(name) => ident(name),
         Type::Unit => "()".to_string(),
     }
 }

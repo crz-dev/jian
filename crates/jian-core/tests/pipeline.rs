@@ -1467,3 +1467,163 @@ fn string_errors_are_reported() {
     let non_int = compile("fn main() { print(\"ab\"[0..\"x\"]) }").unwrap_err();
     assert!(non_int.iter().any(|e| e.message.contains("slice end must be")));
 }
+
+const GENERICS: &str = r#"
+trait Show {
+  fn show(self) -> string
+}
+
+struct Point {
+  x: int,
+  y: int,
+  fn norm(self) -> int { self.x * self.x + self.y * self.y }
+}
+
+impl Show for Point {
+  fn show(self) -> string {
+    "(" + to_string(self.x) + ", " + to_string(self.y) + ")"
+  }
+}
+
+enum Color {
+  Red,
+  Green,
+  fn name(self) -> string {
+    match self {
+      Red => { return "red" }
+      Green => { return "green" }
+    }
+  }
+}
+
+impl Show for Color {
+  fn show(self) -> string { "color:" + self.name() }
+}
+
+fn first<T>(xs: [T]) -> T { xs[0] }
+
+fn render<T: Show>(x: T) -> string { x.show() }
+
+fn render_all<T: Show>(xs: [T]) -> string {
+  let mut out = "";
+  for x in xs { out = out + render(x) + ";" }
+  out
+}
+
+fn main() {
+  let p = Point { x: 1, y: 2 };
+  print(p.norm());
+  print(p.show());
+  print(render(p));
+  print(render(Color::Red));
+  print(first([10, 20]));
+  print(first(["a", "b"]));
+  print(render_all([Point { x: 1, y: 1 }, Point { x: 2, y: 2 }]));
+}
+"#;
+
+#[test]
+fn traits_and_generics_run() {
+    let out = compile_to_rust(GENERICS).unwrap();
+    let run = run_generated("generics", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "5\n(1, 2)\n(1, 2)\ncolor:red\n10\na\n(1, 1);(2, 2);\n"
+    );
+}
+
+#[test]
+fn traits_and_generics_round_trip() {
+    let compiled = compile(GENERICS).unwrap();
+    assert!(compiled.ir.contains("(trait Show"), "{}", compiled.ir);
+    assert!(compiled.ir.contains("(impl Show for Point"), "{}", compiled.ir);
+    assert!(
+        compiled.ir.contains("(type-params (T Show))"),
+        "{}",
+        compiled.ir
+    );
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "trait round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn generic_errors_are_reported() {
+    let bound = compile(
+        "trait Show { fn show(self) -> string }\nfn render<T: Show>(x: T) -> string { x.show() }\nfn main() { print(render(1)) }",
+    )
+    .unwrap_err();
+    assert!(bound
+        .iter()
+        .any(|e| e.message.contains("must implement `Show`")));
+
+    let missing = compile(
+        "trait S { fn f(self) -> int }\nstruct P { x: int }\nimpl S for P { }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(missing
+        .iter()
+        .any(|e| e.message.contains("missing method")));
+
+    let signature = compile(
+        "trait S { fn f(self) -> int }\nstruct P { x: int }\nimpl S for P { fn f(self) -> string { \"x\" } }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(signature
+        .iter()
+        .any(|e| e.message.contains("does not match trait")));
+
+    let value = compile("fn id<T>(x: T) -> T { x }\nfn main() { let f = id; print(1) }")
+        .unwrap_err();
+    assert!(value
+        .iter()
+        .any(|e| e.message.contains("must be called")));
+
+    let unknown_trait = compile("fn f<T: Nope>(x: T) -> T { x }\nfn main() { print(1) }")
+        .unwrap_err();
+    assert!(unknown_trait
+        .iter()
+        .any(|e| e.message.contains("unknown trait")));
+
+    let generic_main = compile("fn main<T>() { print(1) }").unwrap_err();
+    assert!(generic_main
+        .iter()
+        .any(|e| e.message.contains("cannot be generic")));
+
+    let unknown_method = compile(
+        "trait S { fn f(self) -> int }\nstruct P { x: int }\nimpl S for P { fn f(self) -> int { 1 } }\nfn main() { let p = P { x: 1 }; print(p.g()) }",
+    )
+    .unwrap_err();
+    assert!(unknown_method
+        .iter()
+        .any(|e| e.message.contains("is not a function or a method")));
+
+    let duplicate = compile(
+        "trait S { fn f(self) -> int }\nstruct P { x: int }\nimpl S for P { fn f(self) -> int { 1 } }\nimpl S for P { fn f(self) -> int { 2 } }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(duplicate
+        .iter()
+        .any(|e| e.message.contains("already implements")));
+
+    let cannot_infer = compile("fn ghost<T>() -> int { 1 }\nfn main() { print(ghost()) }")
+        .unwrap_err();
+    assert!(cannot_infer
+        .iter()
+        .any(|e| e.message.contains("cannot infer type parameter")));
+
+    let function_arg = compile(
+        "fn id<T>(x: T) -> T { x }\nfn main() { let f = fn(x: int) { x }; print(id(f)) }",
+    )
+    .unwrap_err();
+    assert!(function_arg
+        .iter()
+        .any(|e| e.message.contains("function types cannot instantiate")));
+}

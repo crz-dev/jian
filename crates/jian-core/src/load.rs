@@ -61,6 +61,8 @@ impl Loader {
                 externs: Vec::new(),
                 structs: Vec::new(),
                 enums: Vec::new(),
+                traits: Vec::new(),
+                impls: Vec::new(),
                 fns: Vec::new(),
             });
         }
@@ -111,6 +113,8 @@ impl Loader {
         let mut externs = Vec::new();
         let mut structs = Vec::new();
         let mut enums = Vec::new();
+        let mut traits = Vec::new();
+        let mut impls = Vec::new();
         let mut fns = Vec::new();
         for import in &parsed.imports {
             let resolved = parent.join(&import.path);
@@ -136,17 +140,23 @@ impl Loader {
             externs.extend(sub.externs);
             structs.extend(sub.structs);
             enums.extend(sub.enums);
+            traits.extend(sub.traits);
+            impls.extend(sub.impls);
             fns.extend(sub.fns);
         }
         externs.extend(parsed.externs);
         structs.extend(parsed.structs);
         enums.extend(parsed.enums);
+        traits.extend(parsed.traits);
+        impls.extend(parsed.impls);
         fns.extend(parsed.fns);
         Ok(Module {
             imports: parsed.imports,
             externs,
             structs,
             enums,
+            traits,
+            impls,
             fns,
         })
     }
@@ -186,6 +196,11 @@ fn renumber_module(module: &mut Module, next: &mut u32) {
     }
     for e in &mut module.enums {
         for m in &mut e.methods {
+            renumber_stmts(&mut m.body, next);
+        }
+    }
+    for imp in &mut module.impls {
+        for m in &mut imp.methods {
             renumber_stmts(&mut m.body, next);
         }
     }

@@ -124,6 +124,8 @@ impl<'a> Parser<'a> {
         let mut externs = Vec::new();
         let mut structs = Vec::new();
         let mut enums = Vec::new();
+        let mut traits = Vec::new();
+        let mut impls = Vec::new();
         let mut fns = Vec::new();
         while !matches!(self.peek(), Tok::Eof) {
             if self.eat(Punct::Semi) {
@@ -133,6 +135,10 @@ impl<'a> Parser<'a> {
                 structs.push(self.parse_struct()?);
             } else if self.at_kw(Keyword::Enum) {
                 enums.push(self.parse_enum()?);
+            } else if self.at_kw(Keyword::Trait) {
+                traits.push(self.parse_trait()?);
+            } else if self.at_kw(Keyword::Impl) {
+                impls.push(self.parse_impl()?);
             } else if self.at_kw(Keyword::Import) {
                 imports.push(self.parse_import()?);
             } else if self.at_kw(Keyword::Extern) {
@@ -146,8 +152,170 @@ impl<'a> Parser<'a> {
             externs,
             structs,
             enums,
+            traits,
+            impls,
             fns,
         })
+    }
+
+    fn parse_trait(&mut self) -> Result<TraitDecl, Diag> {
+        let span = self.span();
+        self.bump(); // trait
+        let (name, _) = self.expect_ident()?;
+        self.expect(Punct::LBrace)?;
+        let mut methods = Vec::new();
+        while !self.at(Punct::RBrace) {
+            if self.eat(Punct::Semi) || self.eat(Punct::Comma) {
+                continue;
+            }
+            if !self.at_kw(Keyword::Fn) {
+                return Err(Diag::new(
+                    self.span(),
+                    format!(
+                        "expected a method signature in trait `{name}`, found {}",
+                        self.peek().describe()
+                    ),
+                ));
+            }
+            self.bump(); // fn
+            let (method, mspan) = self.expect_ident()?;
+            self.expect(Punct::LParen)?;
+            let params = self.parse_trait_params(&name)?;
+            self.expect(Punct::RParen)?;
+            let ret = if self.eat(Punct::Arrow) {
+                self.parse_type()?
+            } else {
+                Type::Unit
+            };
+            self.end_stmt()?;
+            methods.push(FnDecl {
+                name: method,
+                type_params: Vec::new(),
+                params,
+                ret,
+                body: Vec::new(),
+                span: mspan,
+            });
+        }
+        self.expect(Punct::RBrace)?;
+        Ok(TraitDecl {
+            name,
+            methods,
+            span,
+        })
+    }
+
+    fn parse_trait_params(&mut self, _trait_name: &str) -> Result<Vec<Param>, Diag> {
+        let mut params = Vec::new();
+        if self.at(Punct::RParen) {
+            return Ok(params);
+        }
+        match self.peek() {
+            Tok::Ident(first) if first == "self" => {
+                let (_, pspan) = self.expect_ident()?;
+                if self.at(Punct::Colon) {
+                    return Err(Diag::new(self.span(), "`self` takes no type annotation"));
+                }
+                params.push(Param {
+                    name: "self".to_string(),
+                    ty: Type::Param("Self".to_string()),
+                    span: pspan,
+                });
+            }
+            other => {
+                return Err(Diag::new(
+                    self.span(),
+                    format!(
+                        "a trait method must start with `self`, found {}",
+                        other.describe()
+                    ),
+                ));
+            }
+        }
+        while self.eat(Punct::Comma) {
+            if self.at(Punct::RParen) {
+                break;
+            }
+            let (pname, pspan) = self.expect_ident()?;
+            self.expect(Punct::Colon)?;
+            let ty = self.parse_type()?;
+            params.push(Param {
+                name: pname,
+                ty,
+                span: pspan,
+            });
+        }
+        Ok(params)
+    }
+
+    fn parse_impl(&mut self) -> Result<ImplDecl, Diag> {
+        let span = self.span();
+        self.bump(); // impl
+        let (trait_name, _) = self.expect_ident()?;
+        if !self.at_kw(Keyword::For) {
+            return Err(Diag::new(
+                self.span(),
+                format!("expected `for` in impl, found {}", self.peek().describe()),
+            ));
+        }
+        self.bump();
+        let (type_name, _) = self.expect_ident()?;
+        self.expect(Punct::LBrace)?;
+        let mut methods = Vec::new();
+        while !self.at(Punct::RBrace) {
+            if self.eat(Punct::Comma) || self.eat(Punct::Semi) {
+                continue;
+            }
+            if !self.at_kw(Keyword::Fn) {
+                return Err(Diag::new(
+                    self.span(),
+                    format!(
+                        "expected a method in `impl {} for {}`, found {}",
+                        trait_name,
+                        type_name,
+                        self.peek().describe()
+                    ),
+                ));
+            }
+            methods.push(self.parse_method(&type_name)?);
+            self.eat(Punct::Comma);
+        }
+        self.expect(Punct::RBrace)?;
+        Ok(ImplDecl {
+            trait_name,
+            type_name,
+            methods,
+            span,
+        })
+    }
+
+    fn parse_type_params(&mut self) -> Result<Vec<TypeParam>, Diag> {
+        if !self.eat(Punct::Lt) {
+            return Ok(Vec::new());
+        }
+        let mut params = Vec::new();
+        loop {
+            let (name, _) = self.expect_ident()?;
+            let mut bounds = Vec::new();
+            if self.eat(Punct::Colon) {
+                loop {
+                    let (bound, _) = self.expect_ident()?;
+                    bounds.push(bound);
+                    if !self.eat(Punct::Plus) {
+                        break;
+                    }
+                }
+            }
+            params.push(TypeParam { name, bounds });
+            if !self.eat(Punct::Comma) {
+                break;
+            }
+            if self.at(Punct::Gt) {
+                break;
+            }
+        }
+        self.expect(Punct::Gt)?;
+        Ok(params)
     }
 
     fn parse_enum(&mut self) -> Result<EnumDecl, Diag> {
@@ -380,6 +548,7 @@ impl<'a> Parser<'a> {
         }
         Ok(FnDecl {
             name,
+            type_params: Vec::new(),
             params,
             ret,
             body,
@@ -400,6 +569,7 @@ impl<'a> Parser<'a> {
         }
         self.bump();
         let (name, _) = self.expect_ident()?;
+        let type_params = self.parse_type_params()?;
         self.expect(Punct::LParen)?;
         let params = self.parse_params()?;
         self.expect(Punct::RParen)?;
@@ -427,6 +597,7 @@ impl<'a> Parser<'a> {
         }
         Ok(FnDecl {
             name,
+            type_params,
             params,
             ret,
             body,

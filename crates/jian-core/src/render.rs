@@ -30,6 +30,18 @@ pub fn render_source(module: &Module, variant: &Variant) -> String {
                 .iter()
                 .flat_map(|e| e.methods.iter().map(|m| m.name.clone())),
         )
+        .chain(
+            module
+                .traits
+                .iter()
+                .flat_map(|t| t.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            module
+                .impls
+                .iter()
+                .flat_map(|i| i.methods.iter().map(|m| m.name.clone())),
+        )
         .collect();
     render_source_with_names(module, variant, &names)
 }
@@ -77,6 +89,20 @@ pub fn render_source_with_names(
         }
         first = false;
         renderer.emit_enum(&mut out, e);
+    }
+    for t in &module.traits {
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+        renderer.emit_trait(&mut out, t);
+    }
+    for imp in &module.impls {
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+        renderer.emit_trait_impl(&mut out, imp);
     }
     for f in &module.fns {
         if !first {
@@ -138,6 +164,7 @@ impl Renderer<'_> {
                 s
             }
             Type::Named(name) => name.clone(),
+            Type::Param(name) => name.clone(),
             Type::Unit => "unit".to_string(),
         }
     }
@@ -209,6 +236,54 @@ impl Renderer<'_> {
         out.push_str("}\n");
     }
 
+    fn emit_trait(&self, out: &mut String, t: &TraitDecl) {
+        out.push_str(self.kw(Keyword::Trait));
+        out.push(' ');
+        out.push_str(&t.name);
+        out.push_str(" {\n");
+        for m in &t.methods {
+            out.push_str("  ");
+            out.push_str(self.kw(Keyword::Fn));
+            out.push(' ');
+            out.push_str(&m.name);
+            out.push('(');
+            for (i, p) in m.params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&p.name);
+                if p.name != "self" {
+                    out.push_str(": ");
+                    out.push_str(&self.ty(&p.ty));
+                }
+            }
+            out.push(')');
+            if !matches!(m.ret, Type::Unit) {
+                out.push_str(" -> ");
+                out.push_str(&self.ty(&m.ret));
+            }
+            self.stmt_end(out);
+        }
+        out.push_str("}\n");
+    }
+
+    fn emit_trait_impl(&self, out: &mut String, imp: &ImplDecl) {
+        out.push_str(self.kw(Keyword::Impl));
+        out.push(' ');
+        out.push_str(&imp.trait_name);
+        out.push(' ');
+        // `for` is shared with loops; use the literal English word here so the
+        // impl reads unambiguously in every variant.
+        out.push_str("for");
+        out.push(' ');
+        out.push_str(&imp.type_name);
+        out.push_str(" {\n");
+        for m in &imp.methods {
+            self.emit_method(out, m, 1);
+        }
+        out.push_str("}\n");
+    }
+
     fn emit_method(&self, out: &mut String, m: &FnDecl, depth: usize) {
         let pad = pad(depth);
         out.push_str(&pad);
@@ -244,6 +319,20 @@ impl Renderer<'_> {
         out.push_str(self.kw(Keyword::Fn));
         out.push(' ');
         out.push_str(&f.name);
+        if !f.type_params.is_empty() {
+            out.push('<');
+            for (i, tp) in f.type_params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&tp.name);
+                if !tp.bounds.is_empty() {
+                    out.push_str(": ");
+                    out.push_str(&tp.bounds.join(" + "));
+                }
+            }
+            out.push('>');
+        }
         out.push('(');
         for (i, p) in f.params.iter().enumerate() {
             if i > 0 {

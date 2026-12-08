@@ -1,0 +1,28 @@
+trait Show {
+  fn show(self) -> string
+}
+
+struct Point {
+  x: int,
+  y: int,
+  fn norm(self) -> int { self.x * self.x + self.y * self.y }
+}
+
+impl Show for Point {
+  fn show(self) -> string {
+    "(" + to_string(self.x) + ", " + to_string(self.y) + ")"
+  }
+}
+
+fn first<T>(xs: [T]) -> T { xs[0] }
+
+fn render<T: Show>(x: T) -> string { x.show() }
+
+fn main() {
+  let p = Point { x: 1, y: 2 };
+  print(p.norm());
+  print(render(p));
+  print(render(Point { x: 3, y: 4 }));
+  print(first([10, 20]));
+  print(first(["a", "b"]));
+}

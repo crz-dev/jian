@@ -97,6 +97,16 @@ struct Counter {
 `assert` and `assert_eq` back `jian test`, which runs every `test_*` function
 with no parameters.
 
+Traits and generic functions give static abstraction without dynamic dispatch:
+
+```jian
+trait Show { fn show(self) -> string }
+
+fn render<T: Show>(x: T) -> string { x.show() }
+
+fn first<T>(xs: [T]) -> T { xs[0] }
+```
+
 Functions are values: `fn(int) -> int` is a type, `double` names a function
 value, and `fn(x: int) { ... }` is a closure. `"hi {name}"` interpolates a
 variable or field, and `s[a..b]` slices strings and lists.
@@ -298,16 +308,17 @@ of Rust that compiles and prints expected output.
 ## Status
 
 Working: lists, maps and structs, enums with `match`, floats, string operations,
-interpolation and slicing, struct/enum methods and equality, `assert`/`assert_eq`
-with `jian test`, first-class functions and closures, functions and recursion,
-`if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
-multi-file imports, file/stdin/env/args I/O, `extern fn` interop through
-`rust/shim.rs` with Cargo dependencies, static checking, canonical IR,
-formatter, all three surfaces, cached Rust runner and the benchmark harness.
+interpolation and slicing, struct/enum methods and equality, traits and generic
+functions with bounds, `assert`/`assert_eq` with `jian test`, first-class
+functions and closures, functions and recursion, `if`/`while`/ranges,
+`break`/`continue`, `Result` values with `?` propagation, multi-file imports,
+file/stdin/env/args I/O, `extern fn` interop through `rust/shim.rs` with Cargo
+dependencies, static checking, canonical IR, formatter, all three surfaces,
+cached Rust runner and the benchmark harness.
 
-Not yet: static/associated methods, traits/interfaces, function values in
-containers, direct crate calls, generics in extern signatures, and pattern
-matching beyond enums.
+Not yet: generic structs/enums, trait objects, static/associated methods,
+function values in containers, direct crate calls, generics in extern
+signatures, and pattern matching beyond enums.
 
 ## Docs
 
