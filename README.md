@@ -1,8 +1,70 @@
 # Jian
 
-Jian is a small typed language that compiles to readable Rust, built for AI
-agents that write short programs: one file, no Cargo setup, static checking
-before codegen, and cached runs.
+Jian is an experimental typed language that compiles to readable Rust, designed
+for AI agents that write short programs. The goal is a smaller, faster agent
+loop: one file, no imports or Cargo setup, static checking before codegen,
+mutable locals, and a runner that caches compiled binaries by source hash.
+
+The repository contains the full language implementation (lexer, parser, type
+checker, canonical IR, formatter and Rust backend), a command-line tool, a
+benchmark harness, the task suite and the measured results. It is not a claim
+that Jian should replace Rust; it is a practical front end for small
+AI-generated programs, evaluated against Rust on the same tasks.
+
+## What it does
+
+- Compiles one `.ji` file with a literal `main` into a single dependency-free
+  Rust file.
+- Rejects unknown names, type mismatches, bad arity, missing or duplicate struct
+  fields, recursive structs and invalid assignment targets before code generation.
+- Emits a deterministic S-expression IR with resolved types, so future backends
+  do not need to parse the surface syntax.
+- Formats source between the English, Chinese and hybrid surfaces.
+- Runs compiled programs through `rustc` directly and caches binaries by source
+  hash; `jian check` is front-end only and takes milliseconds.
+- Benchmarks each surface against a plain-Rust baseline with real compilation,
+  execution and exact stdout comparison.
+
+## Language
+
+Jian is statically typed and has no implicit conversions or truthiness.
+
+| Type | Meaning |
+|---|---|
+| `int` | 64-bit signed integer (`i64`) |
+| `bool` | boolean |
+| `string` | owned UTF-8 string |
+| `[T]` | homogeneous list, including `[int]`, `[string]`, struct and nested lists |
+| struct | named product type with typed fields |
+
+Programs are built from functions, structs, `let` locals, assignment to
+variables/fields/list elements, `if`/`else`, `while`, range and collection
+`for` loops, `break`/`continue`, `return` and `print`. Functions may recurse.
+Locals are mutable and function-scoped; redeclaring a name assigns it instead of
+shadowing. Conditions must be `bool`.
+
+Builtins cover the common agent tasks: `len`, `push`, `char_at`, `range`,
+`to_string`, `split`, `join`, `trim`, `contains`, `starts_with`, `ends_with`,
+`replace`, `upper`, `lower`, `str_reverse`, `to_int`, `abs`, `min` and `max`.
+Chinese aliases such as `长`, `推`, `字`, `列`, `转串`, `分`, `合`, `修`, `倒串`
+and `转整` are accepted everywhere. Strings support indexing, iteration and `+`
+concatenation.
+
+## Three surfaces
+
+English, Chinese and hybrid programs share one lexer, parser, checker, IR and
+Rust backend. A variant only selects keyword spellings and formatter output;
+the lexer accepts the union, so one file may mix them. This is deliberate: the
+benchmark compares surface syntax, not three compiler implementations.
+
+| Surface | Control flow and declarations | Type names |
+|---|---|---|
+| English (`en`) | `fn let let mut if else while for in return print struct` | `int bool string` |
+| Chinese (`zh`) | `函 令/设 若 否则 当 逐 于 返 印 构` | `整 布 串` |
+| Hybrid (`hy`) | English control flow plus `于`, `真`, `假` | `整 bool 串` |
+
+`jian fmt prog.ji --variant en` prints the program in another surface while
+preserving semantics and omitted type annotations.
 
 ## Example
 
@@ -19,8 +81,28 @@ before codegen, and cached runs.
 }
 ```
 
-English, Chinese and hybrid keyword sets share one compiler, IR and backend;
-`jian fmt` can switch between them.
+The same program can be written with the English spellings (`fn`, `let`, `if`,
+`for`, `in`, `return`, `print`, `int`, `string`). Statements end at a newline or
+`;`; the last expression of a function is returned. Run it with
+`jian run prog.ji --json`.
+
+## How it works
+
+```
+.ji source -> lexer -> parser -> AST -> checker -> canonical IR -> Rust -> rustc
+```
+
+`crates/jian-core` is dependency-free and keeps every stage inspectable. The
+checker resolves names and types, validates calls and structs, and produces
+line/column diagnostics with hints. The IR is a canonical, variant-free
+S-expression tree used for inspection and future backends. Code generation
+emits ordinary Rust structs, vectors, loops and `println!`; read-only list loops
+borrow instead of copying, and string-index loops lower to one `chars()` pass.
+
+`crates/jian-cli` exposes `check`, `prompt`, `run`, `rust`, `ir`, `fmt` and
+`build`. `jian build` writes a standalone Rust crate. `jian run` uses `rustc`
+directly rather than Cargo and keeps a binary cache in the system temp
+directory.
 
 ## Usage
 
@@ -36,40 +118,107 @@ jian build prog.ji           # emit a standalone Rust crate
 jian fmt prog.ji --variant en --write
 ```
 
-`jian run` invokes `rustc` directly and caches the binary by source hash: a
-cached rerun is ~0.1-0.2 s. `jian check` is front-end only and takes
-milliseconds. Requires `rustc` on `PATH`.
+`jian run` is ~0.3-0.4 s for a fresh program and ~0.1-0.2 s for an unchanged
+rerun on the benchmark machine; the earlier Cargo-based runner took 1.8-4.7 s.
+`jian check` runs in milliseconds. `rustc` must be on `PATH`.
 
-## Results
+## Comparison with Rust
 
-Latest: DeepSeek V4.1 Flash, thinking disabled, 12 tasks, one seed, templates for
-Chinese, and an isolated work directory.
+Jian wins by removing setup and repair turns, not by changing what a loop costs
+at runtime.
 
-| Path | Pass@1 (core 10) | Tokens/run (core 10) | Pass@1 (12) | Tokens/run (12) |
+- **Tokens:** on the core 10-task suite, compact Chinese plus fill-only
+  skeletons used 889 tokens/run versus 971 for the Rust baseline: 8.5% cheaper
+  at the same 100% first-attempt pass rate. On first-attempt successes it is
+  cheaper on 11 of 12 extended tasks.
+- **Agent loop:** no Cargo manifest, imports or borrow-checker turns. Locals are
+  mutable, `=` is allowed in conditions, redeclaration assigns, and `main` may
+  declare a return value that is discarded.
+- **Runtime:** generated Rust is close to hand-written Rust on typical integer
+  and list loops. Remaining gaps are string allocation and prepend patterns.
+
+| Workload | Jian | Hand-written Rust |
+|---|---:|---:|
+| list stats, 1M ints | 98 ms | 100 ms |
+| primes below 500k | 259 ms | 264 ms |
+| reverse 8k chars (loop) | ~240 ms | ~100 ms |
+| reverse 8k chars (`倒串`) | ~95 ms | ~95 ms |
+| vowels over 20k chars | ~265 ms | ~90 ms |
+
+## Benchmark
+
+The harness runs 12 tasks covering implement, debug and modify work: FizzBuzz,
+primes, vowels, list statistics, odd squares, order merge, reverse string,
+string words, struct field updates, and two off-by-one/negative-list debugging
+tasks. Each candidate is compiled, executed and compared on exact stdout. Tasks
+may retry within a per-task budget; pass@1 and final pass are recorded
+separately.
+
+Providers are `mock` (checked-in fixtures, for harness validation), `api`
+(OpenAI-compatible endpoint, key from `JIAN_API_KEY` or `DEEPSEEK_API_KEY`) and
+`agent` (local OpenCode session with tools disabled). The latest published run
+used DeepSeek V4.1 Flash with thinking disabled, one seed, the standard
+single-file Rust prompt as baseline, compact Chinese with templates, and an
+isolated work directory so the repository's `AGENTS.md` was not loaded.
+
+| Path | Pass@1 (core 10) | Tokens/run (core 10) | Pass@1 (12 tasks) | Tokens/run (12) |
 |---|---:|---:|---:|---:|
-| zh compact + templates | 100% | 889 | 92% | 999 |
-| Rust | 100% | 971 | 100% | 971 |
+| Chinese, compact + templates | 100% | 889 | 92% | 999 |
+| Rust baseline | 100% | 971 | 100% | 971 |
 
-Chinese is 8.5% cheaper on the core suite; on first-attempt successes it is
-cheaper on 11 of 12 extended tasks. The 12-task zh pass@1 is pulled down by two
-model-side retries, not language cost. Estimated cost/task on the core suite:
-$0.000173 vs $0.000190. Caveats and raw data: [docs/RESULTS.md](docs/RESULTS.md);
-interactive dashboard: [docs/benchmark.html](docs/benchmark.html).
+Estimated cost per task on the core suite is $0.000173 for Chinese versus
+$0.000190 for Rust. The 12-task Chinese pass@1 is pulled down by two model-side
+retries, not by language cost. These are one-seed results from one model, not a
+universal verdict; per-task data, caveats and earlier trials are in
+`docs/RESULTS.md`.
+
+```sh
+# Harness validation, no model calls
+cargo run -q -p jian-bench -- --provider mock --baseline rust --runs 1
+
+# Reproduce the measured surface
+cargo run -q -p jian-bench -- --provider agent --no-think --compact-prompt \
+  --model deepseek-v4.1-flash --variants zh --baseline rust --runs 1 \
+  --price-in 0.15 --price-out 0.60 --dashboard docs/benchmark.html
+```
+
+Keep the generated-code work directory outside the repository: an OpenCode
+session started inside the repo would load `AGENTS.md` and add the same prompt
+tokens to both languages.
+
+## Repository layout
+
+```
+crates/jian-core/    lexer, parser, checker, IR, Rust codegen, formatter, diagnostics
+crates/jian-cli/     jian check|prompt|run|rust|ir|fmt|build
+crates/jian-bench/   mock/api/agent providers, task runner, reports, HTML dashboard
+tasks/<id>/          task.json, .ji/.rs fixtures, compact Chinese skeletons
+examples/            runnable .ji programs
+docs/                SPEC, RESULTS, COST-AUDIT, raw JSONL, dashboard, archive
+```
+
+Compiler tests live in `crates/jian-core/tests/pipeline.rs`; the CLI and
+benchmark crates have their own unit tests. `cargo test --workspace` covers
+variant parsing, diagnostics, IR/formatter round-trips and end-to-end generation
+of Rust that compiles and prints expected output.
 
 ## Status
 
 Working: lists and structs, string operations, functions and recursion,
 `if`/`while`/ranges, `break`/`continue`, static checking, canonical IR,
-formatter, and the rustc-backed cached runner.
+formatter, all three surfaces, cached Rust runner and the benchmark harness.
 
 Not yet: maps, enums/match, floats, modules, struct methods/equality, stdin, file
 I/O, and argv passed to programs.
 
 ## Docs
 
-- [docs/SPEC.md](docs/SPEC.md) — grammar and semantics
-- [docs/RESULTS.md](docs/RESULTS.md) — benchmark history
+- [docs/SPEC.md](docs/SPEC.md) — grammar, semantics and pipeline
+- [docs/RESULTS.md](docs/RESULTS.md) — benchmark history and caveats
 - [docs/COST-AUDIT.md](docs/COST-AUDIT.md) — token-cost analysis
+- [docs/benchmark.html](docs/benchmark.html) — interactive dashboard
+- [docs/benchmarks/](docs/benchmarks/) — raw JSONL runs
+- [docs/archive/](docs/archive/) — earlier trial reports
 - [AGENTS.md](AGENTS.md) — repository development rules
 
 MIT.
