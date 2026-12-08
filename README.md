@@ -244,7 +244,11 @@ checker resolves names and types, validates calls and structs, and produces
 line/column diagnostics with hints. The IR is a canonical, variant-free
 S-expression tree used for inspection and future backends. Code generation
 emits ordinary Rust structs, vectors, loops and `println!`; read-only list loops
-borrow instead of copying, and string-index loops lower to one `chars()` pass.
+borrow instead of copying, string-index loops lower to one `chars()` pass, and
+runtime helpers are emitted only when used (`hello` is 143 bytes of Rust).
+`jian run` compiles with `opt-level=3`, aborts on panic and strips symbols;
+emitted Cargo crates use an optimized dev profile and thin-LTO, stripped release
+builds.
 
 `crates/jian-cli` exposes `check`, `prompt`, `run`, `rust`, `ir`, `fmt` and
 `build`. `jian build` writes a standalone Rust crate. `jian run` uses `rustc`

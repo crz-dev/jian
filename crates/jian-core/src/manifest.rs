@@ -31,7 +31,10 @@ impl Manifest {
     pub fn cargo_toml(&self, crate_name: &str) -> String {
         let mut out = format!(
             "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-             [[bin]]\nname = \"{}\"\npath = \"src/main.rs\"\n\n[workspace]\n",
+             [[bin]]\nname = \"{}\"\npath = \"src/main.rs\"\n\n\
+             [profile.dev]\nopt-level = 2\n\n\
+             [profile.release]\ncodegen-units = 1\nlto = \"thin\"\nstrip = true\n\n\
+             [workspace]\n",
             escape(crate_name),
             escape(crate_name)
         );
@@ -253,6 +256,10 @@ shimlib = { path = \"vendor\" }
         assert!(cargo.contains("serde_json = \"1.0\""), "{cargo}");
         assert!(cargo.contains("shimlib = { path ="), "{cargo}");
         assert!(cargo.contains("[[bin]]"), "{cargo}");
+        assert!(cargo.contains("[profile.dev]"), "{cargo}");
+        assert!(cargo.contains("opt-level = 2"), "{cargo}");
+        assert!(cargo.contains("[profile.release]"), "{cargo}");
+        assert!(cargo.contains("lto = \"thin\""), "{cargo}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

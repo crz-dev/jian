@@ -18,6 +18,11 @@ deliberate: benchmarks compare surface syntax, not compiler implementations.
 
 The lexer accepts the union of all variants' keywords, so a single file may mix
 them. The formatter (`jian fmt`) renders a canonical program in any variant.
+
+The Rust backend emits only the helpers a program uses. `jian run` builds with
+`opt-level=3`, `panic=abort` and stripped symbols; emitted Cargo crates set
+`opt-level=2` for dev and thin LTO, one codegen unit and stripped symbols for
+release.
 `jian lsp` exposes the same front end over stdio: unsaved buffers get
 diagnostics, completion, full-document formatting, hover and go-to-definition
 for functions, types, builtins and keywords, plus references and rename for

@@ -318,6 +318,7 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
 fn build_with_rustc(out: &CompiledRust) -> Result<PathBuf, u8> {
     let mut hasher = DefaultHasher::new();
     env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    "opt-level=3,panic=abort,strip=symbols".hash(&mut hasher);
     out.rust.hash(&mut hasher);
     let slot = env::temp_dir()
         .join("jian-cache")
@@ -338,7 +339,12 @@ fn build_with_rustc(out: &CompiledRust) -> Result<PathBuf, u8> {
     let rustc = Command::new("rustc")
         .arg("--edition")
         .arg("2021")
-        .arg("-O")
+        .arg("-C")
+        .arg("opt-level=3")
+        .arg("-C")
+        .arg("panic=abort")
+        .arg("-C")
+        .arg("strip=symbols")
         .arg("-o")
         .arg(&exe)
         .arg(&source)
@@ -465,6 +471,7 @@ fn cmd_test(path: &str) -> Result<(), u8> {
             .is_some_and(|manifest| manifest.has_deps());
     let mut hasher = DefaultHasher::new();
     env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    "opt-level=3,strip=symbols".hash(&mut hasher);
     rust.hash(&mut hasher);
     let key = format!("{:016x}", hasher.finish());
     if needs_cargo {
@@ -508,7 +515,10 @@ fn cmd_test(path: &str) -> Result<(), u8> {
             let status = Command::new("rustc")
                 .arg("--edition")
                 .arg("2021")
-                .arg("-O")
+                .arg("-C")
+                .arg("opt-level=3")
+                .arg("-C")
+                .arg("strip=symbols")
                 .arg("-o")
                 .arg(&exe)
                 .arg(&source)

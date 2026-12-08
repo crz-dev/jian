@@ -2041,6 +2041,26 @@ fn json_and_time_type_errors_are_reported() {
 }
 
 #[test]
+fn generated_source_omits_unused_runtime_helpers() {
+    let out = compile_to_rust("fn main() { print(\"hi\"); }").unwrap();
+    assert!(!out.rust.contains("__jian_char_at"), "{}", out.rust);
+    assert!(!out.rust.contains("__jian_read_line"), "{}", out.rust);
+    assert!(!out.rust.contains("__jian_read_all"), "{}", out.rust);
+    assert!(!out.rust.contains("__jian_slice"), "{}", out.rust);
+    assert!(!out.rust.contains("__JianJson"), "{}", out.rust);
+    assert!(!out.rust.contains("__jian_unix_time"), "{}", out.rust);
+    assert!(out.rust.len() < 400, "{}", out.rust);
+
+    let used = compile_to_rust(
+        "fn main() { print(char_at(\"x\", 0)); print(\"ab\"[0..1]); print(read_line()); }",
+    )
+    .unwrap();
+    assert!(used.rust.contains("__jian_char_at"), "{}", used.rust);
+    assert!(used.rust.contains("__jian_slice"), "{}", used.rust);
+    assert!(used.rust.contains("__jian_read_line"), "{}", used.rust);
+}
+
+#[test]
 fn compile_file_with_source_uses_an_unsaved_buffer() {
     let dir = std::env::temp_dir().join(format!("jian-overlay-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
