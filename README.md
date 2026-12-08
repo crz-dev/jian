@@ -39,6 +39,7 @@ Jian is statically typed and has no implicit conversions or truthiness.
 | `[T]` | homogeneous list, including `[int]`, `[string]`, struct and nested lists |
 | `{K: V}` | sorted map with `int`, `bool` or `string` keys |
 | `Result[T]` | success value or a string error |
+| `fn(T, ...) -> R` | function value (parameters, returns, locals) |
 | struct | named product type with typed fields |
 | enum | named variants, optionally carrying values |
 
@@ -95,6 +96,10 @@ struct Counter {
 
 `assert` and `assert_eq` back `jian test`, which runs every `test_*` function
 with no parameters.
+
+Functions are values: `fn(int) -> int` is a type, `double` names a function
+value, and `fn(x: int) { ... }` is a closure. `"hi {name}"` interpolates a
+variable or field, and `s[a..b]` slices strings and lists.
 
 Builtins cover the common agent tasks: `len`, `push`, `char_at`, `range`,
 `to_string`, `split`, `join`, `trim`, `contains`, `starts_with`, `ends_with`,
@@ -293,16 +298,16 @@ of Rust that compiles and prints expected output.
 ## Status
 
 Working: lists, maps and structs, enums with `match`, floats, string operations,
-struct/enum methods and equality, `assert`/`assert_eq` with `jian test`,
-functions and recursion, `if`/`while`/ranges, `break`/`continue`, `Result` values
-with `?` propagation, multi-file imports, file/stdin/env/args I/O, `extern fn`
-interop through `rust/shim.rs` with Cargo dependencies,
-`map`/`filter`/`reduce` closures, static checking, canonical IR, formatter, all
-three surfaces, cached Rust runner and the benchmark harness.
+interpolation and slicing, struct/enum methods and equality, `assert`/`assert_eq`
+with `jian test`, first-class functions and closures, functions and recursion,
+`if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
+multi-file imports, file/stdin/env/args I/O, `extern fn` interop through
+`rust/shim.rs` with Cargo dependencies, static checking, canonical IR,
+formatter, all three surfaces, cached Rust runner and the benchmark harness.
 
-Not yet: first-class functions, static/associated methods, traits/interfaces,
-direct crate calls, generics in extern signatures, and pattern matching beyond
-enums.
+Not yet: static/associated methods, traits/interfaces, function values in
+containers, direct crate calls, generics in extern signatures, and pattern
+matching beyond enums.
 
 ## Docs
 

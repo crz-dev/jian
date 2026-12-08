@@ -125,6 +125,18 @@ impl Renderer<'_> {
                 let name = crate::lang::result_type_spell(self.variant);
                 format!("{name}[{}]", self.ty(inner))
             }
+            Type::Fn(params, ret) => {
+                let mut s = format!("{}(", self.kw(Keyword::Fn));
+                for (i, p) in params.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(&self.ty(p));
+                }
+                s.push_str(") -> ");
+                s.push_str(&self.ty(ret));
+                s
+            }
             Type::Named(name) => name.clone(),
             Type::Unit => "unit".to_string(),
         }
@@ -511,6 +523,18 @@ impl Renderer<'_> {
             ExprKind::Index(list, index) => {
                 format!("{}[{}]", self.expr(list), self.expr(index))
             }
+            ExprKind::Slice {
+                object,
+                start,
+                end,
+                inclusive,
+            } => format!(
+                "{}[{}..{}{}]",
+                self.expr(object),
+                self.expr(start),
+                if *inclusive { "=" } else { "" },
+                self.expr(end)
+            ),
             ExprKind::Field(object, field) => {
                 format!("{}.{}", self.expr(object), field)
             }
@@ -626,6 +650,10 @@ fn escape_string(s: &str) -> String {
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             '\0' => out.push_str("\\0"),
+            // Braces start interpolation in Jian source; a literal brace in the
+            // AST must round-trip as `{{` / `}}`.
+            '{' => out.push_str("{{"),
+            '}' => out.push_str("}}"),
             other => out.push(other),
         }
     }

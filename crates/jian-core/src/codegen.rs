@@ -1,5 +1,5 @@
 use crate::ast::*;
-use crate::check::Checked;
+use crate::check::{CallKind, Checked};
 use std::collections::HashSet;
 
 /// Generate readable, dependency-free Rust from a checked module.
@@ -46,6 +46,14 @@ fn emit_inner(checked: &Checked, tests: Option<&[String]>) -> String {
     \x20       Ok(_) => Ok(s),\n\
     \x20       Err(e) => Err(e.to_string()),\n\
     \x20   }\n\
+}\n\n",
+    );
+    out.push_str(
+        "fn __jian_slice(s: &str, start: i64, end: i64, inclusive: bool) -> String {\n\
+    \x20   let start = start.max(0) as usize;\n\
+    \x20   let end = if inclusive { end.saturating_add(1) } else { end };\n\
+    \x20   if end <= start as i64 { return String::new(); }\n\
+    \x20   s.chars().skip(start).take((end - start as i64) as usize).collect()\n\
 }\n\n",
     );
     for s in &checked.module.structs {
@@ -266,8 +274,12 @@ fn emit_stmt(
                 // `mut` even when the source used `let`/`令`.
                 out.push_str("let mut ");
                 out.push_str(&ident(name));
-                out.push_str(": ");
-                out.push_str(&rust_type(&resolved));
+                // `impl Fn(...)` is not allowed in a let annotation; inference
+                // from the closure or function value is used instead.
+                if !matches!(&resolved, Type::Fn(_, _)) {
+                    out.push_str(": ");
+                    out.push_str(&rust_type(&resolved));
+                }
                 out.push_str(" = ");
                 out.push_str(&owned_expr(checked, init));
                 out.push_str(";\n");
@@ -757,6 +769,13 @@ fn expr_mutates(e: &Expr, name: &str) -> bool {
             .iter()
             .any(|(k, v)| expr_mutates(k, name) || expr_mutates(v, name)),
         ExprKind::Index(list, index) => expr_mutates(list, name) || expr_mutates(index, name),
+        ExprKind::Slice {
+            object, start, end, ..
+        } => {
+            expr_mutates(object, name)
+                || expr_mutates(start, name)
+                || expr_mutates(end, name)
+        }
         ExprKind::Field(object, _) => expr_mutates(object, name),
         ExprKind::StructLit { fields, .. } => fields.iter().any(|(_, v)| expr_mutates(v, name)),
         ExprKind::Unary(_, inner) => expr_mutates(inner, name),
@@ -876,6 +895,13 @@ fn expr_has_char_at(e: &Expr, source: &str, index: &str) -> bool {
         ExprKind::Closure { .. } => false,
         ExprKind::Index(list, idx) => {
             expr_has_char_at(list, source, index) || expr_has_char_at(idx, source, index)
+        }
+        ExprKind::Slice {
+            object, start, end, ..
+        } => {
+            expr_has_char_at(object, source, index)
+                || expr_has_char_at(start, source, index)
+                || expr_has_char_at(end, source, index)
         }
         ExprKind::Field(object, _) => expr_has_char_at(object, source, index),
         ExprKind::StructLit { fields, .. } => fields
@@ -1022,6 +1048,17 @@ fn subst_expr(e: &Expr, source: &str, index: &str) -> Expr {
             Box::new(subst_expr(list, source, index)),
             Box::new(subst_expr(idx, source, index)),
         ),
+        ExprKind::Slice {
+            object,
+            start,
+            end,
+            inclusive,
+        } => ExprKind::Slice {
+            object: Box::new(subst_expr(object, source, index)),
+            start: Box::new(subst_expr(start, source, index)),
+            end: Box::new(subst_expr(end, source, index)),
+            inclusive: *inclusive,
+        },
         ExprKind::Field(object, field) => ExprKind::Field(
             Box::new(subst_expr(object, source, index)),
             field.clone(),
@@ -1070,6 +1107,11 @@ fn contains_var(e: &Expr, name: &str) -> bool {
             .iter()
             .any(|(k, v)| contains_var(k, name) || contains_var(v, name)),
         ExprKind::Index(list, index) => contains_var(list, name) || contains_var(index, name),
+        ExprKind::Slice {
+            object, start, end, ..
+        } => {
+            contains_var(object, name) || contains_var(start, name) || contains_var(end, name)
+        }
         ExprKind::Field(object, _) => contains_var(object, name),
         ExprKind::StructLit { fields, .. } => fields.iter().any(|(_, v)| contains_var(v, name)),
         ExprKind::Unary(_, inner) => contains_var(inner, name),
@@ -1208,6 +1250,27 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 expr(checked, index)
             ),
         },
+        ExprKind::Slice {
+            object,
+            start,
+            end,
+            inclusive,
+        } => match checked.expr_type(object) {
+            Type::Str => format!(
+                "__jian_slice(&{}, {}, {}, {})",
+                expr(checked, object),
+                expr(checked, start),
+                expr(checked, end),
+                inclusive
+            ),
+            _ => format!(
+                "({})[({}) as usize..{}({}) as usize].to_vec()",
+                expr(checked, object),
+                expr(checked, start),
+                if *inclusive { "=" } else { "" },
+                expr(checked, end)
+            ),
+        },
         ExprKind::Field(object, field) => {
             format!("({}).{}", expr(checked, object), ident(field))
         }
@@ -1278,22 +1341,24 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             }
         }
         ExprKind::Call(name, args) => {
-            // Methods are dispatched on the receiver's type, like the checker.
-            if !args.is_empty() {
-                if let Type::Named(owner) = checked.expr_type(&args[0]) {
-                    if method_decl(checked, &owner, name).is_some() {
-                        return method_call(checked, &args[0], name, args);
-                    }
+            // The checker records how each call resolved.
+            match checked.call_kind(e.id) {
+                Some(CallKind::Method(method)) => {
+                    return method_call(checked, &args[0], method, args);
                 }
+                Some(CallKind::Function(function)) => {
+                    return user_call(checked, function, args);
+                }
+                Some(CallKind::Extern(function)) => {
+                    return extern_call(checked, function, args);
+                }
+                Some(CallKind::Value) => return value_call(checked, name, args),
+                Some(CallKind::Builtin(_)) | None => {}
             }
-            // User functions shadow builtins, including Chinese aliases.
-            if checked.module.externs.iter().any(|e| &e.name == name) {
-                return extern_call(checked, name, args);
-            }
-            if checked.module.fns.iter().any(|f| &f.name == name) {
-                return user_call(checked, name, args);
-            }
-            let canonical = crate::lang::canonical_builtin(name).unwrap_or(name.as_str());
+            let canonical = match checked.call_kind(e.id) {
+                Some(CallKind::Builtin(builtin)) => builtin.as_str(),
+                _ => crate::lang::canonical_builtin(name).unwrap_or(name.as_str()),
+            };
             match canonical {
                 "map" => format!(
                     "({}).iter().cloned().map({}).collect::<Vec<_>>()",
@@ -1303,7 +1368,7 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 "filter" => format!(
                     "({}).iter().cloned().filter({}).collect::<Vec<_>>()",
                     expr(checked, &args[0]),
-                    closure_arg(checked, &args[1], true)
+                    filter_arg(checked, &args[1])
                 ),
                 "reduce" => format!(
                     "({}).iter().cloned().fold({}, {})",
@@ -1585,6 +1650,19 @@ Ok(()) }})()",
     }
 }
 
+fn filter_arg(checked: &Checked, e: &Expr) -> String {
+    match &e.kind {
+        ExprKind::Closure { params, body, .. } => {
+            closure_literal(checked, params, body, true)
+        }
+        // `filter` passes `&T`; adapt a function value to take an owned clone.
+        _ => format!(
+            "|__jian_ref| ({}) (__jian_ref.clone())",
+            expr(checked, e)
+        ),
+    }
+}
+
 fn closure_arg(checked: &Checked, e: &Expr, ref_first: bool) -> String {
     match &e.kind {
         ExprKind::Closure { params, body, .. } => {
@@ -1636,21 +1714,16 @@ fn closure_literal(
     s
 }
 
-fn method_decl<'a>(checked: &'a Checked, owner: &str, name: &str) -> Option<&'a FnDecl> {
-    checked
-        .module
-        .structs
-        .iter()
-        .find(|s| s.name == owner)
-        .and_then(|s| s.methods.iter().find(|m| m.name == name))
-        .or_else(|| {
-            checked
-                .module
-                .enums
-                .iter()
-                .find(|e| e.name == owner)
-                .and_then(|e| e.methods.iter().find(|m| m.name == name))
-        })
+fn value_call(checked: &Checked, name: &str, args: &[Expr]) -> String {
+    let mut s = format!("({})(", ident(name));
+    for (i, arg) in args.iter().enumerate() {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        s.push_str(&owned_expr(checked, arg));
+    }
+    s.push(')');
+    s
 }
 
 fn method_call(checked: &Checked, receiver: &Expr, name: &str, args: &[Expr]) -> String {
@@ -1704,6 +1777,10 @@ fn rust_type(ty: &Type) -> String {
             rust_type(value)
         ),
         Type::Result(inner) => format!("Result<{}, String>", rust_type(inner)),
+        Type::Fn(params, ret) => {
+            let params: Vec<String> = params.iter().map(rust_type).collect();
+            format!("impl Fn({}) -> {}", params.join(", "), rust_type(ret))
+        }
         Type::Named(name) => ident(name),
         Type::Unit => "()".to_string(),
     }

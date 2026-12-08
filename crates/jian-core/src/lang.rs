@@ -155,11 +155,11 @@ pub fn variants() -> &'static [&'static Variant] {
 /// under ~600 characters: it is charged on every fresh session.
 pub const CHEATSHEET_ZH: &str = "\
 Jian(zh) cheat sheet
-fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 enum=枚举 match=匹配 int=整 bool=布 string=串 float=浮 true=真 false=假
-Types 整 布 串 浮 [整] {串:整} 结果[串]; 设/令 mutable locals; newline/; ends stmt; last expr returns.
+fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 enum=枚举 match=匹配 int=整 bool=布 string=串 float=浮
+Types 整 布 串 浮 [整] {串:整} 结果[串] fn(整)->整; 设/令 mutable; newline/; ends stmt; last expr returns.
 若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 逐 k,v 于 m { }; 于 0..n / 0..=n.
 构 P { x: 整 }; P { x: 1 }; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs a type; 枚 E{A,B(浮)}; E::A.
-Calls: 长 推 字 分 合 转串 修 含 转整; 置 有 取值 删 键 值; 好 错 解包 解包或; 映射 过滤 归约 fn(x){x}.
+Calls: 长 推 字 分 合 转串 修 含 转整; 置 有 取值 删 键 值; 好 错 解包 解包或; 映射 过滤 归约 fn(x){x}; \"a{x}\"; s[1..3].
 匹配 e { E::A => {} _ => {} }. IO: 参数 读文件 写文件 有文件 读行 环境 退出 误印; fallible (结果); 导入 \"x.ji\". // comment.
 ";
 
@@ -168,10 +168,10 @@ Jian(en) grammar card
 fn f(xs: [int]) -> int { let mut t = 0
   for x in xs { t = t + x }
   t }
-let/let mut, if/else, while; 0..n / 0..=n; print e; return e; locals mutable.
-Types int bool string float [int] {string: int} Result[int]; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(float) }; E::A.
-get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/error; map/filter/reduce fn(x){x}; r?; main may return Result; newline/; ends stmts.
-match e { E::A => {} _ => {} }. I/O: args read_file write_file read_line env exit eprint (Result); import \"x.ji\".
+let/if/else/while; 0..n / 0..=n; print/return; locals mutable.
+Types int bool string float [int] {string: int} Result[int] fn(int)->int; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(float) }; E::A.
+get/has/set/delete; ok/err/unwrap/unwrap_or; map/filter/reduce fn(x){x}; r?; main may return Result; newline/; ends stmts.
+match e {E::A=>{} _=>{}}; \"hi {name}\"; s[a..b]. I/O: args read_file write_file read_line env exit eprint (Result); import \"x.ji\".
 ";
 
 pub const CHEATSHEET_HY: &str = "\
@@ -180,9 +180,9 @@ fn f(xs: [整]) -> 整 { let mut t = 0
   for x 于 xs { t = t + x }
   t }
 let/let mut, if/else, while; 0..n / 0..=n; print e; return e; locals mutable.
-Types 整 bool 串 浮 [整] {串: 整} Result[整]; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(浮) }; E::A.
+Types 整 bool 串 浮 [整] {串: 整} Result[整] fn(整)->整; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(浮) }; E::A.
 get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/error, 映射 过滤 归约 fn(x){x}, r?; main may return Result; newline/; ends stmts.
-match e { E::A => {} _ => {} }. I/O: 参数 读文件 写文件 有文件 读行 环境 退出 误印 (Result); 导入 \"x.ji\".
+match e { E::A => {} _ => {} }; \"a{x}\"; s[1..3]. I/O: 参数 读文件 写文件 有文件 读行 环境 退出 误印 (Result); 导入 \"x.ji\".
 ";
 
 pub fn variant(id: &str) -> Option<&'static Variant> {

@@ -4,12 +4,37 @@ use std::collections::{HashMap, HashSet};
 
 /// A successfully checked module plus the resolved type of every expression.
 #[derive(Clone, Debug)]
+pub enum CallKind {
+    Builtin(String),
+    Function(String),
+    Extern(String),
+    Method(String),
+    /// A call through a local value of function type.
+    Value,
+}
+
+impl CallKind {
+    pub fn name(&self) -> &str {
+        match self {
+            CallKind::Builtin(name)
+            | CallKind::Function(name)
+            | CallKind::Extern(name)
+            | CallKind::Method(name) => name,
+            CallKind::Value => "",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Checked {
     pub module: Module,
     pub expr_types: Vec<Type>,
     /// Inferred parameter and return types for closure expressions, keyed by
     /// expression id (closures do not have a first-class function type yet).
     pub closure_types: std::collections::HashMap<u32, (Vec<Type>, Type)>,
+    /// How each call expression resolved: builtin, function, extern, method or
+    /// a local function value.
+    pub calls: std::collections::HashMap<u32, CallKind>,
 }
 
 impl Checked {
@@ -22,6 +47,10 @@ impl Checked {
 
     pub fn closure_signature(&self, id: u32) -> Option<&(Vec<Type>, Type)> {
         self.closure_types.get(&id)
+    }
+
+    pub fn call_kind(&self, id: u32) -> Option<&CallKind> {
+        self.calls.get(&id)
     }
 }
 
@@ -119,6 +148,8 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         scopes: Vec::new(),
         types: Vec::new(),
         closure_types: HashMap::new(),
+        calls: HashMap::new(),
+        externs: HashSet::new(),
         errors: Vec::new(),
         ret: Type::Unit,
         loop_depth: 0,
@@ -213,6 +244,7 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         if checker.fns.insert(e.name.clone(), sig).is_some() {
             checker.error(e.span, format!("function `{}` is defined twice", e.name));
         }
+        checker.externs.insert(e.name.clone());
     }
 
     // Resolve struct fields now that all names exist.
@@ -230,7 +262,11 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
                 );
             }
             if let Some(ty) = checker.resolve_type(&field.ty, field.span) {
-                fields.push((field.name.clone(), ty));
+                if ty.contains_fn() {
+                    checker.error(field.span, "a struct field cannot hold a function yet");
+                } else {
+                    fields.push((field.name.clone(), ty));
+                }
             }
         }
         if let Some(info) = checker.structs.get_mut(&s.name) {
@@ -254,7 +290,11 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
             let mut payload = Vec::new();
             for ty in &v.payload {
                 if let Some(ty) = checker.resolve_type(ty, v.span) {
-                    payload.push(ty);
+                    if ty.contains_fn() {
+                        checker.error(v.span, "an enum payload cannot hold a function yet");
+                    } else {
+                        payload.push(ty);
+                    }
                 }
             }
             variants.push((v.name.clone(), payload));
@@ -379,6 +419,7 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
             module,
             expr_types: checker.types,
             closure_types: checker.closure_types,
+            calls: checker.calls,
         })
     } else {
         Err(checker.errors)
@@ -392,6 +433,8 @@ struct Checker {
     scopes: Vec<HashMap<String, Var>>,
     types: Vec<Type>,
     closure_types: HashMap<u32, (Vec<Type>, Type)>,
+    calls: HashMap<u32, CallKind>,
+    externs: HashSet<String>,
     errors: Vec<Diag>,
     ret: Type,
     loop_depth: usize,
@@ -414,6 +457,10 @@ impl Checker {
                     self.error(span, "a list cannot contain unit values");
                     return None;
                 }
+                if inner.contains_fn() {
+                    self.error(span, "a list cannot hold functions yet");
+                    return None;
+                }
                 Some(Type::List(Box::new(inner)))
             }
             Type::Map(key, value) => {
@@ -430,11 +477,31 @@ impl Checker {
                     self.error(span, "a map cannot contain unit values");
                     return None;
                 }
+                if value.contains_fn() {
+                    self.error(span, "a map cannot hold functions yet");
+                    return None;
+                }
                 Some(Type::Map(Box::new(key), Box::new(value)))
             }
             Type::Result(inner) => {
                 let inner = self.resolve_type(inner, span)?;
+                if inner.contains_fn() {
+                    self.error(span, "a Result cannot hold a function yet");
+                    return None;
+                }
                 Some(Type::Result(Box::new(inner)))
+            }
+            Type::Fn(params, ret) => {
+                let mut resolved = Vec::new();
+                for param in params {
+                    let ty = self.resolve_type(param, span)?;
+                    if ty.is_unit() {
+                        self.error(span, "a function parameter cannot be unit");
+                    }
+                    resolved.push(ty);
+                }
+                let ret = self.resolve_type(ret, span)?;
+                Some(Type::Fn(resolved, Box::new(ret)))
             }
             Type::Named(name) => {
                 if self.structs.contains_key(name) || self.enums.contains_key(name) {
@@ -970,6 +1037,8 @@ impl Checker {
                 let ty = self.check_expr(value);
                 if ty.is_unit() {
                     self.error(value.span, "cannot print a unit value");
+                } else if matches!(ty, Type::Fn(_, _)) {
+                    self.error(value.span, "cannot print a function value");
                 }
             }
             StmtKind::ExprStmt(expr) => {
@@ -1061,8 +1130,20 @@ impl Checker {
             ExprKind::Var(name) => match self.lookup(name) {
                 Some(v) => v.ty,
                 None => {
-                    self.error(expr.span, format!("unknown variable `{name}`"));
-                    Type::Int
+                    if let Some(sig) = self.fns.get(name).cloned() {
+                        if self.externs.contains(name) {
+                            self.error(
+                                expr.span,
+                                format!("extern function `{name}` cannot be used as a value"),
+                            );
+                            Type::Int
+                        } else {
+                            Type::Fn(sig.params, Box::new(sig.ret))
+                        }
+                    } else {
+                        self.error(expr.span, format!("unknown variable `{name}`"));
+                        Type::Int
+                    }
                 }
             },
             ExprKind::List(items) => {
@@ -1154,6 +1235,39 @@ impl Checker {
                         self.error(
                             list.span,
                             format!("cannot index `{list_ty}`; expected a list, map or string"),
+                        );
+                        Type::Int
+                    }
+                }
+            }
+            ExprKind::Slice {
+                object,
+                start,
+                end,
+                inclusive: _,
+            } => {
+                let object_ty = self.check_expr(object);
+                let start_ty = self.check_expr(start);
+                let end_ty = self.check_expr(end);
+                if start_ty != Type::Int {
+                    self.error(
+                        start.span,
+                        format!("slice start must be `int`, found `{start_ty}`"),
+                    );
+                }
+                if end_ty != Type::Int {
+                    self.error(
+                        end.span,
+                        format!("slice end must be `int`, found `{end_ty}`"),
+                    );
+                }
+                match &object_ty {
+                    Type::Str => Type::Str,
+                    Type::List(inner) => Type::List(inner.clone()),
+                    other => {
+                        self.error(
+                            object.span,
+                            format!("cannot slice `{other}`; expected a string or list"),
                         );
                         Type::Int
                     }
@@ -1401,12 +1515,25 @@ impl Checker {
                 }
             }
             ExprKind::Call(name, args) => self.check_call(expr, name, args),
-            ExprKind::Closure { .. } => {
-                self.error(
-                    expr.span,
-                    "closures are only supported as `map`, `filter` or `reduce` arguments",
-                );
-                Type::Unit
+            ExprKind::Closure { params, .. } => {
+                if params.iter().any(|(_, ty)| ty.is_none()) {
+                    self.error(
+                        expr.span,
+                        "annotate closure parameters, or use the closure with `map`, `filter` or `reduce`",
+                    );
+                    Type::Int
+                } else {
+                    let mut expected = Vec::new();
+                    for (_, annotation) in params {
+                        let ty = annotation
+                            .as_ref()
+                            .and_then(|ty| self.resolve_type(ty, expr.span))
+                            .unwrap_or(Type::Int);
+                        expected.push(ty);
+                    }
+                    let ret = self.check_closure(expr, &expected);
+                    Type::Fn(expected, Box::new(ret))
+                }
             }
             ExprKind::Propagate(inner) => {
                 if self.in_closure {
@@ -1452,6 +1579,40 @@ impl Checker {
     }
 
     fn check_call(&mut self, expr: &Expr, name: &str, args: &[Expr]) -> Type {
+        // A local value of function type shadows methods, functions and
+        // builtins.
+        if let Some(var) = self.lookup(name) {
+            if let Type::Fn(params, ret) = var.ty {
+                let mut arg_types = Vec::new();
+                for arg in args {
+                    arg_types.push(self.check_expr(arg));
+                }
+                if params.len() != args.len() {
+                    self.error(
+                        expr.span,
+                        format!(
+                            "`{name}` takes {} argument(s), found {}",
+                            params.len(),
+                            args.len()
+                        ),
+                    );
+                } else {
+                    for (i, (expected, got)) in params.iter().zip(arg_types.iter()).enumerate() {
+                        if !fits(expected, got) {
+                            self.error(
+                                args[i].span,
+                                format!(
+                                    "argument {} of `{name}` must be `{expected}`, found `{got}`",
+                                    i + 1
+                                ),
+                            );
+                        }
+                    }
+                }
+                self.calls.insert(expr.id, CallKind::Value);
+                return *ret;
+            }
+        }
         // Check the receiver/list first: methods are dispatched on its type and
         // higher-order builtins need its element type.
         let first_ty = if args.is_empty() {
@@ -1466,6 +1627,8 @@ impl Checker {
                 for arg in args.iter().skip(1) {
                     arg_types.push(self.check_expr(arg));
                 }
+                self.calls
+                    .insert(expr.id, CallKind::Method(name.to_string()));
                 return self.check_method_call(expr, name, owner, &sig, args, &arg_types);
             }
         }
@@ -1478,6 +1641,12 @@ impl Checker {
             for arg in args.iter().skip(1) {
                 arg_types.push(self.check_expr(arg));
             }
+            let kind = if self.externs.contains(name) {
+                CallKind::Extern(name.to_string())
+            } else {
+                CallKind::Function(name.to_string())
+            };
+            self.calls.insert(expr.id, kind);
             return self.check_user_call(expr, name, &arg_types, args);
         }
         let Some(canonical) = crate::lang::canonical_builtin(name) else {
@@ -1490,6 +1659,8 @@ impl Checker {
             }
             return Type::Int;
         };
+        self.calls
+            .insert(expr.id, CallKind::Builtin(canonical.to_string()));
         // Closures get their parameter types from the list, so these builtins
         // check their arguments in a fixed order instead of up front.
         if matches!(canonical, "map" | "filter" | "reduce") {
@@ -1991,6 +2162,8 @@ impl Checker {
                         );
                     } else if arg_types[0].is_unit() {
                         self.error(args[0].span, "`assert_eq` cannot compare unit values");
+                    } else if matches!(arg_types[0], Type::Fn(_, _)) {
+                        self.error(args[0].span, "`assert_eq` cannot compare functions");
                     }
                 }
                 Type::Unit
@@ -2104,11 +2277,11 @@ impl Checker {
         };
         match name {
             "map" => {
-                let out = self.check_closure(&args[1], &[elem]);
+                let out = self.check_callable(&args[1], &[elem]);
                 Type::List(Box::new(out))
             }
             "filter" => {
-                let out = self.check_closure(&args[1], &[elem.clone()]);
+                let out = self.check_callable(&args[1], &[elem.clone()]);
                 if out != Type::Bool {
                     self.error(
                         args[1].span,
@@ -2119,7 +2292,7 @@ impl Checker {
             }
             "reduce" => {
                 let init = self.check_expr(&args[1]);
-                let out = self.check_closure(&args[2], &[init.clone(), elem]);
+                let out = self.check_callable(&args[2], &[init.clone(), elem]);
                 if !fits(&init, &out) {
                     self.error(
                         args[2].span,
@@ -2129,6 +2302,36 @@ impl Checker {
                 init
             }
             _ => Type::Int,
+        }
+    }
+
+    fn check_callable(&mut self, arg: &Expr, expected: &[Type]) -> Type {
+        if matches!(arg.kind, ExprKind::Closure { .. }) {
+            return self.check_closure(arg, expected);
+        }
+        let ty = self.check_expr(arg);
+        match ty {
+            Type::Fn(params, ret) => {
+                let ok = params.len() == expected.len()
+                    && params
+                        .iter()
+                        .zip(expected.iter())
+                        .all(|(a, b)| fits(a, b) && fits(b, a));
+                if !ok {
+                    self.error(
+                        arg.span,
+                        "function value does not match the required parameters",
+                    );
+                }
+                *ret
+            }
+            other => {
+                self.error(
+                    arg.span,
+                    format!("expected a closure or function value, found `{other}`"),
+                );
+                Type::Int
+            }
         }
     }
 
@@ -2298,6 +2501,13 @@ fn canonicalize_expr(e: &mut Expr, fns: &HashSet<String>) {
         ExprKind::Index(list, index) => {
             canonicalize_expr(list, fns);
             canonicalize_expr(index, fns);
+        }
+        ExprKind::Slice {
+            object, start, end, ..
+        } => {
+            canonicalize_expr(object, fns);
+            canonicalize_expr(start, fns);
+            canonicalize_expr(end, fns);
         }
         ExprKind::Field(object, _) => canonicalize_expr(object, fns),
         ExprKind::EnumLit { args, .. } => {

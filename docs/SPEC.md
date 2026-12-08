@@ -79,7 +79,10 @@ The entry point is always literally `main`, even in the Chinese variant.
 - Integers: decimal digits, optional `_` separators; 64-bit signed range.
 - Floats: digits `.` digits, with at least one digit on each side and no
   exponent form (`1.5`, not `.5`, `1.` or `1e3`); stored as `f64`.
-- Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`.
+- Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`. `{name}` and
+  `{value.field}` interpolate a variable or field path (converted with
+  `to_string`); `{{` and `}}` are literal braces. `"hi {name}"` is shorthand for
+  `"hi " + to_string(name)`.
 - Statements end with `;` **or at the end of a line**. A newline is a valid
   terminator when the next token starts on a later line; multiple statements on
   one line still need `;`. Blocks use `{ }`.
@@ -167,7 +170,9 @@ fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
 params   := param ("," param)*
 param    := IDENT ":" type
 type     := "int" | "float" | "bool" | "string" | "[" type "]" | "{" type ":" type "}"
-          | ("Result" | "结果") "[" type "]" | IDENT
+          | ("Result" | "结果") "[" type "]"
+          | "fn" "(" (type ("," type)*)? ")" ("->" type)?
+          | IDENT
 
 block    := "{" stmt* "}"
 stmt     := let_stmt | assign | if_stmt | while_stmt | for_stmt
@@ -216,7 +221,7 @@ list_lit   := "[" (expr ("," expr)* ","?)? "]"
 map_lit    := "{" (expr ":" expr ("," expr ":" expr)* ","?)? "}"
 struct_lit := IDENT "{" IDENT ":" expr ("," IDENT ":" expr)* ","? "}"
 enum_lit   := IDENT "::" IDENT ("(" (expr ("," expr)*)? ")")?
-postfix    := primary ("[" expr "]" | "." IDENT | "?")*
+postfix    := primary ("[" expr "]" | "[" expr ".." ("=")? expr "]" | "." IDENT | "?")*
 ```
 
 A `{` at the start of an expression is a map literal. Inside a struct literal
@@ -286,8 +291,8 @@ must be `bool`.
 ## Semantics
 
 - Static types: `int` (i64), `float` (f64), `bool`, `string`, `[T]`, maps,
-  `Result[T]`, struct names, enum names, and unit for functions that return
-  nothing. No implicit numeric widening.
+  `Result[T]`, `fn(T) -> R`, struct names, enum names, and unit for functions
+  that return nothing. No implicit numeric widening.
 - Local bindings are mutable. `设 x = e;` is the compact Chinese form of
   `令 变 x = e;`; `let x = e;` and `令 x = e;` declare the same thing. Parameters
   and `for` variables are also assignable. This is deliberate: an agent should
@@ -359,13 +364,18 @@ must be `bool`.
 - `extern fn` declarations are checked like functions but have no body. A call
   lowers to `shim::name(...)`. The shim is not type-checked by Jian; a mismatch
   is reported by rustc during the Cargo build.
-- Closures are written `fn(x) { ... }` (parameter types may be omitted) and are
-  accepted only as the function argument of `map`, `filter` and `reduce`; there
-  is no first-class function type yet. Parameter types come from the list
-  element type. The last expression of the body is the result. A closure may
-  read or mutate outer locals; `return`, `break`, `continue` and `?` are not
-  allowed inside one. `filter` must return `bool`; `reduce` threads the
-  accumulator.
+- Closures are written `fn(x) { ... }`. In a `map`/`filter`/`reduce` argument,
+  parameter types come from the list element type and may be omitted; anywhere
+  else, the parameters must be annotated. A function name is a value too, so
+  `apply(5, double)` passes the named function. Closing over `self` or locals is
+  allowed; `return`, `break`, `continue` and `?` are not allowed inside a
+  closure. `filter` must return `bool`; `reduce` threads the accumulator.
+  Function values cannot be stored in lists, maps, results, struct fields or
+  enum payloads, cannot be printed or compared, and a returned closure must not
+  capture locals (it is emitted without `move`).
+- `s[a..b]` slices a string by Unicode characters (like `a..=b`); on a list it
+  copies the range. String interpolation `"hi {name}"` is shorthand for
+  `"hi " + to_string(name)`; `{{` and `}}` are literal braces.
 - `print` uses debug formatting for lists, maps, results and structs, and normal
   display for ints, bools and strings.
 
@@ -494,8 +504,8 @@ fn main() -> Result[int] {
   interfaces/traits.
 - `match` is a statement over enums only: no matching on ints/strings, guards,
   ranges, or in expression position. Float literals have no exponent form.
-- No string slicing; `s[i]` returns one character and `for c in s` walks
-  characters. Use `split` or `倒串` for larger transforms.
+- `s[a..b]` requires both bounds; there is no `s[..n]`, `s[n..]`, negative
+  indexing, or byte slicing.
 - `if` is not an expression; a function's last expression is returned, but
   branches do not produce values.
 - Integer division truncates; division by zero traps at runtime (Rust panic).
@@ -503,8 +513,8 @@ fn main() -> Result[int] {
   registry support beyond `jian.toml` dependencies.
 - Crates are reached through `rust/shim.rs`: no direct crate calls, generics in
   extern signatures, or automatic type conversion.
-- Closures are limited to `map`/`filter`/`reduce` arguments: there are no
-  first-class function values, closure-typed parameters, or escaping closures.
+- Function values cannot be stored in containers or compared; returned closures
+  must not capture locals.
 - Generated Rust scopes a binding to the block that introduced it. Reading a
   loop or `if` local after its block (instead of redeclaring it) is not
   supported.

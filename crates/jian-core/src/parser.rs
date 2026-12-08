@@ -3,6 +3,15 @@ use crate::diag::{Diag, Span};
 use crate::lang::Keyword;
 use crate::lexer::{Punct, Tok, Token};
 
+fn is_ident_text(text: &str) -> bool {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) if first == '_' || first.is_alphabetic() => {}
+        _ => return false,
+    }
+    chars.all(|c| c == '_' || c.is_alphanumeric())
+}
+
 pub fn parse(tokens: &[Token]) -> Result<Module, Diag> {
     Parser {
         toks: tokens,
@@ -431,6 +440,30 @@ impl<'a> Parser<'a> {
             self.expect(Punct::RBracket)?;
             return Ok(Type::List(Box::new(inner)));
         }
+        // `fn(int, string) -> bool` is a function value type.
+        if self.at_kw(Keyword::Fn) {
+            self.bump();
+            self.expect(Punct::LParen)?;
+            let mut params = Vec::new();
+            if !self.at(Punct::RParen) {
+                loop {
+                    params.push(self.parse_type()?);
+                    if !self.eat(Punct::Comma) {
+                        break;
+                    }
+                    if self.at(Punct::RParen) {
+                        break;
+                    }
+                }
+            }
+            self.expect(Punct::RParen)?;
+            let ret = if self.eat(Punct::Arrow) {
+                self.parse_type()?
+            } else {
+                Type::Unit
+            };
+            return Ok(Type::Fn(params, Box::new(ret)));
+        }
         // `{string: int}` is a map type; the literal uses the same shape.
         if self.eat(Punct::LBrace) {
             let key = self.parse_type()?;
@@ -826,9 +859,27 @@ impl<'a> Parser<'a> {
         let mut expr = self.parse_primary()?;
         loop {
             if self.eat(Punct::LBracket) {
-                let index = self.parse_expr()?;
-                self.expect(Punct::RBracket)?;
-                expr = self.new_expr(ExprKind::Index(Box::new(expr), Box::new(index)), span);
+                let first = self.parse_expr()?;
+                if self.at(Punct::DotDot) || self.at(Punct::DotDotEq) {
+                    let inclusive = self.eat(Punct::DotDotEq);
+                    if !inclusive {
+                        self.expect(Punct::DotDot)?;
+                    }
+                    let end = self.parse_expr()?;
+                    self.expect(Punct::RBracket)?;
+                    expr = self.new_expr(
+                        ExprKind::Slice {
+                            object: Box::new(expr),
+                            start: Box::new(first),
+                            end: Box::new(end),
+                            inclusive,
+                        },
+                        span,
+                    );
+                } else {
+                    self.expect(Punct::RBracket)?;
+                    expr = self.new_expr(ExprKind::Index(Box::new(expr), Box::new(first)), span);
+                }
             } else if self.eat(Punct::Dot) {
                 let (field, _) = self.expect_ident()?;
                 if self.eat(Punct::LParen) {
@@ -873,7 +924,7 @@ impl<'a> Parser<'a> {
             }
             Tok::Str(s) => {
                 self.bump();
-                Ok(self.new_expr(ExprKind::Str(s), span))
+                self.string_expr(s, span)
             }
             Tok::Kw(Keyword::True) => {
                 self.bump();
@@ -1023,6 +1074,88 @@ impl<'a> Parser<'a> {
             },
             span,
         ))
+    }
+
+    /// Desugar `"hi {name}"` into `"hi " + to_string(name)`. Only variable and
+    /// field paths are interpolated; `{{` and `}}` are literal braces.
+    fn string_expr(&mut self, text: String, span: Span) -> Result<Expr, Diag> {
+        if !text.contains('{') {
+            return Ok(self.new_expr(ExprKind::Str(text), span));
+        }
+        let mut parts: Vec<Expr> = Vec::new();
+        let mut literal = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '{' if chars.peek() == Some(&'{') => {
+                    chars.next();
+                    literal.push('{');
+                }
+                '{' => {
+                    let mut path = String::new();
+                    let mut closed = false;
+                    for inner in chars.by_ref() {
+                        if inner == '}' {
+                            closed = true;
+                            break;
+                        }
+                        path.push(inner);
+                    }
+                    if !closed {
+                        return Err(Diag::new(span, "unclosed `{` in an interpolated string"));
+                    }
+                    if !literal.is_empty() {
+                        parts.push(
+                            self.new_expr(ExprKind::Str(std::mem::take(&mut literal)), span),
+                        );
+                    }
+                    let value = self.interpolation_expr(&path, span)?;
+                    parts.push(self.new_expr(
+                        ExprKind::Call("to_string".to_string(), vec![value]),
+                        span,
+                    ));
+                }
+                '}' if chars.peek() == Some(&'}') => {
+                    chars.next();
+                    literal.push('}');
+                }
+                other => literal.push(other),
+            }
+        }
+        if !literal.is_empty() {
+            parts.push(self.new_expr(ExprKind::Str(literal), span));
+        }
+        let mut iter = parts.into_iter();
+        let Some(mut acc) = iter.next() else {
+            return Ok(self.new_expr(ExprKind::Str(String::new()), span));
+        };
+        for rhs in iter {
+            acc = self.new_expr(
+                ExprKind::Binary(BinOp::Add, Box::new(acc), Box::new(rhs)),
+                span,
+            );
+        }
+        Ok(acc)
+    }
+
+    fn interpolation_expr(&mut self, path: &str, span: Span) -> Result<Expr, Diag> {
+        let mut segments = path.split('.');
+        let first = segments.next().unwrap_or("");
+        if !is_ident_text(first) {
+            return Err(Diag::new(span, format!("cannot interpolate `{{{path}}}`")).with_hint(
+                "interpolation takes a variable or field path, like {name} or {user.name}",
+            ));
+        }
+        let mut expr = self.new_expr(ExprKind::Var(first.to_string()), span);
+        for segment in segments {
+            if !is_ident_text(segment) {
+                return Err(Diag::new(span, format!("cannot interpolate `{{{path}}}`")).with_hint(
+                    "interpolation takes a variable or field path, like {name} or {user.name}",
+                ));
+            }
+            expr = self.new_expr(ExprKind::Field(Box::new(expr), segment.to_string()), span);
+        }
+        Ok(expr)
     }
 
     /// A `{` after an identifier is a struct literal only when it starts with

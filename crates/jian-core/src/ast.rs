@@ -10,6 +10,7 @@ pub enum Type {
     List(Box<Type>),
     Map(Box<Type>, Box<Type>),
     Result(Box<Type>),
+    Fn(Vec<Type>, Box<Type>),
     Named(String),
     Unit,
 }
@@ -32,6 +33,16 @@ impl Type {
             Type::Str | Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_)
         )
     }
+
+    /// True when a function type appears anywhere inside this type.
+    pub fn contains_fn(&self) -> bool {
+        match self {
+            Type::Fn(_, _) => true,
+            Type::List(inner) | Type::Result(inner) => inner.contains_fn(),
+            Type::Map(key, value) => key.contains_fn() || value.contains_fn(),
+            _ => false,
+        }
+    }
 }
 
 impl fmt::Display for Type {
@@ -44,6 +55,16 @@ impl fmt::Display for Type {
             Type::List(inner) => write!(f, "[{inner}]"),
             Type::Map(key, value) => write!(f, "{{{key}: {value}}}"),
             Type::Result(inner) => write!(f, "Result[{inner}]"),
+            Type::Fn(params, ret) => {
+                write!(f, "fn(")?;
+                for (i, p) in params.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{p}")?;
+                }
+                write!(f, ") -> {ret}")
+            }
             Type::Named(name) => f.write_str(name),
             Type::Unit => f.write_str("unit"),
         }
@@ -218,6 +239,12 @@ pub enum ExprKind {
     List(Vec<Expr>),
     MapLit(Vec<(Expr, Expr)>),
     Index(Box<Expr>, Box<Expr>),
+    Slice {
+        object: Box<Expr>,
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
     Field(Box<Expr>, String),
     StructLit {
         name: String,

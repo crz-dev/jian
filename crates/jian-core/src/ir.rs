@@ -1,5 +1,5 @@
 use crate::ast::*;
-use crate::check::Checked;
+use crate::check::{CallKind, Checked};
 
 /// Canonical, model-independent IR.
 ///
@@ -316,6 +316,18 @@ fn expr(checked: &Checked, e: &Expr) -> String {
         ExprKind::Index(list, index) => {
             format!("(index {} {})", expr(checked, list), expr(checked, index))
         }
+        ExprKind::Slice {
+            object,
+            start,
+            end,
+            inclusive,
+        } => format!(
+            "({} {} {} {})",
+            if *inclusive { "slice-inclusive" } else { "slice" },
+            expr(checked, object),
+            expr(checked, start),
+            expr(checked, end)
+        ),
         ExprKind::Field(object, field) => {
             format!("(field {} {})", expr(checked, object), field)
         }
@@ -361,12 +373,12 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             format!("({} {} {})", name, expr(checked, l), expr(checked, r))
         }
         ExprKind::Call(name, args) => {
-            let canonical = if checked.module.fns.iter().any(|f| &f.name == name)
-                || checked.module.externs.iter().any(|e| &e.name == name)
-            {
-                name.as_str()
-            } else {
-                crate::lang::canonical_builtin(name).unwrap_or(name.as_str())
+            let canonical = match checked.call_kind(e.id) {
+                Some(CallKind::Builtin(name)) => name.as_str(),
+                Some(CallKind::Function(name))
+                | Some(CallKind::Extern(name))
+                | Some(CallKind::Method(name)) => name.as_str(),
+                Some(CallKind::Value) | None => name.as_str(),
             };
             let mut s = format!("(call {canonical}");
             for a in args {

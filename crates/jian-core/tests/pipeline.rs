@@ -964,7 +964,7 @@ fn closures_round_trip_in_every_variant() {
 fn closure_errors_are_reported() {    let bare = compile("fn main() { let f = fn(x) { x }; print(1); }").unwrap_err();
     assert!(bare
         .iter()
-        .any(|e| e.message.contains("only supported as")));
+        .any(|e| e.message.contains("annotate closure parameters")));
 
     let predicate = compile("fn main() { print(filter([1], fn(x) { x + 1 })); }").unwrap_err();
     assert!(predicate
@@ -1316,4 +1316,154 @@ fn assert_builtins_are_checked() {
     assert!(pair
         .iter()
         .any(|e| e.message.contains("two values of one type")));
+}
+
+const FIRST_CLASS: &str = r#"
+fn double(x: int) -> int { x * 2 }
+
+fn apply(x: int, f: fn(int) -> int) -> int { f(x) }
+
+fn apply_all(xs: [int], f: fn(int) -> int) -> [int] { map(xs, f) }
+
+fn main() {
+  let f = fn(x: int) { x + 1 };
+  print(f(4));
+  print(apply(5, double));
+  print(apply(5, fn(x: int) { x * 3 }));
+  print(apply_all([1, 2, 3], double));
+  print(map([1, 2], fn(x) { x + 10 }));
+  print(filter([1, 2, 3, 4], fn(x: int) { x % 2 == 0 }));
+  let g = fn(a: int, b: int) -> int { a + b };
+  print(g(2, 3));
+  let k = 10;
+  let h = fn(x: int) { x + k };
+  print(h(1));
+}
+"#;
+
+#[test]
+fn first_class_functions_run() {
+    let out = compile_to_rust(FIRST_CLASS).unwrap();
+    let run = run_generated("first-class", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "5\n10\n15\n[2, 4, 6]\n[11, 12]\n[2, 4]\n5\n11\n"
+    );
+}
+
+#[test]
+fn first_class_functions_round_trip() {
+    let compiled = compile(FIRST_CLASS).unwrap();
+    assert!(compiled.ir.contains("fn(int) -> int"), "{}", compiled.ir);
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "function value round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn function_value_errors_are_reported() {
+    let list = compile("fn main() { let xs: [fn(int) -> int] = []; print(1); }").unwrap_err();
+    assert!(list
+        .iter()
+        .any(|e| e.message.contains("list cannot hold functions")));
+
+    let bare = compile("fn main() { let f = fn(x) { x }; print(1); }").unwrap_err();
+    assert!(bare
+        .iter()
+        .any(|e| e.message.contains("annotate closure parameters")));
+
+    let printed = compile("fn main() { let f = fn(x: int) { x }; print(f); }").unwrap_err();
+    assert!(printed
+        .iter()
+        .any(|e| e.message.contains("cannot print a function")));
+
+    let field = compile(
+        "struct S { f: fn(int) -> int }\nfn main() { print(1); }",
+    )
+    .unwrap_err();
+    assert!(field
+        .iter()
+        .any(|e| e.message.contains("field cannot hold a function")));
+
+    let compared = compile(
+        "fn main() { let f = fn(x: int) { x }; assert_eq(f, f) }",
+    )
+    .unwrap_err();
+    assert!(compared
+        .iter()
+        .any(|e| e.message.contains("cannot compare functions")));
+
+    let extern_value = compile(
+        "extern fn greet(s: string) -> string\nfn main() { let f = greet; print(f(\"x\")); }",
+    )
+    .unwrap_err();
+    assert!(extern_value
+        .iter()
+        .any(|e| e.message.contains("cannot be used as a value")));
+}
+
+const STRINGS: &str = r#"
+struct P { name: string, n: int }
+
+fn main() {
+  let name = "Jian";
+  let p = P { name: "Ada", n: 3 };
+  print("hi {name}!");
+  print("p={p.name} n={p.n}");
+  print("braces {{x}} and {name}");
+  let s = "héllo";
+  print(s[1..3]);
+  print(s[0..=1]);
+  print(s[2..2]);
+  let xs = [1, 2, 3, 4];
+  print(xs[1..3]);
+  print(xs[1..=2]);
+}
+"#;
+
+#[test]
+fn interpolation_and_slicing_run() {
+    let out = compile_to_rust(STRINGS).unwrap();
+    let run = run_generated("strings6", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "hi Jian!\np=Ada n=3\nbraces {x} and Jian\nél\nhé\n\n[2, 3]\n[2, 3]\n"
+    );
+}
+
+#[test]
+fn interpolation_and_slicing_round_trip() {
+    let compiled = compile(STRINGS).unwrap();
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "string round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn string_errors_are_reported() {
+    let empty = compile("fn main() { print(\"{}\") }").unwrap_err();
+    assert!(empty.iter().any(|e| e.message.contains("cannot interpolate")));
+
+    let expr = compile("fn main() { print(\"{1+2}\") }").unwrap_err();
+    assert!(expr.iter().any(|e| e.message.contains("cannot interpolate")));
+
+    let slice_int = compile("fn main() { let x = 1; print(x[0..1]) }").unwrap_err();
+    assert!(slice_int.iter().any(|e| e.message.contains("cannot slice")));
+
+    let non_int = compile("fn main() { print(\"ab\"[0..\"x\"]) }").unwrap_err();
+    assert!(non_int.iter().any(|e| e.message.contains("slice end must be")));
 }

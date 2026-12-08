@@ -262,6 +262,13 @@ fn renumber_expr(e: &mut Expr, next: &mut u32) {
             renumber_expr(list, next);
             renumber_expr(index, next);
         }
+        ExprKind::Slice {
+            object, start, end, ..
+        } => {
+            renumber_expr(object, next);
+            renumber_expr(start, next);
+            renumber_expr(end, next);
+        }
         ExprKind::Field(object, _) => renumber_expr(object, next),
         ExprKind::StructLit { fields, .. } => {
             for (_, value) in fields {
