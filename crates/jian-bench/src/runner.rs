@@ -16,17 +16,17 @@ pub struct ExecResult {
     pub stdout: String,
 }
 
-/// Compile a Dyan candidate with the real Dyan pipeline, then rustc, then run it.
+/// Compile a Jian candidate with the real Jian pipeline, then rustc, then run it.
 pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     if let Err(e) = fs::create_dir_all(dir) {
         return fail(false, format!("cannot create work dir: {e}"));
     }
-    let out = match dyan_core::compile_to_rust(code) {
+    let out = match jian_core::compile_to_rust(code) {
         Ok(out) => out,
         Err(diags) => {
             return fail(
                 false,
-                format!("Dyan compile error:\n{}", dyan_core::diag::render(&diags)),
+                format!("Jian compile error:\n{}", jian_core::diag::render(&diags)),
             );
         }
     };
@@ -36,7 +36,7 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
 }
 
 /// Compile a plain-Rust baseline candidate and run it. Used for the `rust`
-/// target so the benchmark can compare Dyan against the target language itself.
+/// target so the benchmark can compare Jian against the target language itself.
 pub fn run_rust_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     if let Err(e) = fs::create_dir_all(dir) {
         return fail(false, format!("cannot create work dir: {e}"));
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn rust_baseline_compiles_and_runs() {
-        let dir = std::env::temp_dir().join(format!("dyan-rust-baseline-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("jian-rust-baseline-{}", std::process::id()));
         let result = run_rust_candidate("fn main() { println!(\"hi\"); }", &task(), &dir);
         assert!(result.passed, "{:?}", result.failure);
         let _ = fs::remove_dir_all(&dir);

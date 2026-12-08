@@ -1,4 +1,4 @@
-use dyan_core::{compile, compile_to_rust, lang, render};
+use jian_core::{compile, compile_to_rust, lang, render};
 use std::process::Command;
 
 const FIZZBUZZ: &str = r#"
@@ -48,7 +48,7 @@ fn inclusive_ranges_and_full_width_digits_work() {
 #[test]
 fn string_indexing_reads_one_character() {
     let out = compile_to_rust("fn main() { let s = \"ab\"; print(s[0]); }").unwrap();
-    assert!(out.rust.contains("__dyan_char_at"), "{}", out.rust);
+    assert!(out.rust.contains("__jian_char_at"), "{}", out.rust);
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn main() {
 #[test]
 fn collections_structs_and_string_iteration_round_trip() {
     let compiled = compile(COLLECTIONS).unwrap();
-    for v in dyan_core::lang::variants() {
+    for v in jian_core::lang::variants() {
         let rendered = render::render_module(&compiled.checked, v);
         let reparsed = compile(&rendered).unwrap();
         assert_eq!(
@@ -112,7 +112,7 @@ fn collections_structs_and_string_iteration_round_trip() {
 #[test]
 fn collections_structs_and_string_iteration_run() {
     let out = compile_to_rust(COLLECTIONS).unwrap();
-    let dir = std::env::temp_dir().join(format!("dyan-collections-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jian-collections-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("main.rs");
     let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
@@ -250,7 +250,7 @@ fn compact_mut_word_is_standalone_only() {
 fn formatter_preserves_omitted_type_annotations() {
     let compiled =
         compile("fn main() { let x = 1; let mut xs = [1]; print(x + len(xs)); }").unwrap();
-    for v in dyan_core::lang::variants() {
+    for v in jian_core::lang::variants() {
         let rendered = render::render_module(&compiled.checked, v);
         assert!(!rendered.contains(": int"), "{rendered}");
         assert_eq!(
@@ -312,15 +312,15 @@ fn rust_keyword_identifiers_are_escaped() {
 fn reserved_rust_binding_names_are_renamed() {
     let out = compile_to_rust("fn main() { let self: int = 1; let _: int = 2; print(self + _); }")
         .unwrap();
-    assert!(out.rust.contains("dyan_self"));
-    assert!(out.rust.contains("dyan_underscore"));
+    assert!(out.rust.contains("jian_self"));
+    assert!(out.rust.contains("jian_underscore"));
 }
 
 #[test]
 fn formatter_preserves_operator_precedence() {
     let src = "fn main() { let x: int = (1 + 2) * 3; let y: int = 10 - (2 - 1); print(x + y); }";
     let compiled = compile(src).unwrap();
-    for v in dyan_core::lang::variants() {
+    for v in jian_core::lang::variants() {
         let formatted = render::render_module(&compiled.checked, v);
         let recompiled = compile(&formatted).unwrap();
         assert_eq!(
@@ -345,7 +345,7 @@ fn chinese_logical_operators_and_char_alias_work() {
     let out = compile_to_rust(src).unwrap();
     assert!(out.rust.contains("||"), "{}", out.rust);
     assert!(out.rust.contains("&&"), "{}", out.rust);
-    assert!(out.rust.contains("__dyan_char_at"), "{}", out.rust);
+    assert!(out.rust.contains("__jian_char_at"), "{}", out.rust);
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn semicolonless_tail_return_and_generic_strings_run() {
     let out = compile_to_rust(src).unwrap();
     assert!(out.compiled.ir.contains("(set (field"), "{}", out.compiled.ir);
     assert!(out.rust.contains("chars().enumerate()"), "{}", out.rust);
-    let dir = std::env::temp_dir().join(format!("dyan-showcase-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jian-showcase-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let rs = dir.join("main.rs");
     let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
@@ -483,7 +483,7 @@ fn assignment_targets_are_checked() {
 #[test]
 fn generated_rust_compiles_and_runs() {
     let out = compile_to_rust(FIZZBUZZ).unwrap();
-    let dir = std::env::temp_dir().join(format!("dyan-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jian-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("main.rs");
     let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });

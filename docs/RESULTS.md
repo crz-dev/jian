@@ -17,7 +17,7 @@ DeepSeek V4.1 Flash, thinking disabled, 12 tasks, one seed, isolated work dir
 
 | Path | Pass@1 | Tokens/run | Est. cost/task |
 |---|---:|---:|---:|
-| zh, compact + templates (10-task core) | 100% | 889 | $0.000183 |
+| zh, compact + templates (10-task core) | 100% | 889 | $0.000173 |
 | rust (10-task core) | 100% | 971 | $0.000190 |
 | zh, compact + templates (12 tasks) | 92% | 999 | $0.00020 |
 | rust (12 tasks) | 100% | 971 | $0.00019 |
@@ -32,7 +32,7 @@ per-task data, the prompt changes and the caveats are in section 12.
 Command:
 
 ```sh
-cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
+cargo run -q -p jian-bench -- --provider mock --baseline rust --runs 1
 ```
 
 Tasks (10): FizzBuzz, sum of primes, count vowels, off-by-one debug, modify to
@@ -40,7 +40,7 @@ squares, list statistics, odd squares, merge structs, reverse a string, and a
 negative-list maximum debug task. Variants: `en`, `zh`, `hy`, plus a plain-Rust
 baseline (`rust`). Every candidate goes through a real compile -> execute ->
 exact stdout comparison. The Rust baseline is run once per task, not once per
-Dyan variant.
+Jian variant.
 
 | variant | runs | pass | pass@1 | compile | attempts/run | tokens in/out | tokens/run | gen/run | time/run | cost/success |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -61,7 +61,7 @@ as such. Time is dominated by rustc startup.
 Command:
 
 ```sh
-cargo run -q -p dyan-bench -- --provider mock --mock-fail-first --variants en --runs 1
+cargo run -q -p jian-bench -- --provider mock --mock-fail-first --variants en --runs 1
 ```
 
 The mock deliberately emits a compile-error program for attempt 1, then the
@@ -150,7 +150,7 @@ example, not a fallback.
 ## 3. DeepSeek subagent pilot (3 sessions)
 
 The full 10-task API run is still pending, but three one-task OpenCode subagent sessions
-were run against DeepSeek V4.1 Flash. Each used one Dyan variant and the same
+were run against DeepSeek V4.1 Flash. Each used one Jian variant and the same
 `list_stats` task. All three passed on the first attempt.
 
 | Variant | Input tokens | Output tokens | Estimated cost | Session time | Result |
@@ -168,7 +168,7 @@ A pilot dashboard can still be generated from these session records without
 touching the current 24-run page:
 
 ```sh
-dyan-bench --from-jsonl bench/results/subagent-trial/results.jsonl \
+jian-bench --from-jsonl bench/results/subagent-trial/results.jsonl \
   --dashboard bench/results/pilot-dashboard.html
 ```
 
@@ -179,7 +179,7 @@ The published `docs/benchmark.html` is generated from section 9's agent data.
 The benchmark can emit a self-contained interactive HTML page:
 
 ```sh
-cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1 \
+cargo run -q -p jian-bench -- --provider mock --baseline rust --runs 1 \
   --dashboard bench/results/demo-dashboard.html
 ```
 
@@ -195,7 +195,7 @@ section 9 agent-provider dataset; regenerate it after any larger run.
 
 Two earlier trials exposed problems that are now fixed: missing character access
 (led to `char_at`), full-width digits, an English `else` leak in the Chinese
-formatter, and a parallel `dyan run` temp-crate collision. Details and raw
+formatter, and a parallel `jian run` temp-crate collision. Details and raw
 failures remain in `docs/archive/agent-en.md` and `docs/archive/agent-zh.md`.
 
 Those trials are historical; the current four-feature results are in section 2.
@@ -203,14 +203,14 @@ Those trials are historical; the current four-feature results are in section 2.
 ## 6. API transport probe (local fake server)
 
 To verify the API path without a model or key, a local HTTP server returned a
-fixed OpenAI-compatible response with a fenced Dyan program and usage
+fixed OpenAI-compatible response with a fenced Jian program and usage
 `{prompt_tokens: 123, completion_tokens: 45}`. Prices were set to $1/$2 per 1M
 tokens.
 
 Command shape:
 
 ```sh
-DYAN_API_KEY=test-key dyan-bench --provider api \
+JIAN_API_KEY=test-key jian-bench --provider api \
   --base-url http://127.0.0.1:18765 --model fake-model \
   --tasks <probe-tasks> --variants en --runs 1 --price-in 1 --price-out 2
 ```
@@ -234,7 +234,7 @@ accounting and the normal compile/test path. It is not a model measurement.
 
 ## 8. Next run plan
 
-1. Configure `DYAN_API_KEY`, model id and prices; run 10 tasks x 3 variants x 5
+1. Configure `JIAN_API_KEY`, model id and prices; run 10 tasks x 3 variants x 5
    seeds plus the Rust baseline at temperature 0 with the same two-attempt repair
    budget.
 2. Generate the dashboard with `--dashboard docs/benchmark.html`, inspect the
@@ -263,7 +263,7 @@ hy. Two independent runs each, 24 runs total. Model:
 `opencode-go/deepseek-v4.1-flash`. Command:
 
 ```sh
-cargo run -q -p dyan-bench -- --provider agent \
+cargo run -q -p jian-bench -- --provider agent \
   --model deepseek-v4.1-flash \
   --tasks <copy of the four task dirs> \
   --variants en,zh,hy --runs 2 \
@@ -333,11 +333,11 @@ Before any change:
 
 ```sh
 cargo test --workspace
-cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
+cargo run -q -p jian-bench -- --provider mock --baseline rust --runs 1
 ```
 
 `cargo test --workspace` passed 38 tests. The mock pipeline passed 40/40 runs
-(10 tasks x 3 Dyan variants + Rust baseline), 1.00 attempts/run, 100% pass@1.
+(10 tasks x 3 Jian variants + Rust baseline), 1.00 attempts/run, 100% pass@1.
 The mock numbers validate the harness only.
 
 ### Measured prompt inventory
@@ -353,7 +353,7 @@ The largest costs, in order:
 
 1. Fixed prompt/rules/example on every fresh task session.
 2. Agent-harness overhead (system prompt, tool definitions, tool results),
-   which is much larger than the Dyan prompt in a subagent session.
+   which is much larger than the Jian prompt in a subagent session.
 3. Redundant local type annotations (`let x: int =`).
 4. Mixed-script builtins in Chinese (`push`, `len`, `char_at`, `to_string`).
 5. Semicolons/braces/punctuation: not changed this round, because the parser
@@ -361,7 +361,7 @@ The largest costs, in order:
    error-recovery experiment.
 
 Generated Rust verbosity does not affect model token cost: the model writes
-Dyan, not Rust. Changing `String::from`, `clone()` or `println!` formatting
+Jian, not Rust. Changing `String::from`, `clone()` or `println!` formatting
 would only change readability of the artifact.
 
 ### Changes made
@@ -374,7 +374,7 @@ would only change readability of the artifact.
   the prompt shows the inferred form.
 - Chinese builtin aliases: `长` (`len`), `转串` (`to_string`), `字` (`char_at`)
   and `推` (`push`). English names remain valid in every variant. The parser
-  canonicalizes aliases before the checker and IR, and `dyan fmt` emits the
+  canonicalizes aliases before the checker and IR, and `jian fmt` emits the
   variant's preferred spelling.
 
 Prompt size before/after (whole prompt, characters, not tokens):
@@ -446,7 +446,7 @@ divided by two.
   and cost $0.000462 per successful task, between English and Chinese.
 - The agent harness dominates the bill. The first model step in each session
   was about 5.3k input tokens (zh 5,349; en 5,307; hy 5,336; rust 4,809), while
-  the Dyan prompt itself is roughly 0.6k tokens. A 2-4% prompt reduction is
+  the Jian prompt itself is roughly 0.6k tokens. A 2-4% prompt reduction is
   therefore invisible in session totals.
 - Plain Rust was cheapest in this sample (15,580 input, 12.5s, $0.000344 per
   successful task), but the sample is four sessions and the tasks are small.
@@ -454,13 +454,13 @@ divided by two.
   Chinese aliases were therefore not exercised by this comparison; they are
   covered by unit tests but not yet measured in a model session.
 - Source sizes: `en` 646 characters, `zh` 608, `hy` 626, `rust` 730 for the
-  same two programs. Characters are not tokens. The Dyan sessions used inferred
+  same two programs. Characters are not tokens. The Jian sessions used inferred
   local types (`let total = 0;` / `令 变 total = 0;`).
 
 ### Dashboard
 
 ```sh
-cargo run -q -p dyan-bench -- \
+cargo run -q -p jian-bench -- \
   --from-jsonl docs/benchmarks/session-comparison.jsonl \
   --dashboard docs/benchmark.html
 ```
@@ -516,15 +516,15 @@ $0.15/M input, $0.60/M output. These are estimates, not bills.
 ```sh
 cargo test --workspace
 
-cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
+cargo run -q -p jian-bench -- --provider mock --baseline rust --runs 1
 
-cargo run -q -p dyan-bench -- --provider agent --no-think --compact-prompt \
+cargo run -q -p jian-bench -- --provider agent --no-think --compact-prompt \
   --model deepseek-v4.1-flash --variants zh --baseline rust --runs 2 \
   --price-in 0.15 --price-out 0.60 \
   --out bench/results/final-compact2 --work bench/work/final-compact2 \
   --dashboard docs/benchmark.html
 
-cargo run -q -p dyan-bench -- --provider agent --no-think --compact-prompt \
+cargo run -q -p jian-bench -- --provider agent --no-think --compact-prompt \
   --no-skeleton --model deepseek-v4.1-flash --variants zh --runs 2 \
   --price-in 0.15 --price-out 0.60 \
   --out bench/results/generic-compact --work bench/work/generic-compact
@@ -565,7 +565,7 @@ Interpretation:
   `order_merge` (by one token) and `primes`; Chinese is cheaper on the
   debug/modify tasks, `odd_squares`, `reverse_string` and `vowels`.
 - Model generation is faster for Chinese (3.23s vs 3.37s); wall time is
-  slightly higher (6.61s vs 6.09s) because the Dyan compile step is included.
+  slightly higher (6.61s vs 6.09s) because the Jian compile step is included.
 - No reasoning tokens were billed; the `no-think` variant reports zero.
 - This is **template-assisted**. Skeletons provide signatures, `main`, and
   hints for seven implement tasks. Do not present the $0.000180 number as a
@@ -593,7 +593,7 @@ in `docs/benchmark.html`.
 ### Tests and dashboard
 
 `cargo test --workspace` passes 45 tests. The mock pipeline passes 40/40
-(10 tasks × 3 Dyan variants + Rust baseline), 1.00 attempts/run.
+(10 tasks × 3 Jian variants + Rust baseline), 1.00 attempts/run.
 
 `docs/benchmark.html` was generated from
 `docs/benchmarks/final-surfaces.jsonl`; it embeds 80 records, four variants,
@@ -637,18 +637,18 @@ off-peak $0.15/M input, $0.60/M output. Estimates, not bills.
   list assignment, string builtins (`split`, `join`, `trim`, `replace`,
   `reverse`, `to_int`), read-only string indexing, `字(x)` length, `列(n)` range,
   and Rust-style method calls (`xs.len()`, `xs.push(v)`, `s.trim()`).
-- **Faster loop:** `dyan run` uses rustc directly and caches binaries by source
-  hash; `dyan check --json`/`run --json`/`prompt`/`rust`; read-only list loops
+- **Faster loop:** `jian run` uses rustc directly and caches binaries by source
+  hash; `jian check --json`/`run --json`/`prompt`/`rust`; read-only list loops
   borrow, char loops become one `chars()` pass, string growth avoids realloc,
   and returns move instead of clone.
 
 Commands (work dir outside the repo so `AGENTS.md` is not loaded):
 
 ```sh
-cargo run -q -p dyan-bench -- --provider agent --no-think --compact-prompt \
+cargo run -q -p jian-bench -- --provider agent --no-think --compact-prompt \
   --model deepseek-v4.1-flash --variants zh --baseline rust --runs 1 \
   --price-in 0.15 --price-out 0.60 \
-  --tasks "$PWD/tasks" --work "$TEMP/dyan-work" \
+  --tasks "$PWD/tasks" --work "$TEMP/jian-work" \
   --dashboard docs/benchmark.html
 ```
 
@@ -672,8 +672,8 @@ The published dashboard and `docs/benchmarks/v0.2-final.jsonl` come from a
 | struct_bump (new) | 851 | 944 |
 | vowels | 903 | 1019 |
 
-Core 10 tasks (the original suite): zh **889** vs rust **972** tokens/run, a
-**-8.5%** difference, both 100% pass@1. Estimated cost $0.000183 vs $0.000191.
+Core 10 tasks (the original suite): zh **889** vs rust **971** tokens/run, a
+**-8.5%** difference, both 100% pass@1. Estimated cost $0.000173 vs $0.000190.
 
 Extended 12 tasks: zh 999 vs rust 971, 100% final pass for both, pass@1 92% vs
 100%. The aggregate is pulled up by two model-side retries: `string_words`
@@ -696,4 +696,4 @@ is retained, but the template path is the measured, reliable surface.
   alongside the per-task table.
 - Cost is estimated from list prices, not billed.
 - Wall time includes OpenCode startup and the Windows first-execution scan; the
-  cached `dyan run` path is much faster than the benchmark's fresh rustc builds.
+  cached `jian run` path is much faster than the benchmark's fresh rustc builds.

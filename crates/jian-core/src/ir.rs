@@ -8,7 +8,7 @@ use crate::check::Checked;
 /// it can be used for cross-variant comparison and future backends.
 pub fn emit(checked: &Checked) -> String {
     let mut out = String::new();
-    out.push_str("; dyan-ir v1\n(module\n");
+    out.push_str("; jian-ir v1\n(module\n");
     for s in &checked.module.structs {
         emit_struct(&mut out, s, 1);
     }

@@ -1,12 +1,12 @@
 [package]
-name = "dyan-cli"
+name = "jian-bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "dyan"
+name = "jian-bench"
 path = "src/main.rs"
 
 [dependencies]
-dyan-core = { path = "../dyan-core" }
+jian-core = { path = "../jian-core" }

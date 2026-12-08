@@ -94,19 +94,19 @@ impl Provider {
                         generation_ms: 0,
                     });
                 }
-                let Target::Dyan(variant) = target else {
+                let Target::Jian(variant) = target else {
                     unreachable!()
                 };
                 let fixture = task.fixture.as_ref().ok_or_else(|| {
                     format!("task `{}` has no fixture.dy for the mock provider", task.id)
                 })?;
-                let compiled = dyan_core::compile(fixture).map_err(|ds| {
+                let compiled = jian_core::compile(fixture).map_err(|ds| {
                     format!(
                         "mock fixture does not compile:\n{}",
-                        dyan_core::diag::render(&ds)
+                        jian_core::diag::render(&ds)
                     )
                 })?;
-                let code = dyan_core::render::render_module(&compiled.checked, variant);
+                let code = jian_core::render::render_module(&compiled.checked, variant);
                 Ok(Generation {
                     code,
                     input_tokens: 0,
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn extracts_fenced_code() {
-        let reply = "Here you go:\n```dyan\nfn main() { print(1); }\n```\nDone.";
+        let reply = "Here you go:\n```jian\nfn main() { print(1); }\n```\nDone.";
         assert_eq!(extract_code(reply), "fn main() { print(1); }");
     }
 

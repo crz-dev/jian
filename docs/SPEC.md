@@ -1,9 +1,9 @@
-# Dyan Language Specification (v0.1)
+# Jian Language Specification (v0.1)
 
 Status: experimental. Every design choice here is a hypothesis to benchmark, not
 a permanent commitment.
 
-Dyan is a small typed language that compiles to readable Rust. It exists to test
+Jian is a small typed language that compiles to readable Rust. It exists to test
 which surface representations help AI models write correct code.
 
 ## Pipeline
@@ -17,7 +17,7 @@ backend. A variant is only a table of keyword spellings plus a formatter. This i
 deliberate: benchmarks compare surface syntax, not compiler implementations.
 
 The lexer accepts the union of all variants' keywords, so a single file may mix
-them. The formatter (`dyan fmt`) renders a canonical program in any variant.
+them. The formatter (`jian fmt`) renders a canonical program in any variant.
 
 ## Files and entry point
 
@@ -92,7 +92,7 @@ therefore not the `else` keyword: Chinese `else` is `否则`.
 Builtins are ordinary function names rather than keywords, so they are not in
 the table above. The `zh` variant accepts short builtin aliases (`长`, `转串`,
 `字`, `推`) in addition to the English names. English spellings remain valid in
-every variant; `dyan fmt` emits the variant's preferred spelling. For `zh` the
+every variant; `jian fmt` emits the variant's preferred spelling. For `zh` the
 formatter also emits the compact `设` and `印 e;` forms. The long `令 变` and
 `印(e);` forms remain valid. A user-declared function with the same name as a
 builtin **shadows** it for calls; for example `函 合(...)` is a user function,
@@ -213,19 +213,19 @@ must be `bool`.
   by value.
 - Functions must return a value of their declared type on every path; `return;`
   is only valid in unit functions. (Path completeness is currently enforced by
-  rustc, not by the Dyan checker.)
+  rustc, not by the Jian checker.)
 - Strings, lists and structs are owned values. The backend clones them when
-  needed so Dyan behaves value-like even though generated Rust moves by default.
+  needed so Jian behaves value-like even though generated Rust moves by default.
 - `print` uses debug formatting for lists and structs, and normal display for
   ints, bools and strings.
 
 ## Canonical IR
 
-`dyan ir file.dy` prints a deterministic S-expression tree with resolved types
+`jian ir file.dy` prints a deterministic S-expression tree with resolved types
 and no variant keywords. Example:
 
 ```
-; dyan-ir v1
+; jian-ir v1
 (module
   (fn add ((a int) (b int)) int
     (return (add (var a) (var b))))
@@ -241,7 +241,7 @@ interpreters, optimizers) target it rather than the surface syntax.
 
 English:
 
-```dyan
+```jian
 fn sum_to(n: int) -> int {
   let mut total: int = 0;
   for i in 1..=n {
@@ -257,7 +257,7 @@ fn main() {
 
 Chinese (same program, same IR):
 
-```dyan
+```jian
 函 求和(n: 整) -> 整 {
   设 总 = 0;
   逐 i 于 1..=n {
@@ -273,7 +273,7 @@ Chinese (same program, same IR):
 
 Lists and structs:
 
-```dyan
+```jian
 struct Point {
   x: int,
   y: int,

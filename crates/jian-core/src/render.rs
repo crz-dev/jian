@@ -2,7 +2,7 @@ use crate::ast::*;
 use crate::check::Checked;
 use crate::lang::{Keyword, Variant};
 
-/// Render a checked module as canonical Dyan source using a given variant's
+/// Render a checked module as canonical Jian source using a given variant's
 /// keywords. This is the bridge that lets one program be presented in English,
 /// Chinese or hybrid form without touching the compiler pipeline.
 pub fn render_module(checked: &Checked, variant: &Variant) -> String {
@@ -115,7 +115,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
             out.push(' ');
             out.push_str(name);
             // Keep the author's choice: an omitted annotation stays omitted, so
-            // `dyan fmt` does not add type tokens the model did not write.
+            // `jian fmt` does not add type tokens the model did not write.
             if let Some(t) = ann {
                 out.push_str(": ");
                 out.push_str(&ty(variant, t));

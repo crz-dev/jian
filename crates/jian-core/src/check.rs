@@ -260,7 +260,7 @@ impl Checker {
             if !f.params.is_empty() {
                 self.error(f.span, "`main` cannot take parameters yet");
             }
-            // A Rust habit is `fn main() -> i64`. Dyan accepts a declared
+            // A Rust habit is `fn main() -> i64`. Jian accepts a declared
             // return type on `main` and discards the value in codegen.
         }
     }

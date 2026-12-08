@@ -134,7 +134,7 @@ pub fn variants() -> &'static [&'static Variant] {
 /// The compact card agents should be given instead of the full spec. Keep it
 /// under ~600 characters: it is charged on every fresh session.
 pub const CHEATSHEET_ZH: &str = "\
-Dyan(zh) cheat sheet
+Jian(zh) cheat sheet
 fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 int=整 bool=布 string=串 break=停 continue=续 true=真/是 false=假/否
 Types 整 布 串 [整] [串]. `设`/`令`/`let` declare mutable locals; a newline or `;` ends a statement; the last expression returns; `main()` has no return type.
 若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 于 0..n (excludes n) / 0..=n.
@@ -143,7 +143,7 @@ Calls use parentheses: 长(xs) 推(xs,v) 字(s,i) 分(s,sep) 合(xs,sep). Builti
 ";
 
 pub const CHEATSHEET_EN: &str = "\
-Dyan(en) grammar card
+Jian(en) grammar card
 fn f(xs: [int]) -> int { let mut t = 0
   for x in xs { t = t + x }
   t }
@@ -154,7 +154,7 @@ Statements end at newline or ;. The last expression of a function is returned.
 ";
 
 pub const CHEATSHEET_HY: &str = "\
-Dyan(hy) grammar card
+Jian(hy) grammar card
 fn f(xs: [整]) -> 整 { let mut t = 0
   for x 于 xs { t = t + x }
   t }

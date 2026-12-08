@@ -1,16 +1,16 @@
-use dyan_core::lang::Variant;
+use jian_core::lang::Variant;
 
 /// What the model is asked to write.
 #[derive(Clone, Copy)]
 pub enum Target {
-    Dyan(&'static Variant),
+    Jian(&'static Variant),
     Rust,
 }
 
 impl Target {
     pub fn id(self) -> &'static str {
         match self {
-            Target::Dyan(v) => v.id,
+            Target::Jian(v) => v.id,
             Target::Rust => "rust",
         }
     }

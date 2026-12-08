@@ -1,8 +1,8 @@
 > Historical report. Source files were removed during the docs cleanup; this report is the record.
 
-# Dyan English-variant usability trial
+# Jian English-variant usability trial
 
-Environment: Windows, `cargo run -q -p dyan-cli -- run research/trial-en/<file>.dy`.
+Environment: Windows, `cargo run -q -p jian-cli -- run research/trial-en/<file>.dy`.
 All programs written from SPEC.md only (plus `examples/hello.dy` and
 `examples/fizzbuzz.dy`). No compiler source, tasks, bench or research files read.
 

@@ -5,22 +5,22 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use dyan_core::diag::render;
-use dyan_core::lang;
-use dyan_core::{render as render_src, CompiledRust};
+use jian_core::diag::render;
+use jian_core::lang;
+use jian_core::{render as render_src, CompiledRust};
 
 const HELP: &str = "\
-dyan - AI-oriented programming language that compiles to Rust
+jian - AI-oriented programming language that compiles to Rust
 
 Usage:
-  dyan check <file.dy> [--json]        Parse and type-check
-  dyan prompt [--variant zh|en]        Print a compact grammar card
-  dyan run <file.dy> [--json]          Compile (cached) and run
-  dyan rust <file.dy>                  Print generated Rust
-  dyan ir <file.dy>                    Print canonical IR
-  dyan fmt <file.dy> [--variant ID]    Canonical source (en, zh, hy)
-  dyan build <file.dy> [--out DIR]     Emit a Rust crate
-  dyan help
+  jian check <file.dy> [--json]        Parse and type-check
+  jian prompt [--variant zh|en]        Print a compact grammar card
+  jian run <file.dy> [--json]          Compile (cached) and run
+  jian rust <file.dy>                  Print generated Rust
+  jian ir <file.dy>                    Print canonical IR
+  jian fmt <file.dy> [--variant ID]    Canonical source (en, zh, hy)
+  jian build <file.dy> [--out DIR]     Emit a Rust crate
+  jian help
 
 Options:
   --variant ID   en (default), zh, hy
@@ -47,13 +47,13 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
             Ok(())
         }
         "version" | "--version" | "-V" => {
-            println!("dyan {}", env!("CARGO_PKG_VERSION"));
+            println!("jian {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         "prompt" | "grammar" => cmd_prompt(args),
         "check" | "ir" | "fmt" | "build" | "run" | "rust" => {
             let Some(file) = args.get(1) else {
-                eprintln!("dyan: `{cmd}` needs a .dy file\n\n{HELP}");
+                eprintln!("jian: `{cmd}` needs a .dy file\n\n{HELP}");
                 return Err(2);
             };
             match cmd {
@@ -67,7 +67,7 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
             }
         }
         other => {
-            eprintln!("dyan: unknown command `{other}`\n\n{HELP}");
+            eprintln!("jian: unknown command `{other}`\n\n{HELP}");
             Err(2)
         }
     }
@@ -75,14 +75,14 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
 
 fn read_source(path: &str) -> Result<String, u8> {
     fs::read_to_string(path).map_err(|e| {
-        eprintln!("dyan: cannot read `{path}`: {e}");
+        eprintln!("jian: cannot read `{path}`: {e}");
         1
     })
 }
 
 fn compile(path: &str) -> Result<CompiledRust, u8> {
     let source = read_source(path)?;
-    dyan_core::compile_to_rust(&source).map_err(|ds| {
+    jian_core::compile_to_rust(&source).map_err(|ds| {
         eprintln!("{}", render(&ds));
         1
     })
@@ -91,7 +91,7 @@ fn compile(path: &str) -> Result<CompiledRust, u8> {
 fn cmd_check(path: &str, args: &[String]) -> Result<(), u8> {
     if args.iter().any(|a| a == "--json") {
         let source = read_source(path)?;
-        match dyan_core::compile_to_rust(&source) {
+        match jian_core::compile_to_rust(&source) {
             Ok(out) => {
                 println!(
                     "{{\"ok\":true,\"functions\":{},\"expressions\":{}}}",
@@ -137,7 +137,7 @@ fn cmd_prompt(args: &[String]) -> Result<(), u8> {
         "zh" => print!("{}", lang::CHEATSHEET_ZH),
         "en" => print!("{}", lang::CHEATSHEET_EN),
         other => {
-            eprintln!("dyan: unknown variant `{other}` (expected en, zh or hy)");
+            eprintln!("jian: unknown variant `{other}` (expected en, zh or hy)");
             return Err(2);
         }
     }
@@ -175,14 +175,14 @@ fn cmd_ir(path: &str) -> Result<(), u8> {
 fn cmd_fmt(path: &str, args: &[String]) -> Result<(), u8> {
     let variant_id = flag(args, "--variant").unwrap_or_else(|| "en".to_string());
     let Some(variant) = lang::variant(&variant_id) else {
-        eprintln!("dyan: unknown variant `{variant_id}` (expected en, zh or hy)");
+        eprintln!("jian: unknown variant `{variant_id}` (expected en, zh or hy)");
         return Err(2);
     };
     let out = compile(path)?;
     let formatted = render_src::render_module(&out.compiled.checked, variant);
     if args.iter().any(|a| a == "--write") {
         fs::write(path, &formatted).map_err(|e| {
-            eprintln!("dyan: cannot write `{path}`: {e}");
+            eprintln!("jian: cannot write `{path}`: {e}");
             1
         })?;
         println!("formatted {path} ({})", variant.id);
@@ -219,17 +219,17 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
     env!("CARGO_PKG_VERSION").hash(&mut hasher);
     out.rust.hash(&mut hasher);
     let slot = env::temp_dir()
-        .join("dyan-cache")
+        .join("jian-cache")
         .join(format!("{:016x}", hasher.finish()));
     let exe = slot.join(if cfg!(windows) { "program.exe" } else { "program" });
     if !exe.exists() {
         fs::create_dir_all(&slot).map_err(|e| {
-            eprintln!("dyan: cannot create {}: {e}", slot.display());
+            eprintln!("jian: cannot create {}: {e}", slot.display());
             1
         })?;
         let source = slot.join("main.rs");
         fs::write(&source, &out.rust).map_err(|e| {
-            eprintln!("dyan: cannot write generated Rust: {e}");
+            eprintln!("jian: cannot write generated Rust: {e}");
             1
         })?;
         let rustc = Command::new("rustc")
@@ -241,12 +241,12 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
             .arg(&source)
             .output()
             .map_err(|e| {
-                eprintln!("dyan: failed to run rustc: {e}");
+                eprintln!("jian: failed to run rustc: {e}");
                 1
             })?;
         if !rustc.status.success() {
             eprintln!(
-                "dyan: rustc failed for generated code; source kept at {}",
+                "jian: rustc failed for generated code; source kept at {}",
                 source.display()
             );
             eprint!("{}", String::from_utf8_lossy(&rustc.stderr));
@@ -256,7 +256,7 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
 
     if args.iter().any(|a| a == "--json") {
         let output = Command::new(&exe).output().map_err(|e| {
-            eprintln!("dyan: failed to run program: {e}");
+            eprintln!("jian: failed to run program: {e}");
             1
         })?;
         println!(
@@ -273,7 +273,7 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
         }
     } else {
         let status = Command::new(&exe).status().map_err(|e| {
-            eprintln!("dyan: failed to run program: {e}");
+            eprintln!("jian: failed to run program: {e}");
             1
         })?;
         if status.success() {
@@ -286,11 +286,11 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
 
 fn write_crate(dir: &Path, name: &str, rust: &str) -> Result<(), u8> {
     fs::create_dir_all(dir.join("src")).map_err(|e| {
-        eprintln!("dyan: cannot create {}: {e}", dir.display());
+        eprintln!("jian: cannot create {}: {e}", dir.display());
         1
     })?;
     fs::write(dir.join("src").join("main.rs"), rust).map_err(|e| {
-        eprintln!("dyan: cannot write generated Rust: {e}");
+        eprintln!("jian: cannot write generated Rust: {e}");
         1
     })?;
     let cargo = format!(
@@ -299,7 +299,7 @@ fn write_crate(dir: &Path, name: &str, rust: &str) -> Result<(), u8> {
         sanitize_crate_name(name)
     );
     fs::write(dir.join("Cargo.toml"), cargo).map_err(|e| {
-        eprintln!("dyan: cannot write Cargo.toml: {e}");
+        eprintln!("jian: cannot write Cargo.toml: {e}");
         1
     })?;
     Ok(())
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn generated_crate_is_standalone() {
-        let dir = env::temp_dir().join(format!("dyan-cli-test-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("jian-cli-test-{}", std::process::id()));
         write_crate(&dir, "demo", "fn main() {}\n").unwrap();
         let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("[workspace]"), "{manifest}");

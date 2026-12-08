@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use dyan_core::lang::{self, Variant};
+use jian_core::lang::{self, Variant};
 
 use provider::{ApiConfig, Provider};
 use report::Record;
@@ -23,25 +23,25 @@ use target::Target;
 use tasks::Task;
 
 const HELP: &str = "\
-dyan-bench - benchmark language variants on coding tasks
+jian-bench - benchmark language variants on coding tasks
 
 Usage:
-  dyan-bench [options]
+  jian-bench [options]
 
 Options:
   --tasks DIR            Task directory (default: tasks)
   --variants LIST        Comma list: en,zh,hy (default: en,zh,hy)
   --runs N               Repetitions per task/variant (default: 1)
   --provider NAME        mock | api | agent (default: mock)
-  --model NAME           API model id (default: $DYAN_BENCH_MODEL or deepseek-v4.1-flash)
-  --base-url URL         OpenAI-compatible base (default: $DYAN_BASE_URL or https://api.deepseek.com)
-  --price-in USD         Input price per 1M tokens (default: $DYAN_PRICE_INPUT)
-  --price-out USD        Output price per 1M tokens (default: $DYAN_PRICE_OUTPUT)
+  --model NAME           API model id (default: $JIAN_BENCH_MODEL or deepseek-v4.1-flash)
+  --base-url URL         OpenAI-compatible base (default: $JIAN_BASE_URL or https://api.deepseek.com)
+  --price-in USD         Input price per 1M tokens (default: $JIAN_PRICE_INPUT)
+  --price-out USD        Output price per 1M tokens (default: $JIAN_PRICE_OUTPUT)
   --max-attempts N       Override per-task repair budget
   --mock-fail-first      Mock only: force attempt 1 to fail (tests repair path)
   --baseline rust        Also run a plain-Rust baseline for every task
-  --compact-prompt       Use the short Dyan prompt (default)
-  --full-prompt          Use the long Dyan prompt
+  --compact-prompt       Use the short Jian prompt (default)
+  --full-prompt          Use the long Jian prompt
   --no-skeleton          Ignore task skeletons (measure from-scratch prompt)
   --no-think             Agent provider: disable DeepSeek thinking
   --dashboard PATH       Write an interactive HTML dashboard after the run
@@ -50,7 +50,7 @@ Options:
   --work DIR             Generated-code directory (default: system temp)
   -h, --help
 
-API keys are read only from the environment: DYAN_API_KEY or DEEPSEEK_API_KEY.
+API keys are read only from the environment: JIAN_API_KEY or DEEPSEEK_API_KEY.
 The mock provider renders checked-in fixtures; it validates the harness and is
 not a model benchmark.
 
@@ -84,7 +84,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("dyan-bench: {e}");
+            eprintln!("jian-bench: {e}");
             ExitCode::from(2)
         }
     }
@@ -123,7 +123,7 @@ fn run() -> Result<(), String> {
     }
 
     let provider = build_provider(&opts)?;
-    let mut targets: Vec<Target> = variants.iter().map(|v| Target::Dyan(v)).collect();
+    let mut targets: Vec<Target> = variants.iter().map(|v| Target::Jian(v)).collect();
     if opts.baseline_rust {
         targets.push(Target::Rust);
     }
@@ -221,10 +221,10 @@ fn build_provider(opts: &Options) -> Result<Provider, String> {
             fail_first: opts.mock_fail_first,
         }),
         "api" => {
-            let api_key = env::var("DYAN_API_KEY")
+            let api_key = env::var("JIAN_API_KEY")
                 .or_else(|_| env::var("DEEPSEEK_API_KEY"))
                 .map_err(|_| {
-                    "api provider needs DYAN_API_KEY or DEEPSEEK_API_KEY in the environment"
+                    "api provider needs JIAN_API_KEY or DEEPSEEK_API_KEY in the environment"
                         .to_string()
                 })?;
             if api_key.trim().is_empty() {
@@ -374,12 +374,12 @@ fn parse_args() -> Result<Options, String> {
         variants: vec!["en".into(), "zh".into(), "hy".into()],
         runs: 1,
         provider: "mock".into(),
-        model: env::var("DYAN_BENCH_MODEL").unwrap_or_else(|_| "deepseek-v4.1-flash".into()),
-        base_url: env::var("DYAN_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".into()),
-        price_in: env_price("DYAN_PRICE_INPUT")?,
-        price_out: env_price("DYAN_PRICE_OUTPUT")?,
+        model: env::var("JIAN_BENCH_MODEL").unwrap_or_else(|_| "deepseek-v4.1-flash".into()),
+        base_url: env::var("JIAN_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".into()),
+        price_in: env_price("JIAN_PRICE_INPUT")?,
+        price_out: env_price("JIAN_PRICE_OUTPUT")?,
         max_attempts: None,
-        mock_fail_first: env::var("DYAN_MOCK_FAIL_FIRST")
+        mock_fail_first: env::var("JIAN_MOCK_FAIL_FIRST")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false),
         baseline_rust: false,
@@ -392,7 +392,7 @@ fn parse_args() -> Result<Options, String> {
         // Keep OpenCode's working directory outside the repository: otherwise
         // it loads the project's AGENTS.md into every benchmark session and
         // inflates the input-token measurement for both languages.
-        work: env::temp_dir().join("dyan-bench-work"),
+        work: env::temp_dir().join("jian-bench-work"),
     };
 
     let args: Vec<String> = env::args().skip(1).collect();

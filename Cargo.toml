@@ -1,12 +1,12 @@
 [workspace]
-members = ["crates/dyan-core", "crates/dyan-cli", "crates/dyan-bench"]
+members = ["crates/jian-core", "crates/jian-cli", "crates/jian-bench"]
 resolver = "2"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-authors = ["Dyan contributors"]
+authors = ["Jian contributors"]
 
 [profile.release]
 opt-level = 3

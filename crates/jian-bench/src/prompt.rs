@@ -1,5 +1,5 @@
-use dyan_core::lang::{self, Keyword, Variant};
-use dyan_core::{compile, render};
+use jian_core::lang::{self, Keyword, Variant};
+use jian_core::{compile, render};
 
 use crate::target::Target;
 use crate::tasks::Task;
@@ -62,7 +62,7 @@ fn example(v: &Variant) -> String {
     render::render_module(&compiled.checked, v)
 }
 
-/// Present starting code in the variant under test when it is valid Dyan.
+/// Present starting code in the variant under test when it is valid Jian.
 /// Invalid starting code is shown verbatim so the task can still pose a repair.
 fn localize(code: &str, v: &Variant) -> String {
     match compile(code) {
@@ -73,39 +73,39 @@ fn localize(code: &str, v: &Variant) -> String {
 
 pub fn initial(task: &Task, target: Target, compact: bool, no_skeleton: bool) -> String {
     match target {
-        Target::Dyan(v)
+        Target::Jian(v)
             if compact && !no_skeleton && v.id == "zh" && task.skeleton_zh.is_some() =>
         {
-            dyan_initial_zh_skeleton(task)
+            jian_initial_zh_skeleton(task)
         }
-        Target::Dyan(v)
+        Target::Jian(v)
             if compact
                 && v.id == "zh"
                 && task.start_code.is_some()
                 && matches!(task.kind.as_str(), "debug" | "modify") =>
         {
-            dyan_initial_zh_edit(task, v)
+            jian_initial_zh_edit(task, v)
         }
-        Target::Dyan(v) if compact => dyan_initial_compact(task, v),
-        Target::Dyan(v) => dyan_initial(task, v),
+        Target::Jian(v) if compact => jian_initial_compact(task, v),
+        Target::Jian(v) => jian_initial(task, v),
         Target::Rust => rust_initial(task),
     }
 }
 
-fn dyan_initial_zh_skeleton(task: &Task) -> String {
+fn jian_initial_zh_skeleton(task: &Task) -> String {
     let mut p = String::new();
-    p.push_str("Write Dyan. Replace every `?` with code; keep other lines. Only the program, no fences.\n");
+    p.push_str("Write Jian. Replace every `?` with code; keep other lines. Only the program, no fences.\n");
     p.push_str("Calls use parentheses (推(xs,v), 长(xs)); read elements with xs[i]; newline or `;` ends a statement; last expression returns.\n");
     p.push_str(task.skeleton_zh.as_deref().unwrap_or_default());
     p.push_str("\nOnly the program.\n");
     p
 }
 
-fn dyan_initial(task: &Task, v: &Variant) -> String {
+fn jian_initial(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
     p.push_str(
-        "You are writing Dyan, a small statically typed experimental language that compiles to Rust.\n\
-         Return ONLY a complete Dyan program. No markdown code fences, no explanation.\n\n",
+        "You are writing Jian, a small statically typed experimental language that compiles to Rust.\n\
+         Return ONLY a complete Jian program. No markdown code fences, no explanation.\n\n",
     );
     p.push_str("Rules:\n");
     p.push_str("- One file, one literal `fn main() { ... }`. `;` or a newline ends statements; `{ }` blocks. Types: int, bool, string, `[T]`, struct names; no implicit conversions.\n");
@@ -151,30 +151,30 @@ fn task_section(task: &Task, v: &Variant) -> String {
     p
 }
 
-fn dyan_initial_zh_edit(task: &Task, v: &Variant) -> String {
+fn jian_initial_zh_edit(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
-    p.push_str("Fix this Dyan program. Only the complete corrected program, no fences.\n");
+    p.push_str("Fix this Jian program. Only the complete corrected program, no fences.\n");
     p.push_str("Calls use (); newline or `;` ends a statement; last expression returns. Range 1..n excludes n; 1..=n includes it. Change at least one line.\n\n");
     p.push_str(&task_section(task, v));
     p
 }
 
-fn dyan_initial_compact_zh(task: &Task, v: &Variant) -> String {
+fn jian_initial_compact_zh(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
-    p.push_str("Write Dyan. Only the program, no fences or explanation. Short names.\n");
+    p.push_str("Write Jian. Only the program, no fences or explanation. Short names.\n");
     p.push_str("let/let mut, if/else, while, for x in xs, for i in 0..n, return, print; a newline or `;` ends a statement; the last expression is returned; `main()` has no return type. Types int bool string [int] [string]; `[]` is an empty list; struct P { x: int }; p.x=v; xs[i]; xs[i]=v; calls 长(xs) 推(xs,v) 字(s,i) 分(s,sep) 合(xs,sep). Chinese: 函 fn, 令/设 let, 若 if, 否则 else, 逐 for, 于 in, 返 return, 印 print, 构 struct.\n");
     p.push_str("Example: 函 f(xs:[整])->整{设 t=0\n逐 x 于 xs{t=t+x}\nt}\n函 main(){印 f([1,2])}\n\n");
     p.push_str(&task_section(task, v));
     p
 }
 
-fn dyan_initial_compact(task: &Task, v: &Variant) -> String {
+fn jian_initial_compact(task: &Task, v: &Variant) -> String {
     if v.id == "zh" {
-        return dyan_initial_compact_zh(task, v);
+        return jian_initial_compact_zh(task, v);
     }
     let mut p = String::new();
     p.push_str(&format!(
-        "Write Dyan ({}). Return only the program, no fences or explanation. Use short names and compact blocks.\n",
+        "Write Jian ({}). Return only the program, no fences or explanation. Use short names and compact blocks.\n",
         v.id
     ));
     p.push_str(if v.id == "hy" {
@@ -189,16 +189,16 @@ fn dyan_initial_compact(task: &Task, v: &Variant) -> String {
 
 pub fn repair(task: &Task, target: Target, code: &str, failure: &str, compact: bool) -> String {
     match target {
-        Target::Dyan(v) if compact => dyan_repair_compact(task, v, code, failure),
-        Target::Dyan(v) => dyan_repair(task, v, code, failure),
+        Target::Jian(v) if compact => jian_repair_compact(task, v, code, failure),
+        Target::Jian(v) => jian_repair(task, v, code, failure),
         Target::Rust => rust_repair(task, code, failure),
     }
 }
 
-fn dyan_repair(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
+fn jian_repair(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
     let mut p = String::new();
     p.push_str(
-        "The Dyan program you wrote did not pass. Fix it and return the complete corrected program only, no fences or explanation.\n\n",
+        "The Jian program you wrote did not pass. Fix it and return the complete corrected program only, no fences or explanation.\n\n",
     );
     p.push_str(&format!("Variant keywords: {}\n\n", keywords(v)));
     p.push_str(&format!("TASK: {}\n{}\n", task.title, task.spec));
@@ -216,7 +216,7 @@ fn dyan_repair(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
     p
 }
 
-fn dyan_repair_compact(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
+fn jian_repair_compact(task: &Task, v: &Variant, code: &str, failure: &str) -> String {
     let mut_form = if v.compact {
         "设".to_string()
     } else {
@@ -229,7 +229,7 @@ fn dyan_repair_compact(task: &Task, v: &Variant, code: &str, failure: &str) -> S
     };
     let mut p = String::new();
     p.push_str(
-        "The Dyan program did not pass. Fix it and return the complete corrected program only, no fences or explanation.\n\n",
+        "The Jian program did not pass. Fix it and return the complete corrected program only, no fences or explanation.\n\n",
     );
     p.push_str(&format!(
         "Variant {}. Syntax: {} f(xs: [{}]) -> {} {{ ... }}; {} x = e; {} x = e; {} x {} xs; {} c {{ ... }} {} {{ ... }}; {} e;; {}; {} P {{ x: {} }}. List types are prefix [{}], never {}[]. Blocks no semicolon; statements do.\n\n",
@@ -274,7 +274,7 @@ fn rust_initial(task: &Task) -> String {
     p.push_str("- Use only the Rust standard library; no external crates.\n");
     p.push_str("- Provide `fn main()`.\n");
     p.push_str("- Print exactly the requested output, one line at a time.\n");
-    p.push_str("- The task description uses Dyan notation: int means i64, string means String, [int] means Vec<i64>, print(x) means println!, and push(xs, v) means xs.push(v).\n");
+    p.push_str("- The task description uses Jian notation: int means i64, string means String, [int] means Vec<i64>, print(x) means println!, and push(xs, v) means xs.push(v).\n");
     p.push_str("- Struct definitions and field access translate directly to Rust.\n\n");
     p.push_str(&format!("TASK: {} [{}]\n", task.title, task.kind));
     p.push_str(&task.spec);
@@ -335,8 +335,8 @@ mod tests {
             max_attempts: 2,
             timeout_ms: 1000,
         };
-        for v in dyan_core::lang::variants() {
-            let p = dyan_initial(&task, v);
+        for v in jian_core::lang::variants() {
+            let p = jian_initial(&task, v);
             assert!(
                 p.chars().count() < 2200,
                 "{} prompt grew to {} chars",
@@ -350,11 +350,11 @@ mod tests {
                 panic!(
                     "{} prompt example is invalid: {}",
                     v.id,
-                    dyan_core::diag::render(&e)
+                    jian_core::diag::render(&e)
                 )
             });
         }
-        let zh = dyan_initial(&task, &dyan_core::lang::ZH);
+        let zh = jian_initial(&task, &jian_core::lang::ZH);
         assert!(zh.contains("推=push"), "{zh}");
         assert!(zh.contains("长=len"), "{zh}");
         assert!(zh.contains("字=char_at"), "{zh}");
@@ -377,8 +377,8 @@ mod tests {
             max_attempts: 2,
             timeout_ms: 1000,
         };
-        for v in dyan_core::lang::variants() {
-            let p = dyan_initial_compact(&task, v);
+        for v in jian_core::lang::variants() {
+            let p = jian_initial_compact(&task, v);
             assert!(
                 p.chars().count() < 1000,
                 "{} compact prompt is {} chars",
@@ -386,7 +386,7 @@ mod tests {
                 p.chars().count()
             );
         }
-        let zh = dyan_initial_compact(&task, &dyan_core::lang::ZH);
+        let zh = jian_initial_compact(&task, &jian_core::lang::ZH);
         assert!(zh.contains("设 t=0"), "{zh}");
         assert!(zh.contains("函 f"), "{zh}");
         assert!(zh.contains("[整]"), "{zh}");
@@ -397,13 +397,13 @@ mod tests {
 
     #[test]
     fn prompt_example_is_valid_in_every_variant() {
-        for v in dyan_core::lang::variants() {
+        for v in jian_core::lang::variants() {
             let src = example(v);
             compile(&src).unwrap_or_else(|e| {
                 panic!(
                     "example for {} is invalid: {}\n{}",
                     v.id,
-                    dyan_core::diag::render(&e),
+                    jian_core::diag::render(&e),
                     src
                 )
             });

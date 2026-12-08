@@ -1,9 +1,9 @@
 > Historical report. Source files were removed during the docs cleanup; this report is the record.
 
-# Dyan English-variant usability test
+# Jian English-variant usability test
 
 Tester: AI subagent. Repo: `snipefish`. Variant: `en` only.
-Commands: `cargo run -q -p dyan-cli -- run research/agent-en/<file>.dy`
+Commands: `cargo run -q -p jian-cli -- run research/agent-en/<file>.dy`
 
 **Result: 3 of 4 programs compile and run. `vowels.dy` cannot be written in the
 language: there is no `char` type, no string indexing/slicing, no way to iterate
@@ -12,7 +12,7 @@ parse; a real `count_vowels` is not expressible.**
 
 ## 1. fizzbuzz.dy — PASS
 
-```dyan
+```jian
 fn classify(n: int) -> string {
   if n % 15 == 0 {
     return "FizzBuzz";
@@ -62,7 +62,7 @@ Written first try. `1..21` for 1..=20 was the only non-obvious bit.
 
 ## 2. primes.dy — PASS
 
-```dyan
+```jian
 fn is_prime(n: int) -> bool {
   if n < 2 {
     return false;
@@ -100,7 +100,7 @@ Written first try. `d * d <= n` and early `return` inside `while` both worked.
 
 Natural attempt:
 
-```dyan
+```jian
 // Natural implementation attempt: no char type and no string indexing exist.
 fn is_vowel(c: string) -> bool {
   return c == "a" || c == "e" || c == "i" || c == "o" || c == "u";
@@ -160,7 +160,7 @@ Original in `attempts/debug_original.dy` printed:
 
 Final:
 
-```dyan
+```jian
 fn sum_to(n: int) -> int {
   let mut total: int = 0;
   // Bug: 1..n excluded n, so sum_to(100) returned 4950.
@@ -216,15 +216,15 @@ Type checking otherwise felt strict and predictable.
 
 ## Run-tooling findings (not language semantics)
 
-- **Parallel `dyan run` is unsafe.** `cmd_run` writes to a fixed
-  `%TEMP%/dyan/run` crate and a shared `%TEMP%/dyan/target`. Two concurrent runs
+- **Parallel `jian run` is unsafe.** `cmd_run` writes to a fixed
+  `%TEMP%/jian/run` crate and a shared `%TEMP%/jian/target`. Two concurrent runs
   raced: `fizzbuzz.dy` printed `1060` (the primes binary!) with exit code 0.
   Silent wrong-program execution is a serious hazard for agents that parallelize
   shell calls. Use a per-file temp dir or a lock.
-- Intermittently: `error: failed to remove file ...\dyan_run.exe / Access is
+- Intermittently: `error: failed to remove file ...\jian_run.exe / Access is
   denied (os error 5)` from cargo. Retrying after ~1.5 s succeeds; looks like a
   Windows file-lock/AV race. Also worth a unique output path.
-- `dyan run` gives no indication of which generated binary it executed, so the
+- `jian run` gives no indication of which generated binary it executed, so the
   wrong-output race above is hard to notice without precomputed expectations.
 
 ## Hypothesized syntax changes to improve AI-written correctness
@@ -254,7 +254,7 @@ Changes retested: `char_at(s, i)`, inclusive `a..=b`, per-invocation temp dirs.
 
 Only one line changed from the failed attempt: `s[i]` → `char_at(s, i)`.
 
-```dyan
+```jian
 fn is_vowel(c: string) -> bool {
   return c == "a" || c == "e" || c == "i" || c == "o" || c == "u";
 }
@@ -276,7 +276,7 @@ fn main() {
 ```
 
 ```
-$ cargo run -q -p dyan-cli -- run research/agent-en/vowels.dy
+$ cargo run -q -p jian-cli -- run research/agent-en/vowels.dy
 11
 ```
 
@@ -288,7 +288,7 @@ No need to special-case the input.
 
 ## 2. inclusive.dy — PASS
 
-```dyan
+```jian
 fn main() {
   let mut total: int = 0;
   for i in 1..=10 {
@@ -299,7 +299,7 @@ fn main() {
 ```
 
 ```
-$ cargo run -q -p dyan-cli -- run research/agent-en/inclusive.dy
+$ cargo run -q -p jian-cli -- run research/agent-en/inclusive.dy
 55
 ```
 
@@ -310,12 +310,12 @@ translation of Rust/Python inclusive loops.
 ## 3. Parallel runs — no cross-contamination
 
 Two rounds, each starting fizzbuzz and primes concurrently via PowerShell jobs
-(each job runs `cargo run -q -p dyan-cli -- run research/agent-en/<file>.dy`
+(each job runs `cargo run -q -p jian-cli -- run research/agent-en/<file>.dy`
 from the repo root):
 
 ```powershell
-$j1 = Start-Job { Set-Location $root; cargo run -q -p dyan-cli -- run research/agent-en/fizzbuzz.dy }
-$j2 = Start-Job { Set-Location $root; cargo run -q -p dyan-cli -- run research/agent-en/primes.dy }
+$j1 = Start-Job { Set-Location $root; cargo run -q -p jian-cli -- run research/agent-en/fizzbuzz.dy }
+$j2 = Start-Job { Set-Location $root; cargo run -q -p jian-cli -- run research/agent-en/primes.dy }
 Wait-Job $j1, $j2
 ```
 
@@ -326,7 +326,7 @@ Results, both rounds identical:
 - primes: state `Completed`, 1 line, `1060`.
 
 Previously this exact pairing made fizzbuzz print `1060`. The wrong-output race
-is fixed. No `failed to remove file dyan_run.exe` occurred in these four runs.
+is fixed. No `failed to remove file jian_run.exe` occurred in these four runs.
 
 Remaining note: concurrent runs still share the cargo/target lock for the
 compiler itself, so they may serialize at startup; correctness is unaffected.

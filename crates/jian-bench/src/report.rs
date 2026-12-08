@@ -119,7 +119,7 @@ impl Record {
     }
 }
 
-/// Load benchmark records from the JSONL format written by `dyan-bench`.
+/// Load benchmark records from the JSONL format written by `jian-bench`.
 pub fn load_jsonl(path: &Path) -> Result<Vec<Record>, String> {
     let text =
         fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -256,7 +256,7 @@ impl Stats {
 
 pub fn markdown(records: &[Record], provider: &str, model: &str) -> String {
     let mut out = String::new();
-    out.push_str("# Dyan benchmark run\n\n");
+    out.push_str("# Jian benchmark run\n\n");
     out.push_str(&format!("- Provider: `{provider}`\n- Model: `{model}`\n"));
     out.push_str(&format!("- Runs: {}\n", records.len()));
     if provider == "mock" {

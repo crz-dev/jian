@@ -1,23 +1,23 @@
-# Dyan agent guide
+# Jian agent guide
 
-Dyan is a compact typed language that compiles to Rust. Use it when an agent
+Jian is a compact typed language that compiles to Rust. Use it when an agent
 needs to write a small program quickly: one file, no Cargo setup, checked before
 codegen, and roughly Rust speed at runtime.
 
 ## Loop
 
-1. Read the grammar card once: `dyan prompt` (zh) or `dyan prompt --variant en`.
+1. Read the grammar card once: `jian prompt` (zh) or `jian prompt --variant en`.
 2. Write one `.dy` file with `main`.
-3. Run it: `dyan run --json prog.dy`. The binary is cached by source hash, so
+3. Run it: `jian run --json prog.dy`. The binary is cached by source hash, so
    re-running an unchanged program is instant.
-4. On failure: `dyan check --json prog.dy` returns `{line,col,message,hint}`.
-   Fix only those lines. `dyan rust prog.dy` shows the generated Rust if needed.
+4. On failure: `jian check --json prog.dy` returns `{line,col,message,hint}`.
+   Fix only those lines. `jian rust prog.dy` shows the generated Rust if needed.
 
 Do not read `docs/SPEC.md` for routine work. The card plus this file is enough.
 
 ## Compact surface (zh)
 
-```dyan
+```jian
 函 分类(n: 整) -> 串 {
   若 n % 15 == 0 { 返 "FizzBuzz" }
   若 n % 3 == 0 { 返 "Fizz" }

@@ -1,9 +1,9 @@
-# Dyan
+# Jian
 
-Dyan is a small typed language that compiles to Rust, designed for AI models
+Jian is a small typed language that compiles to Rust, designed for AI models
 that need to write correct programs with fewer tokens.
 
-You write a short Dyan file. Dyan checks types, mutability, lists and structs,
+You write a short Jian file. Jian checks types, mutability, lists and structs,
 then translates it into ordinary Rust. You do not write imports, a Cargo file or
 memory-management code. The output is readable Rust, so you can inspect it.
 
@@ -11,7 +11,7 @@ memory-management code. The output is readable Rust, so you can inspect it.
 
 English:
 
-```dyan
+```jian
 struct Pair {
   total: int,
   count: int,
@@ -36,7 +36,7 @@ fn main() {
 
 Chinese, using the compact forms:
 
-```dyan
+```jian
 构 Pair { total: 整, count: 整 }
 
 函 求和(xs:[整])->整 {
@@ -87,7 +87,7 @@ The core 10 tasks are the same suite used by the earlier benchmarks:
 
 | Path | Pass@1 | Tokens/run | Est. cost/task |
 |---|---:|---:|---:|
-| zh, compact + templates | 100% | 889 | $0.000183 |
+| zh, compact + templates | 100% | 889 | $0.000173 |
 | rust | 100% | 971 | $0.000190 |
 
 Chinese is **8.5% cheaper** on the core suite with the same 100% first-try pass
@@ -111,9 +111,9 @@ Full data and caveats: [docs/RESULTS.md](docs/RESULTS.md).
 ## Why not just Rust?
 
 If the only goal is raw token cost on arbitrary one-off code, the gap is a few
-percent. Dyan earns its place on the whole loop:
+percent. Jian earns its place on the whole loop:
 
-- **Much faster agent loop.** `dyan run` skips Cargo and caches binaries by
+- **Much faster agent loop.** `jian run` skips Cargo and caches binaries by
   source hash: a cached re-run is ~0.1–0.2 s instead of 1.8–4.7 s.
 - **No borrow-checker or Cargo turns.** Checked before codegen, one file,
   mutable locals, and forgiving diagnostics.
@@ -131,15 +131,15 @@ token benchmark and the tool-loop time, not a universal replacement for Rust.
 The intended loop is three commands and one short card:
 
 ```sh
-dyan prompt                              # ~500-char zh grammar card
-dyan run --json prog.dy                  # compile once, cache, run, JSON result
-dyan check --json prog.dy                # {line,col,message,hint} on failure
+jian prompt                              # ~500-char zh grammar card
+jian run --json prog.dy                  # compile once, cache, run, JSON result
+jian check --json prog.dy                # {line,col,message,hint} on failure
 ```
 
-`dyan run` invokes `rustc` directly instead of Cargo and caches the binary by
+`jian run` invokes `rustc` directly instead of Cargo and caches the binary by
 source hash. A repeated run of unchanged source is a process spawn (~0.1-0.2 s)
-rather than a rebuild. `dyan check` is front-end only and takes milliseconds.
-`dyan rust` prints the generated Rust for inspection. See [AGENTS.md](AGENTS.md)
+rather than a rebuild. `jian check` is front-end only and takes milliseconds.
+`jian rust` prints the generated Rust for inspection. See [AGENTS.md](AGENTS.md)
 for the full agent contract and cost rules.
 
 ## Running it
@@ -147,12 +147,12 @@ for the full agent contract and cost rules.
 ```sh
 cargo build --release
 
-./target/release/dyan prompt                 # compact zh grammar card
-./target/release/dyan run examples/zh.dy     # rustc-backed, binary cached
-./target/release/dyan run examples/zh.dy --json
-./target/release/dyan check examples/zh.dy --json
-./target/release/dyan rust examples/zh.dy    # inspect generated Rust
-./target/release/dyan fmt examples/zh.dy --variant en
+./target/release/jian prompt                 # compact zh grammar card
+./target/release/jian run examples/zh.dy     # rustc-backed, binary cached
+./target/release/jian run examples/zh.dy --json
+./target/release/jian check examples/zh.dy --json
+./target/release/jian rust examples/zh.dy    # inspect generated Rust
+./target/release/jian fmt examples/zh.dy --variant en
 
 cargo test --workspace
 ```
@@ -160,9 +160,9 @@ cargo test --workspace
 Benchmark:
 
 ```sh
-cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
+cargo run -q -p jian-bench -- --provider mock --baseline rust --runs 1
 
-cargo run -q -p dyan-bench -- --provider agent --no-think --compact-prompt \
+cargo run -q -p jian-bench -- --provider agent --no-think --compact-prompt \
   --model deepseek-v4.1-flash --variants zh --baseline rust --runs 2 \
   --price-in 0.15 --price-out 0.60 \
   --dashboard docs/benchmark.html
@@ -185,14 +185,14 @@ input tokens to both languages.
 ## Performance
 
 The front end is tiny: parse + check + codegen is under 10 ms on these programs.
-`dyan run` invokes `rustc` directly and caches the binary by source hash. On the
+`jian run` invokes `rustc` directly and caches the binary by source hash. On the
 benchmark machine, the old Cargo-based runner took 1.8-4.7 s per run; direct
 `rustc` takes ~0.3-0.4 s for a fresh program, and a cached re-run takes
 ~0.1-0.2 s (Windows still scans a newly created executable once).
 
 Generated Rust is close to hand-written Rust on typical loops:
 
-| Workload | Dyan | Hand Rust |
+| Workload | Jian | Hand Rust |
 |---|---:|---:|
 | list stats, 1M ints | 98 ms | 100 ms |
 | primes below 500k | 259 ms | 264 ms |
@@ -214,7 +214,7 @@ syntax (`xs.len()`, `s.trim()`), functions, recursion, `if`, `while`, ranges,
 concatenation, `split`, `join`, `trim`, `contains`, `replace`, `upper`/`lower`,
 `倒串`, `to_int`, static checking, canonical IR, formatter, Rust backend,
 semicolon-optional statements, implicit tail returns, natural Chinese
-synonyms, `dyan prompt`/`check --json`/`run --json`/`rust`, a cached
+synonyms, `jian prompt`/`check --json`/`run --json`/`rust`, a cached
 rustc-backed runner, mock/API/agent benchmark providers and the dashboard.
 
 Not yet: maps, enums/match, floats, modules, struct methods/equality, stdin,

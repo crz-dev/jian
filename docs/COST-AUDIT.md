@@ -1,4 +1,4 @@
-# Dyan zh token-cost audit
+# Jian zh token-cost audit
 
 Date: 2026-12-07. Model: `opencode-go/deepseek-v4.1-flash`
 (DeepSeek-V4.1-Flash-1017). Prices are DeepSeek off-peak list prices:
@@ -11,7 +11,7 @@ Chinese is **not** currently token-cheaper than Rust. The source is not the
 problem: Chinese and English write almost the same number of source tokens.
 The problem is **reasoning**. The model spends 300–400 output tokens deciding
 which Chinese keyword/type/parenthesis form to use, while Rust often needs
-50–60. The Dyan prompt is also roughly 2.3× longer than the Rust prompt.
+50–60. The Jian prompt is also roughly 2.3× longer than the Rust prompt.
 
 The one measured configuration that beats the current Rust baseline is:
 
@@ -38,7 +38,7 @@ To make Chinese genuinely cheaper than Rust, the remaining work is:
 | Cost center | Measurement | Notes |
 |---|---|---|
 | Agent system prompt + tool definitions | ~500–700 input tokens | Fixed; dominates a short generation |
-| Dyan rules + example | ~1.9k chars (~600–700 tokens) | Rust prompt is only ~775 chars |
+| Jian rules + example | ~1.9k chars (~600–700 tokens) | Rust prompt is only ~775 chars |
 | Task spec | ~50–100 tokens | Uncached tail |
 | Reasoning | zh 313–387, en 153–227, rust 46–122 | The largest language-dependent cost |
 | Source output | zh 114–138, en 115–132, rust 119–138 | No Chinese token win |
@@ -199,11 +199,11 @@ higher. The model pays for translating the surface, not for typing it.
    Prefer one concrete example over more prose.
 6. **Shorten the repair path.** Do not send the full source plus a 3,000-char
    rustc dump. Send the failing line, a compact error code, and a hint. Map
-   generated-Rust errors back to Dyan lines. A failed first attempt is the most
+   generated-Rust errors back to Jian lines. A failed first attempt is the most
    expensive event in the pipeline.
 7. **Use a lean agent.** The `general` subagent carries many tool definitions.
    A custom agent with only write/run tools (or the tools-disabled
-   `dyan-bench` generator) cuts fixed input by hundreds of tokens per session.
+   `jian-bench` generator) cuts fixed input by hundreds of tokens per session.
 
 ### P2 — language and formatter changes to test
 
@@ -233,13 +233,13 @@ higher. The model pays for translating the surface, not for typing it.
 14. **Cache-aware benchmarking.** Warm the cache or randomize surface order.
     The first session of a run pays raw input; later sessions get cheap cache
     reads. Do not compare surfaces from a fixed order.
-15. **Compile-time work.** `rustc` and Dyan’s check/codegen are time, not model
+15. **Compile-time work.** `rustc` and Jian’s check/codegen are time, not model
     tokens. If wall time matters, use a shared target dir, cache artifacts, or
-    an interpreter mode for tests. Dyan cannot beat plain Rust on compile time
+    an interpreter mode for tests. Jian cannot beat plain Rust on compile time
     without caching because it adds a check/codegen step.
 16. **Fine-tune or grammar-specialize the Chinese surface.** The long-term fix
-    for translation reasoning is a model that knows Dyan zh as well as Rust.
-    A small fine-tune on Dyan zh programs would do more than any prompt tweak.
+    for translation reasoning is a model that knows Jian zh as well as Rust.
+    A small fine-tune on Jian zh programs would do more than any prompt tweak.
 
 ## Recommended next experiment
 
@@ -265,9 +265,9 @@ current data says:
 
 Clean generation with the harness (two-task directory outside the repo):
 ```sh
-cargo run -q -p dyan-bench -- --provider agent \
+cargo run -q -p jian-bench -- --provider agent \
   --model deepseek-v4.1-flash \
-  --tasks "$TEMP/dyan-audit-tasks" \
+  --tasks "$TEMP/jian-audit-tasks" \
   --variants zh,en --baseline rust --runs 1 \
   --price-in 0.15 --price-out 0.60 \
   --out bench/results/audit-agent --work bench/work/audit-agent
@@ -275,7 +275,7 @@ cargo run -q -p dyan-bench -- --provider agent \
 
 No-thinking run with the custom variant:
 ```sh
-opencode run --agent dyan-bench --format json --archived \
+opencode run --agent jian-bench --format json --archived \
   --model opencode-go/deepseek-v4.1-flash#no-think \
   --file prompt.txt \
   "Read the attached file and return the complete program source only."
@@ -344,8 +344,8 @@ Changes in v0.2:
 - **Generic lists and assignment.** `[string]`, `[Point]`, nested lists,
   `p.x = v`, `xs[i] = v`, and string builtins (`split`, `join`, `trim`,
   `contains`, `replace`, `upper`/`lower`, `reverse`, `to_int`).
-- **A real agent loop.** `dyan prompt`, `dyan check --json`, `dyan run --json`
-  and `dyan rust`. `dyan run` uses rustc directly and caches binaries by source
+- **A real agent loop.** `jian prompt`, `jian check --json`, `jian run --json`
+  and `jian rust`. `jian run` uses rustc directly and caches binaries by source
   hash: a fresh program is ~0.3-0.4 s of rustc plus the Windows first-execution
   scan, and an unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through
   Cargo.
@@ -364,7 +364,7 @@ reduction. The 12-task extension is 999 vs 971 because two model-side retries
 (lowercase strings and an invented trim helper) inflate the Chinese aggregate;
 on first-attempt successes Chinese is cheaper on 11 of 12 tasks.
 
-The other big win is the loop: `dyan run` is rustc-direct and content-cached.
+The other big win is the loop: `jian run` is rustc-direct and content-cached.
 A fresh run is ~0.3-0.4 s of rustc plus the Windows first-execution scan; an
 unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through Cargo.
 

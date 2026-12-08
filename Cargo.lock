@@ -3,19 +3,19 @@
 version = 4
 
 [[package]]
-name = "dyan-bench"
+name = "jian-bench"
 version = "0.1.0"
 dependencies = [
- "dyan-core",
+ "jian-core",
 ]
 
 [[package]]
-name = "dyan-cli"
+name = "jian-cli"
 version = "0.1.0"
 dependencies = [
- "dyan-core",
+ "jian-core",
 ]
 
 [[package]]
-name = "dyan-core"
+name = "jian-core"
 version = "0.1.0"

@@ -96,7 +96,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Statements end at `;`, or at the end of a line when the next token
-    /// starts a new line. This is what makes compact semicolon-free Dyan parse:
+    /// starts a new line. This is what makes compact semicolon-free Jian parse:
     /// `设 t = 0` newline `逐 x 于 xs { ... }`.
     fn end_stmt(&mut self) -> Result<(), Diag> {
         if self.eat(Punct::Semi) {
@@ -140,7 +140,7 @@ impl<'a> Parser<'a> {
         if fns.is_empty() {
             return Err(Diag::new(
                 self.span(),
-                "a Dyan file needs at least one `fn`",
+                "a Jian file needs at least one `fn`",
             ));
         }
         Ok(Module { structs, fns })

@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use crate::json::{escape, Json};
 use crate::provider::{extract_code, truncate, Generation};
 
-const AGENT: &str = "dyan-bench";
+const AGENT: &str = "jian-bench";
 const MESSAGE: &str = "Read the attached file and return the complete program source only.";
 
 pub struct AgentConfig {
@@ -128,7 +128,7 @@ pub fn generate(
 /// Locate the OpenCode CLI. On Windows the npm install is a `.cmd` shim, which
 /// cannot be spawned directly, so prefer the real executable behind it.
 fn base_command() -> Command {
-    if let Some(bin) = env::var_os("DYAN_OPENCODE_BIN") {
+    if let Some(bin) = env::var_os("JIAN_OPENCODE_BIN") {
         return Command::new(bin);
     }
     #[cfg(windows)]
@@ -187,7 +187,7 @@ fn write_config(work: &Path, model: &str) -> Result<(), String> {
             "  \"$schema\": \"https://opencode.ai/config.json\",\n",
             "  \"agent\": {{\n",
             "    \"{}\": {{\n",
-            "      \"description\": \"Dyan benchmark code generator (tools disabled)\",\n",
+            "      \"description\": \"Jian benchmark code generator (tools disabled)\",\n",
             "      \"mode\": \"primary\",\n",
             "      \"model\": \"{}\",\n",
             "      \"tools\": {{ \"*\": false }}\n",
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn writes_agent_config_with_tools_disabled() {
         let dir = std::env::temp_dir().join(format!(
-            "dyan-opencode-config-{}-{}",
+            "jian-opencode-config-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

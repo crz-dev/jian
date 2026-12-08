@@ -2,7 +2,7 @@
 
 # Hybrid (`hy`) variant usability trial
 
-Environment: Windows, `cargo run -q -p dyan-cli -- run <file>`. All programs were
+Environment: Windows, `cargo run -q -p jian-cli -- run <file>`. All programs were
 written from SPEC.md alone, one at a time, best complete solution first.
 
 ## Results
