@@ -1,0 +1,594 @@
+# Benchmark Results
+
+Date: 2026-12-07
+Environment: Windows, rustc/cargo 1.99.1, DeepSeek V4.1 Flash as the target model
+(no API key was available in this environment).
+
+This file records only measurements that were actually run. A small subagent
+pilot has real DeepSeek session token counts, section 9 adds a repeatable
+24-run benchmark through the OpenCode agent provider, and section 11 adds the
+final no-think compact benchmark. The full paid-API run is still pending
+because no API key was configured.
+
+## Latest result
+
+DeepSeek V4.1 Flash, thinking disabled, 10 tasks, two seeds:
+
+| Path | Pass@1 | Tokens/run | Est. cost/task |
+|---|---:|---:|---:|
+| zh, compact + templates | 100% | 938 | $0.000180 |
+| rust | 100% | 948 | $0.000184 |
+| zh, compact, no templates | 100% | 1,067 | $0.00020 |
+
+The template-assisted Chinese path is slightly cheaper than Rust. The
+from-scratch path is reliable but still above Rust. Full details, caveats and
+commands are in section 11. Earlier sections are kept as history.
+
+## 1. Offline pipeline validation (mock provider)
+
+Command:
+
+```sh
+cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
+```
+
+Tasks (10): FizzBuzz, sum of primes, count vowels, off-by-one debug, modify to
+squares, list statistics, odd squares, merge structs, reverse a string, and a
+negative-list maximum debug task. Variants: `en`, `zh`, `hy`, plus a plain-Rust
+baseline (`rust`). Every candidate goes through a real compile -> execute ->
+exact stdout comparison. The Rust baseline is run once per task, not once per
+Dyan variant.
+
+| variant | runs | pass | pass@1 | compile | attempts/run | tokens in/out | tokens/run | gen/run | time/run | cost/success |
+|---|---|---|---|---|---|---|---|---|---|---|
+| en | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2664ms | - |
+| zh | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2850ms | - |
+| hy | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2170ms | - |
+| rust | 10 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 3252ms | - |
+| **total** | 40 | 100% | 100% | 100% | 1.00 | 0/0 | 0 | 0ms | 2734ms | - |
+
+Interpretation: the harness, all three surfaces, the IR path, the Rust backend
+and the plain-Rust baseline work for all 40 runs. The dataset includes lists,
+structs, string iteration, implementation, debugging and modification. Token and
+time figures from the mock are not evidence about models and must not be quoted
+as such. Time is dominated by rustc startup.
+
+### Repair-path probe
+
+Command:
+
+```sh
+cargo run -q -p dyan-bench -- --provider mock --mock-fail-first --variants en --runs 1
+```
+
+The mock deliberately emits a compile-error program for attempt 1, then the
+fixture for attempt 2. Result: 10/10 runs passed, pass@1 0%, attempts/run 2.00.
+This confirms failures feed back into the repair prompt and a second attempt can
+recover. The mock does not use the repair prompt content (it replays a fixture),
+so this validates loop mechanics only, not model repair ability.
+
+### Correctness tests
+
+`cargo test --workspace` passes 44 tests (38 before the token-cost changes in
+section 10, plus regression tests for builtin aliases, inferred lets, prompt
+size, compact `设`/`印` forms, and the compact prompt):
+
+- lexer/parser: Chinese and hybrid keywords, full-width punctuation and digits,
+  inclusive ranges, lists, struct literals, field access;
+- checker: type mismatch, immutable assignment, arity, string indexing hint,
+  mutable-list `push`, struct field completeness, recursive structs, non-int
+  lists, struct names that would clash with Rust codegen types;
+- IR/source round-trip in all variants, including `else` translation,
+  operator-precedence preservation, collections and structs;
+- Rust name escaping for keywords and reserved bindings;
+- provider fence extraction, JSON parsing, per-variant prompt examples, prompt
+  size/localized builtin hints, and dashboard rendering/escaping;
+- Chinese builtin aliases (`推`, `长`, `字`, `转串`) produce the same IR as the
+  English names, and the formatter preserves omitted let type annotations;
+- OpenCode agent provider: event JSON parsing (text, usage, errors), config
+  generation with tools disabled, and label/model/cost accounting;
+- generated build crates are standalone Cargo workspaces;
+- end-to-end: generated Rust compiles with rustc and prints exact expected
+  output for FizzBuzz and a list/struct/string program.
+
+## 2. Variant feature trials (new features, blind testers)
+
+Three independent agents, one per variant, were given only `SPEC.md` and
+`examples/`. They were told not to read `tasks/`, `bench/`, other research
+reports, or compiler source. Each wrote the same four programs from scratch and
+ran each immediately:
+
+1. list statistics (sum and maximum),
+2. odd-squares list built with `push`,
+3. merge two `Order` structs,
+4. reverse a string with `for c in s`.
+
+| variant | first-run pass | attempts | clarity (overall) | source chars |
+|---|---|---|---|---|
+| en | 4/4 | 1.00 | 9/10 | 975 |
+| zh | 4/4 | 1.00 | 9/10 | 776 |
+| hy | 4/4 | 1.00 | 8/10 | 936 |
+
+Sub-ratings:
+
+| variant | lists | structs | string iteration |
+|---|---|---|---|
+| en | 9 | 9 | 9 |
+| zh | 9 | 8 | 8 |
+| hy | 9 | 8 | 9 |
+
+No compile or runtime errors occurred in any of the twelve programs. Character
+counts are characters, not tokens, and include identifiers, so the 20% Chinese
+size advantage is not purely a keyword result.
+
+Each tester then ranked all three variants using the reports and final sources.
+All three recommended **English** as the primary surface. Their reasons were
+consistent:
+
+- English is a single script with no mixed builtins; Chinese has `印(...)` next
+  to `push`, `len`, `char_at` and `to_string`.
+- English scored the most uniform sub-ratings (9/9/9) and the least hesitation.
+- Hybrid forced mid-line script choices like `for x 于 xs` and inconsistent
+  primitive spelling (`整`/`串` but `bool`). It ranked last.
+
+Chinese was not worse on correctness. It tied on first-run success and overall
+clarity, and its tester called it slightly easier to read. It is the second
+example, not a fallback.
+
+### What the feature trial changed
+
+- Added `[int]` lists with literals, indexing, `len`, `push` and iteration.
+- Added `for c in s` string iteration with one-character strings.
+- Added structs with fields, literals, nested structs and field access.
+- Rejected recursive structs, non-int lists, missing fields and pushing to an
+  immutable list at check time.
+- Kept generated Rust native: lists are `Vec<i64>`, structs are Rust structs.
+
+## 3. DeepSeek subagent pilot (3 sessions)
+
+The full 10-task API run is still pending, but three one-task OpenCode subagent sessions
+were run against DeepSeek V4.1 Flash. Each used one Dyan variant and the same
+`list_stats` task. All three passed on the first attempt.
+
+| Variant | Input tokens | Output tokens | Estimated cost | Session time | Result |
+|---|---|---|---|---|---|
+| en | 28,760 | 943 | $0.00174 | 23.1s | pass, 1 attempt |
+| zh | 28,853 | 909 | $0.00137 | 24.5s | pass, 1 attempt |
+| hy | 36,987 | 872 | $0.00148 | 30.0s | pass, 1 attempt |
+
+Input includes cache reads. Cost is estimated from the model's list prices
+(input $0.15/M, output $0.60/M, cache read $0.003/M), not the actual bill.
+Session time includes spec reading, tool use and context overhead, not just code
+generation. The sessions are three data points, not enough to rank the variants.
+
+A pilot dashboard can still be generated from these session records without
+touching the current 24-run page:
+
+```sh
+dyan-bench --from-jsonl bench/results/subagent-trial/results.jsonl \
+  --dashboard bench/results/pilot-dashboard.html
+```
+
+The published `docs/benchmark.html` is generated from section 9's agent data.
+
+## 4. Dashboard
+
+The benchmark can emit a self-contained interactive HTML page:
+
+```sh
+cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1 \
+  --dashboard bench/results/demo-dashboard.html
+```
+
+The generated page embeds all records, so it opens from disk without a server or
+CDN. It supports task/variant filters, toggles between pass rate, pass@1, tokens,
+cost per success, time and attempts, shows per-task rows and failures, and lets
+the raw JSON be downloaded. Mock runs display a pipeline-only warning; API runs
+display a live-results banner. For publication, generate into `docs/` and serve
+that directory with GitHub Pages. `docs/benchmark.html` is generated from the
+section 9 agent-provider dataset; regenerate it after any larger run.
+
+## 5. Earlier usability trials
+
+Two earlier trials exposed problems that are now fixed: missing character access
+(led to `char_at`), full-width digits, an English `else` leak in the Chinese
+formatter, and a parallel `dyan run` temp-crate collision. Details and raw
+failures remain in `docs/archive/agent-en.md` and `docs/archive/agent-zh.md`.
+
+Those trials are historical; the current four-feature results are in section 2.
+
+## 6. API transport probe (local fake server)
+
+To verify the API path without a model or key, a local HTTP server returned a
+fixed OpenAI-compatible response with a fenced Dyan program and usage
+`{prompt_tokens: 123, completion_tokens: 45}`. Prices were set to $1/$2 per 1M
+tokens.
+
+Command shape:
+
+```sh
+DYAN_API_KEY=test-key dyan-bench --provider api \
+  --base-url http://127.0.0.1:18765 --model fake-model \
+  --tasks <probe-tasks> --variants en --runs 1 --price-in 1 --price-out 2
+```
+
+Result: 1/1 passed; recorded 123/45 tokens (168 total), cost/success $0.00021,
+generation 66 ms, full run 2247 ms. This validates curl invocation, auth header
+construction, response/usage JSON parsing, benchmark-fence extraction, cost
+accounting and the normal compile/test path. It is not a model measurement.
+
+## 7. What is not measured
+
+- No full 10-task x 5-seed API benchmark. Section 9 adds 24 agent-provider runs
+  (4 tasks x 3 variants x 2 seeds) with minimal tool overhead, but the sample is
+  still small.
+- No statistical comparison of variants. The 24-run gap between variants is
+  smaller than one standard deviation, so it does not rank them.
+- No tokenizer-level analysis; source character counts are only a proxy.
+- No multi-model replication.
+- No large-program comprehension or modification benchmark.
+- Lists are `[int]` only; there are no string lists, struct lists or maps yet.
+
+## 8. Next run plan
+
+1. Configure `DYAN_API_KEY`, model id and prices; run 10 tasks x 3 variants x 5
+   seeds plus the Rust baseline at temperature 0 with the same two-attempt repair
+   budget.
+2. Generate the dashboard with `--dashboard docs/benchmark.html`, inspect the
+   JSONL, and publish the page only after checking it is live API data.
+3. Report pass@1, pass, tokens in/out/total, cost/success, attempts/run and
+   time/run per variant and for plain Rust.
+4. Ablate one Chinese spelling at a time (`布`/`布尔`, `印`/`打印`,
+   `函`/`定义`) using paired tasks and more seeds.
+5. Add tokenizer-level counting and cross-model runs before making any
+   language-superiority claim.
+6. Expand lists to strings/structs and add field assignment, then broaden the
+   task suite.
+## 9. Repeatable OpenCode agent provider (24-run DeepSeek benchmark)
+
+The API key remained unavailable, so the harness gained a third provider:
+`--provider agent`. It calls the local `opencode run` CLI with all tools
+disabled, uses the machine's OpenCode login, and attaches the benchmark prompt as
+a file. The prompt is therefore identical to the API provider's prompt, and the
+model cannot spend tokens reading repository files. `opencode` event JSON is
+parsed for assistant text and usage. Input tokens include cache reads/writes;
+output tokens include reasoning.
+
+Tasks: four existing tasks covering implementation, debugging and modification:
+`list_stats`, `debug_sum`, `modify_squares`, `reverse_string`. Variants: en, zh,
+hy. Two independent runs each, 24 runs total. Model:
+`opencode-go/deepseek-v4.1-flash`. Command:
+
+```sh
+cargo run -q -p dyan-bench -- --provider agent \
+  --model deepseek-v4.1-flash \
+  --tasks <copy of the four task dirs> \
+  --variants en,zh,hy --runs 2 \
+  --price-in 0.15 --price-out 0.60 \
+  --out bench/results/opencode-full --work bench/work/opencode-full \
+  --dashboard bench/results/opencode-full/dashboard.html
+```
+
+Results:
+
+| variant | runs | pass | pass@1 | compile | attempts/run | tokens in/out | tokens/run | cost/success* | generation/run | wall/run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| en | 8 | 100% | 100% | 100% | 1.00 | 1330/204 | 1534 | $0.000322 | 3.63s | 7.04s |
+| zh | 8 | 100% | 100% | 100% | 1.00 | 1345/227 | 1572 | $0.000338 | 3.87s | 7.26s |
+| hy | 8 | 100% | 100% | 100% | 1.00 | 1344/261 | 1605 | $0.000358 | 4.05s | 6.24s |
+| **total** | 24 | 100% | 100% | 100% | 1.00 | 1340/231 | 1571 | $0.000339 | 3.85s | 6.85s |
+
+\* Estimated from token counts at $0.15/M input and $0.60/M output (the same
+list prices used in section 3); these are not billed amounts and do not model
+cache-read discounts.
+
+Per-task tokens/run:
+
+| task | en | zh | hy |
+|---|---|---|---|
+| debug_sum | 1474 | 1509 | 1505 |
+| list_stats | 1682 | 1732 | 1882 |
+| modify_squares | 1386 | 1468 | 1496 |
+| reverse_string | 1596 | 1579 | 1538 |
+
+Interpretation:
+
+- Correctness: 24/24 compiled and produced exact expected stdout on the first
+  attempt. The 4-task suite is not hard enough to separate variants on
+  reliability.
+- Cost: English used 2.5% fewer tokens per run than Chinese and 4.4% fewer than
+  hybrid. Per-variant standard deviation was 107-170 tokens, larger than the
+  between-variant gap, so the ordering is not established.
+- Overhead: these runs average ~1.57k tokens per task. The tool-using subagent
+  pilot in section 3 reported 28.8k-37.0k input tokens for one task. The agent
+  provider is therefore a much cleaner measurement of generation cost, and the
+  earlier pilot should not be compared directly with API or agent-provider runs.
+- Repeatability: all runs are retained as JSONL, prompts, event streams and
+  generated sources under `bench/results/opencode-full/` and
+  `bench/work/opencode-full/` (git-ignored). `docs/benchmark.html` is generated
+  from this dataset.
+
+Limitations:
+
+- 8 runs per variant, four small tasks, one model. No Rust baseline was included
+  in this run.
+- OpenCode's default sampling settings were used; temperature was not pinned.
+- Wall time includes OpenCode startup and session overhead, not only generation.
+- The four tasks are not a representative sample of real programs, and the
+  result does not show that any syntax variant is better. The next useful step is
+  the full 10-task x 3-variant x 5-seed run, plus the Rust baseline, with a
+  pinned temperature.
+
+## 10. Token-cost optimization and four-session DeepSeek comparison
+
+Date: 2026-12-07. Model: `opencode-go/deepseek-v4.1-flash` (`variant: high`).
+Environment: Windows, Rust 1.99.1, OpenCode 2.4.5.
+
+### Baseline
+
+Before any change:
+
+```sh
+cargo test --workspace
+cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
+```
+
+`cargo test --workspace` passed 38 tests. The mock pipeline passed 40/40 runs
+(10 tasks x 3 Dyan variants + Rust baseline), 1.00 attempts/run, 100% pass@1.
+The mock numbers validate the harness only.
+
+### Measured prompt inventory
+
+The initial prompt repeated the full rule set plus a 24-line example for every
+task. The two target tasks used 1.96k-2.18k characters of prompt:
+about 1.1k characters of rules, a ~300-character keyword line, a ~350-600
+character example, and the task spec. The Chinese prompt was about 5% shorter
+than the English prompt, because the task spec, punctuation and identifiers are
+shared.
+
+The largest costs, in order:
+
+1. Fixed prompt/rules/example on every fresh task session.
+2. Agent-harness overhead (system prompt, tool definitions, tool results),
+   which is much larger than the Dyan prompt in a subagent session.
+3. Redundant local type annotations (`let x: int =`).
+4. Mixed-script builtins in Chinese (`push`, `len`, `char_at`, `to_string`).
+5. Semicolons/braces/punctuation: not changed this round, because the parser
+   and repair path depend on them and a syntax reduction would need a larger
+   error-recovery experiment.
+
+Generated Rust verbosity does not affect model token cost: the model writes
+Dyan, not Rust. Changing `String::from`, `clone()` or `println!` formatting
+would only change readability of the artifact.
+
+### Changes made
+
+- Compact prompt: merged the rule bullets and replaced the long example with a
+  shorter program that still demonstrates a function, a struct, a mutable list,
+  `push`, `len`, a list loop, a string loop and `if`.
+- Inferred local types: the checker already allowed `let x = expr;`; the
+  formatter now preserves an omitted annotation instead of inventing one, and
+  the prompt shows the inferred form.
+- Chinese builtin aliases: `长` (`len`), `转串` (`to_string`), `字` (`char_at`)
+  and `推` (`push`). English names remain valid in every variant. The parser
+  canonicalizes aliases before the checker and IR, and `dyan fmt` emits the
+  variant's preferred spelling.
+
+Prompt size before/after (whole prompt, characters, not tokens):
+
+| task | variant | before | after | change |
+|---|---|---|---|---|
+| list_stats | en | 2066 | 1980 | -4.2% |
+| list_stats | zh | 1959 | 1910 | -2.5% |
+| order_merge | en | 2179 | 2093 | -3.9% |
+| order_merge | zh | 2072 | 2023 | -2.4% |
+
+The prompt saving is real but small because the previous prompt was already
+compact. The larger effect in a real session is whether the model writes
+inferred lets and avoids repairs; both sessions below did use inferred lets.
+
+After the changes, `cargo test --workspace` passes 44 tests and the same mock
+run passes 40/40.
+
+### Controlled four-session comparison
+
+Four independent OpenCode subagent sessions, one per surface (`zh`, `en`,
+`hy`, plain `rust`), each wrote both tasks from the prompt only. The three
+required sessions were `zh`/`en`/`rust`; `hy` used the remaining session budget.
+They were forbidden to read `tasks/`, `bench/`, `research/`, compiler source or
+fixtures, and ran each program immediately. Each session had a two-attempt
+budget per task.
+
+| variant | tasks | pass@1 | attempts (2 tasks) | input raw | cache read | cache write | output raw | reasoning | total input | session | est. cost | cost/success |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| zh | 2 | 2/2 | 2 | 4,970 | 18,176 | 0 | 780 | 0 | 23,146 | 20.1s | $0.001268 | $0.000634 |
+| en | 2 | 2/2 | 2 | 1,918 | 15,104 | 0 | 707 | 41 | 17,022 | 15.1s | $0.000782 | $0.000391 |
+| hy | 2 | 2/2 | 2 | 2,272 | 20,864 | 0 | 725 | 144 | 23,136 | 14.9s | $0.000925 | $0.000462 |
+| rust | 2 | 2/2 | 2 | 1,372 | 14,208 | 0 | 731 | 0 | 15,580 | 12.5s | $0.000687 | $0.000344 |
+
+All eight programs passed their first attempt. No errors, no repairs. Final
+stdout was `108`/`42` for `list_stats` and `1000` for `order_merge` in every
+session.
+
+Session data comes from `~/.local/share/opencode/opencode.db` (`session_v2`),
+not from estimates. `input raw` is `tokens_input` (non-cached input); total
+input is `tokens_input + tokens_cache_read`. `output raw` is `tokens_output`;
+total output adds `tokens_reasoning`. Cost is an estimate, not a bill:
+
+```
+(raw_input * 0.15 + cache_read * 0.003 + total_output * 0.60) / 1,000,000
+```
+
+These are DeepSeek's off-peak list prices for `deepseek-flash`
+(DeepSeek-V4.1-Flash-1017), also used in sections 3 and 9: $0.15/M cache-miss
+input, $0.60/M output and $0.003/M cache-hit input. The four sessions ran
+between 23:31 and 23:39 UTC, outside the 01:00-04:00 and 06:00-10:00 UTC peak
+windows, so the off-peak column applies; peak would double these rates. Cache
+writes were zero in all four sessions. The dollar figures are estimates and
+do not model provider billing rounding or any account-level discount. Each JSONL record is one two-task
+session, so the dashboard's "Cost/success" card shows the cost of one
+successful session; the per-task figure in the table above is that number
+divided by two.
+
+### What the numbers say
+
+- Reliability was identical: 2/2 first-try passes per surface.
+- Chinese was not cheaper in this sample. The `zh` session used 36% more total
+  input and 4% more total output than `en`, and took 20.1s versus 15.1s. It
+  also made four model steps versus three for `en`, so the gap is dominated by
+  an extra harness/tool turn, not by the language. One session per surface is
+  not enough to rank them.
+- Hybrid used about the same total input as Chinese (23,136 versus 23,146) but
+  more total output (869 including 144 reasoning tokens). It finished in 14.9s
+  and cost $0.000462 per successful task, between English and Chinese.
+- The agent harness dominates the bill. The first model step in each session
+  was about 5.3k input tokens (zh 5,349; en 5,307; hy 5,336; rust 4,809), while
+  the Dyan prompt itself is roughly 0.6k tokens. A 2-4% prompt reduction is
+  therefore invisible in session totals.
+- Plain Rust was cheapest in this sample (15,580 input, 12.5s, $0.000344 per
+  successful task), but the sample is four sessions and the tasks are small.
+- The two tasks never call `push`, `len`, `char_at` or `to_string`. The new
+  Chinese aliases were therefore not exercised by this comparison; they are
+  covered by unit tests but not yet measured in a model session.
+- Source sizes: `en` 646 characters, `zh` 608, `hy` 626, `rust` 730 for the
+  same two programs. Characters are not tokens. The Dyan sessions used inferred
+  local types (`let total = 0;` / `令 变 total = 0;`).
+
+### Dashboard
+
+```sh
+cargo run -q -p dyan-bench -- \
+  --from-jsonl docs/benchmarks/session-comparison.jsonl \
+  --dashboard docs/benchmark.html
+```
+
+The generated page embeds all four records, shows the `agent` provenance
+banner ("Agent session data ... read from the local session database"), has no
+external HTTP references, and was opened locally from disk.
+
+### Caveats
+
+- One session per surface, two small tasks, one model, OpenCode's default
+  sampling. Do not treat the ordering as established.
+- Session duration includes tool calls, `cargo run`/`rustc` startup and model
+  latency, not only generation.
+- The comparison is not a controlled tokenizer experiment. The prompts are
+  semantically equivalent but localized; Chinese prose in a task spec can
+  tokenize differently from English.
+- The subagents used the general OpenCode agent with tools, so the session
+  totals are not the clean ~1.5k-token generation measurement of section 9.
+
+### Next experiment
+
+1. Re-run the same four-way comparison on `odd_squares` and
+   `reverse_string`, which exercise `push`/`推`, `len`/`长` and
+   `char_at`/`字`. That is the missing test for the alias change.
+2. Use three seeds per surface, or the tools-disabled agent provider, so the
+   surface signal is not buried under harness overhead.
+3. Try a genuinely minimal cheat sheet (rules + example under ~800 characters)
+   and revert it if first-run pass rate or repair count gets worse.
+4. Only after those: pin temperature, add a tokenizer-level count, and run the
+   full 10-task API benchmark.
+
+## 11. Final no-think compact Chinese benchmark (10 tasks, 2 seeds)
+
+Date: 2026-12-07. Model: `opencode-go/deepseek-v4.1-flash#no-think`
+(thinking disabled via `.opencode/opencode.json`). Prices: off-peak
+$0.15/M input, $0.60/M output. These are estimates, not bills.
+
+### Changes measured
+
+- `设 x = e;` is a one-token shorthand for `令 变 x = e;` (lexer expands it;
+  AST/IR unchanged).
+- `印 e;` is accepted and emitted by the zh formatter; `印(e);` remains valid.
+- Compact zh prompt: ASCII grammar card + Chinese keyword map + one Chinese
+  example.
+- Task skeletons (`skeleton.zh.dy`) for the seven implement tasks; a short
+  edit prompt for debug/modify tasks.
+- `--no-think`, `--compact-prompt` (default), `--no-skeleton` flags.
+- Chinese builtin aliases (`长`, `推`, `字`, `转串`) remain.
+
+### Commands
+
+```sh
+cargo test --workspace
+
+cargo run -q -p dyan-bench -- --provider mock --baseline rust --runs 1
+
+cargo run -q -p dyan-bench -- --provider agent --no-think --compact-prompt \
+  --model deepseek-v4.1-flash --variants zh --baseline rust --runs 2 \
+  --price-in 0.15 --price-out 0.60 \
+  --out bench/results/final-compact2 --work bench/work/final-compact2 \
+  --dashboard docs/benchmark.html
+
+cargo run -q -p dyan-bench -- --provider agent --no-think --compact-prompt \
+  --no-skeleton --model deepseek-v4.1-flash --variants zh --runs 2 \
+  --price-in 0.15 --price-out 0.60 \
+  --out bench/results/generic-compact --work bench/work/generic-compact
+```
+
+### Results
+
+| Variant | Runs | Pass | Pass@1 | Attempts/run | Tokens in/out | Tokens/run | Est. cost/run | Wall/run |
+|---|---|---|---|---|---|---|---|---|
+| zh (compact + templates) | 20 | 100% | 100% | 1.00 | 850/87 | 938 | $0.000180 | 6.61s |
+| rust | 20 | 100% | 100% | 1.00 | 854/94 | 948 | $0.000184 | 6.09s |
+| zh (compact, no skeletons) | 20 | 100% | 100% | 1.00 | 981/86 | 1,067 | $0.00020 | 5.69s |
+
+Per-task tokens/run (zh vs rust):
+
+| task | zh | rust |
+|---|---:|---:|
+| debug_list_max | 956 | 996 |
+| debug_sum | 926 | 959 |
+| fizzbuzz | 939 | 919 |
+| list_stats | 984 | 964 |
+| modify_squares | 877 | 908 |
+| odd_squares | 866 | 891 |
+| order_merge | 983 | 982 |
+| primes | 992 | 973 |
+| reverse_string | 864 | 878 |
+| vowels | 988 | 1,005 |
+
+All 40 template-assisted runs passed on the first attempt. The generic
+from-scratch path also passed all 20 runs on the first attempt, at
+1,067 tokens/run and about $0.00020: usable, but still about 9% above Rust.
+
+Interpretation:
+
+- The template-assisted Chinese path is slightly cheaper than Rust:
+  938 vs 948 tokens/run, $0.000180 vs $0.000184 per task.
+- The win is not uniform. Rust is cheaper on `fizzbuzz`, `list_stats`,
+  `order_merge` (by one token) and `primes`; Chinese is cheaper on the
+  debug/modify tasks, `odd_squares`, `reverse_string` and `vowels`.
+- Model generation is faster for Chinese (3.23s vs 3.37s); wall time is
+  slightly higher (6.61s vs 6.09s) because the Dyan compile step is included.
+- No reasoning tokens were billed; the `no-think` variant reports zero.
+- This is **template-assisted**. Skeletons provide signatures, `main`, and
+  hints for seven implement tasks. Do not present the $0.000180 number as a
+  from-scratch result; the from-scratch path is the $0.00020 row.
+
+### Tests and dashboard
+
+`cargo test --workspace` passes 44 tests. The mock pipeline passes 40/40
+(10 tasks × 3 Dyan variants + Rust baseline), 1.00 attempts/run.
+
+`docs/benchmark.html` was generated from
+`docs/benchmarks/final-compact2.jsonl`; it embeds
+40 records, provider `agent`, model `opencode-go/deepseek-v4.1-flash#no-think`,
+the agent-session provenance banner, and no external HTTP references.
+
+### Caveats
+
+- Two seeds, one model, one task suite. The gap is ~1% in tokens and ~2% in
+  cost; treat it as a small, reproducible-in-this-suite win, not a universal
+  language verdict.
+- The template-assisted and from-scratch numbers must be labeled separately.
+- The Rust baseline uses the standard Rust prompt, not a skeleton; a fully
+  optimized Rust template could be cheaper still.
+- Wall time includes `rustc`; cost estimates are off-peak and do not model
+  billing rounding.
+- The live no-think subagent test passed 2/2 first try with `设`/`印`, no
+  friction, but its session cost was higher than the tools-disabled benchmark
+  because tool/system overhead dominates. Use the tools-disabled path for
+  cost-sensitive generation.

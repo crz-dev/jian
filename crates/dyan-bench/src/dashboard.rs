@@ -284,6 +284,9 @@ function init() {
   const banner = document.getElementById("provenance");
   if (META.provider === "mock") {
     banner.textContent = "Mock data: these runs use checked-in fixtures. This page validates the pipeline and is not a model benchmark.";
+  } else if (META.provider === "agent") {
+    banner.className = "banner live";
+    banner.textContent = "Agent session data from OpenCode, read from the local session database: real DeepSeek tokens; input includes cache reads and output includes reasoning. Time is session duration, not only generation; cost is estimated at list prices, not billed usage. Dyan zh runs in the final benchmark may use task skeletons; see RESULTS.md section 11.";
   } else {
     banner.className = "banner live";
     banner.textContent = `Live API results from ${META.model}. Cost is estimated from the configured token prices.`;
@@ -362,5 +365,11 @@ mod tests {
         assert!(html.contains("\"provider\":\"api\""));
         assert!(html.contains("\"model\":\"model-x\""));
         assert!(html.contains("Live API results"));
+    }
+
+    #[test]
+    fn dashboard_marks_agent_sessions() {
+        let html = render(&[record()], "agent", "model-x");
+        assert!(html.contains("Agent session data"));
     }
 }

@@ -1,4 +1,0 @@
-fn main() {
-  print(len(char_at("abc", 99)));
-  print(char_at("abc", 99) == "");
-}

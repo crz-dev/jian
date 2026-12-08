@@ -1,5 +1,0 @@
-fn main() {
-  let total: int = 0;
-  total = total + 1;
-  print(total);
-}

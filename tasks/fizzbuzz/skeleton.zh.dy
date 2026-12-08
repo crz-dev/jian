@@ -1,0 +1,9 @@
+函 classify(n: 整) -> 串 {
+  // fill: FizzBuzz for 15, Fizz for 3, Buzz for 5, else 转串(n)
+}
+
+函 main() {
+  逐 i 于 1..=20 {
+    印 classify(i);
+  }
+}

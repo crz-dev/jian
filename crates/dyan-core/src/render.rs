@@ -94,19 +94,23 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
             init,
         } => {
             out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::Let));
-            out.push(' ');
-            if *mutable {
-                out.push_str(kw(variant, Keyword::Mut));
-                out.push(' ');
+            if *mutable && variant.compact {
+                out.push_str("设");
+            } else {
+                out.push_str(kw(variant, Keyword::Let));
+                if *mutable {
+                    out.push(' ');
+                    out.push_str(kw(variant, Keyword::Mut));
+                }
             }
+            out.push(' ');
             out.push_str(name);
-            out.push_str(": ");
-            let resolved = match ann {
-                Some(t) => t.clone(),
-                None => checked.expr_type(init),
-            };
-            out.push_str(&ty(variant, &resolved));
+            // Keep the author's choice: an omitted annotation stays omitted, so
+            // `dyan fmt` does not add type tokens the model did not write.
+            if let Some(t) = ann {
+                out.push_str(": ");
+                out.push_str(&ty(variant, t));
+            }
             out.push_str(" = ");
             out.push_str(&expr(variant, init));
             out.push_str(";\n");
@@ -200,9 +204,15 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
         StmtKind::Print(value) => {
             out.push_str(&pad);
             out.push_str(kw(variant, Keyword::Print));
-            out.push('(');
-            out.push_str(&expr(variant, value));
-            out.push_str(");\n");
+            if variant.compact {
+                out.push(' ');
+                out.push_str(&expr(variant, value));
+            } else {
+                out.push('(');
+                out.push_str(&expr(variant, value));
+                out.push(')');
+            }
+            out.push_str(";\n");
         }
         StmtKind::ExprStmt(e) => {
             out.push_str(&pad);
@@ -299,7 +309,8 @@ fn expr(variant: &Variant, e: &Expr) -> String {
             expr(variant, r)
         ),
         ExprKind::Call(name, args) => {
-            let mut s = format!("{name}(");
+            let spelling = crate::lang::builtin_spell(variant, name);
+            let mut s = format!("{spelling}(");
             for (i, a) in args.iter().enumerate() {
                 if i > 0 {
                     s.push_str(", ");

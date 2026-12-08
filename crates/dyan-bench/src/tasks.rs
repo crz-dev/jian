@@ -15,6 +15,9 @@ pub struct Task {
     /// Plain Rust baseline starting code and solution, used by the `rust` target.
     pub rust_start: Option<String>,
     pub rust_fixture: Option<String>,
+    /// Optional Chinese template used by the compact prompt. Comments in the
+    /// template are hints the model fills in.
+    pub skeleton_zh: Option<String>,
     pub max_attempts: u32,
     pub timeout_ms: u64,
 }
@@ -120,6 +123,16 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         None
     };
 
+    let skeleton_path = dir.join("skeleton.zh.dy");
+    let skeleton_zh = if skeleton_path.exists() {
+        Some(
+            fs::read_to_string(&skeleton_path)
+                .map_err(|e| format!("cannot read {}: {e}", skeleton_path.display()))?,
+        )
+    } else {
+        None
+    };
+
     Ok(Task {
         id,
         title,
@@ -130,6 +143,7 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         fixture,
         rust_start,
         rust_fixture,
+        skeleton_zh,
         max_attempts: json.get("max_attempts").and_then(Json::as_u64).unwrap_or(2) as u32,
         timeout_ms: json
             .get("timeout_ms")

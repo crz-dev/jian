@@ -228,6 +228,26 @@ impl Lexer {
                 continue;
             }
 
+            let compact_mut_word = raw == '设'
+                && !self
+                    .peek(1)
+                    .map(|c| c == '_' || c.is_alphanumeric())
+                    .unwrap_or(false);
+            if compact_mut_word {
+                // `设` is a one-token spelling of `令 变` when it stands alone.
+                // An identifier such as `设备` must stay an identifier.
+                self.bump();
+                tokens.push(Token {
+                    tok: Tok::Kw(Keyword::Let),
+                    span,
+                });
+                tokens.push(Token {
+                    tok: Tok::Kw(Keyword::Mut),
+                    span,
+                });
+                continue;
+            }
+
             if raw == '_' || raw.is_alphabetic() {
                 let word = self.read_ident();
                 let tok = match lang::lookup(&word) {

@@ -4,6 +4,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use crate::json::{escape, Json};
+use crate::opencode::{self, AgentConfig};
 use crate::target::Target;
 use crate::tasks::Task;
 
@@ -23,6 +24,8 @@ pub enum Provider {
         fail_first: bool,
     },
     Api(ApiConfig),
+    /// Runs `opencode run` with tools disabled, using the local OpenCode login.
+    Agent(AgentConfig),
 }
 
 pub struct Generation {
@@ -37,6 +40,7 @@ impl Provider {
         match self {
             Provider::Mock { .. } => "mock",
             Provider::Api(_) => "api",
+            Provider::Agent(_) => "agent",
         }
     }
 
@@ -44,19 +48,16 @@ impl Provider {
         match self {
             Provider::Mock { .. } => "fixture",
             Provider::Api(c) => &c.model,
+            Provider::Agent(c) => &c.model,
         }
     }
 
     pub fn cost(&self, input_tokens: u64, output_tokens: u64) -> Option<f64> {
-        let Provider::Api(c) = self else {
-            return None;
-        };
-        if c.price_in.is_none() && c.price_out.is_none() {
-            return None;
+        match self {
+            Provider::Api(c) => price_cost(c.price_in, c.price_out, input_tokens, output_tokens),
+            Provider::Agent(c) => opencode::cost(c, input_tokens, output_tokens),
+            Provider::Mock { .. } => None,
         }
-        let pin = c.price_in.unwrap_or(0.0);
-        let pout = c.price_out.unwrap_or(0.0);
-        Some((input_tokens as f64 * pin + output_tokens as f64 * pout) / 1_000_000.0)
     }
 
     pub fn generate(
@@ -114,8 +115,23 @@ impl Provider {
                 })
             }
             Provider::Api(cfg) => generate_api(cfg, prompt, work, tag),
+            Provider::Agent(cfg) => opencode::generate(cfg, prompt, work, tag),
         }
     }
+}
+
+fn price_cost(
+    price_in: Option<f64>,
+    price_out: Option<f64>,
+    input_tokens: u64,
+    output_tokens: u64,
+) -> Option<f64> {
+    if price_in.is_none() && price_out.is_none() {
+        return None;
+    }
+    let pin = price_in.unwrap_or(0.0);
+    let pout = price_out.unwrap_or(0.0);
+    Some((input_tokens as f64 * pin + output_tokens as f64 * pout) / 1_000_000.0)
 }
 
 fn generate_api(
@@ -265,5 +281,29 @@ mod tests {
     #[test]
     fn keeps_plain_reply() {
         assert_eq!(extract_code("  fn main() {}\n"), "fn main() {}");
+    }
+
+    #[test]
+    fn agent_provider_reports_label_model_and_cost() {
+        let provider = Provider::Agent(AgentConfig {
+            model: "opencode-go/deepseek-v4.1-flash".to_string(),
+            price_in: Some(1.0),
+            price_out: Some(2.0),
+            timeout_ms: 1000,
+        });
+        assert_eq!(provider.label(), "agent");
+        assert_eq!(provider.model(), "opencode-go/deepseek-v4.1-flash");
+        let cost = provider.cost(1_000_000, 1_000_000).unwrap();
+        assert!((cost - 3.0).abs() < 1e-9);
+        assert_eq!(
+            Provider::Agent(AgentConfig {
+                model: "m".to_string(),
+                price_in: None,
+                price_out: None,
+                timeout_ms: 1000,
+            })
+            .cost(10, 10),
+            None
+        );
     }
 }

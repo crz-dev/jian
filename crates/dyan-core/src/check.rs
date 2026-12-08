@@ -93,7 +93,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         }
     }
     for f in &module.fns {
-        if matches!(f.name.as_str(), "len" | "to_string" | "char_at" | "push") {
+        if crate::lang::is_builtin(&f.name) {
             checker.error(
                 f.span,
                 format!("`{}` is a builtin and cannot be redefined", f.name),

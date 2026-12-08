@@ -256,6 +256,7 @@ mod tests {
             fixture: None,
             rust_start: None,
             rust_fixture: None,
+            skeleton_zh: None,
             max_attempts: 1,
             timeout_ms: 5000,
         }

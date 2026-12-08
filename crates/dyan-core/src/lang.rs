@@ -30,6 +30,9 @@ pub enum Keyword {
 pub struct Variant {
     pub id: &'static str,
     pub label: &'static str,
+    /// Prefer the compact surface: one-keyword `设` for `let mut` and
+    /// parenthesis-free `印 expr;`. The long forms remain accepted.
+    pub compact: bool,
     pub keywords: &'static [(Keyword, &'static str)],
 }
 
@@ -46,6 +49,7 @@ impl Variant {
 pub const EN: Variant = Variant {
     id: "en",
     label: "English keywords",
+    compact: false,
     keywords: &[
         (Keyword::Fn, "fn"),
         (Keyword::Let, "let"),
@@ -71,6 +75,7 @@ pub const EN: Variant = Variant {
 pub const ZH: Variant = Variant {
     id: "zh",
     label: "Chinese keywords",
+    compact: true,
     keywords: &[
         (Keyword::Fn, "函"),
         (Keyword::Let, "令"),
@@ -99,6 +104,7 @@ pub const ZH: Variant = Variant {
 pub const HYBRID: Variant = Variant {
     id: "hy",
     label: "Hybrid keywords",
+    compact: false,
     keywords: &[
         (Keyword::Fn, "fn"),
         (Keyword::Let, "let"),
@@ -129,6 +135,37 @@ pub fn variant(id: &str) -> Option<&'static Variant> {
     variants().iter().copied().find(|v| v.id == id)
 }
 
+/// Builtins are plain function names, not keywords. Chinese offers short
+/// aliases so a Chinese program does not have to switch scripts for `push`,
+/// `len`, `char_at` and `to_string`. English spellings stay valid everywhere.
+pub fn canonical_builtin(word: &str) -> Option<&'static str> {
+    match word {
+        "push" | "推" => Some("push"),
+        "len" | "长" => Some("len"),
+        "char_at" | "字" => Some("char_at"),
+        "to_string" | "转串" => Some("to_string"),
+        _ => None,
+    }
+}
+
+pub fn is_builtin(word: &str) -> bool {
+    canonical_builtin(word).is_some()
+}
+
+/// Spelling the formatter and prompt should use for a canonical builtin name.
+pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
+    if variant.id == "zh" {
+        match canonical {
+            "push" => return "推".to_string(),
+            "len" => return "长".to_string(),
+            "char_at" => return "字".to_string(),
+            "to_string" => return "转串".to_string(),
+            _ => {}
+        }
+    }
+    canonical.to_string()
+}
+
 /// Resolve a word against all variants. Exact, whole-token matching only.
 pub fn lookup(word: &str) -> Option<Keyword> {
     for v in variants() {
@@ -141,8 +178,14 @@ pub fn lookup(word: &str) -> Option<Keyword> {
     None
 }
 
+/// `设` is a compact spelling of `令 变`. The lexer expands it into the two
+/// canonical tokens, so the parser, checker and IR never see a new construct.
+pub fn is_compact_mut(word: &str) -> bool {
+    word == "设"
+}
+
 /// True if the word is reserved in any variant. Reserved words cannot be
 /// identifiers, which keeps the union grammar unambiguous.
 pub fn is_reserved(word: &str) -> bool {
-    lookup(word).is_some()
+    lookup(word).is_some() || is_compact_mut(word)
 }

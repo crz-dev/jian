@@ -174,6 +174,76 @@ fn type_errors_are_reported() {
 }
 
 #[test]
+fn chinese_builtin_aliases_share_english_ir_and_formatter() {
+    let en = compile(
+        "fn main() { let mut xs = [1]; push(xs, 2); print(len(xs)); print(char_at(\"ab\", 1)); print(to_string(3)); }",
+    )
+    .unwrap();
+    let zh = compile(
+        "函 main() { 令 变 xs = [1]; 推(xs, 2); 印(长(xs)); 印(字(\"ab\", 1)); 印(转串(3)); }",
+    )
+    .unwrap();
+    assert_eq!(en.ir, zh.ir);
+
+    let rendered = render::render_module(&zh.checked, &lang::ZH);
+    assert!(rendered.contains("推("), "{rendered}");
+    assert!(rendered.contains("长("), "{rendered}");
+    assert!(rendered.contains("字("), "{rendered}");
+    assert!(rendered.contains("转串("), "{rendered}");
+    assert!(!rendered.contains("push("), "{rendered}");
+    assert_eq!(compile(&rendered).unwrap().ir, zh.ir);
+
+    // English builtins stay valid inside Chinese source.
+    let mixed = compile("函 main() { 令 变 xs = [1]; push(xs, 2); 印(len(xs)); }").unwrap();
+    let same = compile("fn main() { let mut xs = [1]; push(xs, 2); print(len(xs)); }").unwrap();
+    assert_eq!(mixed.ir, same.ir);
+}
+
+#[test]
+fn compact_zh_mut_and_print_forms_round_trip() {
+    let with_parens = compile("函 main() { 设 xs = [1]; 印(xs); }").unwrap();
+    let without = compile("函 main() { 令 变 xs = [1]; 印 xs; }").unwrap();
+    assert_eq!(with_parens.ir, without.ir);
+
+    let zh = render::render_module(&with_parens.checked, &lang::ZH);
+    assert!(zh.contains("设 xs ="), "{zh}");
+    assert!(!zh.contains("令 变"), "{zh}");
+    assert!(zh.contains("印 xs;"), "{zh}");
+    assert!(!zh.contains("印(xs);"), "{zh}");
+    assert_eq!(compile(&zh).unwrap().ir, with_parens.ir);
+
+    // The English surface keeps the long forms.
+    let en = render::render_module(&with_parens.checked, &lang::EN);
+    assert!(en.contains("let mut xs ="), "{en}");
+    assert!(en.contains("print(xs);"), "{en}");
+    assert_eq!(compile(&en).unwrap().ir, with_parens.ir);
+}
+
+#[test]
+fn compact_mut_word_is_standalone_only() {
+    // `设` at the start of a longer identifier must remain an identifier.
+    compile("fn main() { let 设备 = 1; print(设备); }").unwrap();
+    let compiled = compile("函 main() { 设 x = 0; x = x + 1; 印 x; }").unwrap();
+    assert!(render::render_module(&compiled.checked, &lang::ZH).contains("设 x ="));
+}
+
+#[test]
+fn formatter_preserves_omitted_type_annotations() {
+    let compiled =
+        compile("fn main() { let x = 1; let mut xs = [1]; print(x + len(xs)); }").unwrap();
+    for v in dyan_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        assert!(!rendered.contains(": int"), "{rendered}");
+        assert_eq!(
+            compile(&rendered).unwrap().ir,
+            compiled.ir,
+            "inferred-let round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
 fn immutable_assignment_is_rejected() {
     let errs = compile("fn main() { let x: int = 1; x = 2; print(x); }").unwrap_err();
     assert!(errs[0].message.contains("immutable"));

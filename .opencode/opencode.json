@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "opencode-go": {
+      "models": {
+        "deepseek-v4.1-flash": {
+          "variants": [
+            {
+              "id": "no-think",
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

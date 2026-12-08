@@ -1,5 +1,6 @@
 mod dashboard;
 mod json;
+mod opencode;
 mod prompt;
 mod provider;
 mod report;
@@ -31,7 +32,7 @@ Options:
   --tasks DIR            Task directory (default: tasks)
   --variants LIST        Comma list: en,zh,hy (default: en,zh,hy)
   --runs N               Repetitions per task/variant (default: 1)
-  --provider NAME        mock | api (default: mock)
+  --provider NAME        mock | api | agent (default: mock)
   --model NAME           API model id (default: $DYAN_BENCH_MODEL or deepseek-v4.1-flash)
   --base-url URL         OpenAI-compatible base (default: $DYAN_BASE_URL or https://api.deepseek.com)
   --price-in USD         Input price per 1M tokens (default: $DYAN_PRICE_INPUT)
@@ -39,7 +40,12 @@ Options:
   --max-attempts N       Override per-task repair budget
   --mock-fail-first      Mock only: force attempt 1 to fail (tests repair path)
   --baseline rust        Also run a plain-Rust baseline for every task
+  --compact-prompt       Use the short Dyan prompt (default)
+  --full-prompt          Use the long Dyan prompt
+  --no-skeleton          Ignore task skeletons (measure from-scratch prompt)
+  --no-think             Agent provider: disable DeepSeek thinking
   --dashboard PATH       Write an interactive HTML dashboard after the run
+  --from-jsonl PATH      Build a dashboard from existing results instead of running
   --out DIR              Results directory (default: bench/results)
   --work DIR             Generated-code directory (default: bench/work)
   -h, --help
@@ -47,6 +53,10 @@ Options:
 API keys are read only from the environment: DYAN_API_KEY or DEEPSEEK_API_KEY.
 The mock provider renders checked-in fixtures; it validates the harness and is
 not a model benchmark.
+
+The agent provider shells out to `opencode run` with all tools disabled, so it
+uses the local OpenCode login instead of an API key. If --model has no provider
+prefix, `opencode-go/` is assumed.
 ";
 
 struct Options {
@@ -61,7 +71,11 @@ struct Options {
     max_attempts: Option<u32>,
     mock_fail_first: bool,
     baseline_rust: bool,
+    compact_prompt: bool,
+    no_skeleton: bool,
+    no_think: bool,
     dashboard: Option<PathBuf>,
+    from_jsonl: Option<PathBuf>,
     out: PathBuf,
     work: PathBuf,
 }
@@ -78,6 +92,26 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let opts = parse_args()?;
+
+    if let Some(from) = &opts.from_jsonl {
+        let records = report::load_jsonl(from)?;
+        let path = opts
+            .dashboard
+            .as_ref()
+            .ok_or("--from-jsonl needs --dashboard PATH")?;
+        let provider = records
+            .first()
+            .map(|r| r.provider.clone())
+            .unwrap_or_else(|| "unknown".to_string());
+        let model = records
+            .first()
+            .map(|r| r.model.clone())
+            .unwrap_or_else(|| "unknown".to_string());
+        write_dashboard(path, &records, &provider, &model)?;
+        println!("dashboard: {}", path.display());
+        return Ok(());
+    }
+
     let tasks = tasks::load_all(&opts.tasks)?;
 
     let mut variants: Vec<&'static Variant> = Vec::new();
@@ -153,14 +187,7 @@ fn run() -> Result<(), String> {
         .map_err(|e| format!("cannot write {}: {e}", md_path.display()))?;
 
     if let Some(path) = &opts.dashboard {
-        let html = dashboard::render(&records, provider.label(), provider.model());
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-            }
-        }
-        fs::write(path, html).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        write_dashboard(path, &records, provider.label(), provider.model())?;
     }
 
     println!("\n{summary}");
@@ -170,6 +197,22 @@ fn run() -> Result<(), String> {
         println!("dashboard: {}", path.display());
     }
     Ok(())
+}
+
+fn write_dashboard(
+    path: &Path,
+    records: &[Record],
+    provider: &str,
+    model: &str,
+) -> Result<(), String> {
+    let html = dashboard::render(records, provider, model);
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+    }
+    fs::write(path, html).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 fn build_provider(opts: &Options) -> Result<Provider, String> {
@@ -195,7 +238,25 @@ fn build_provider(opts: &Options) -> Result<Provider, String> {
                 price_out: opts.price_out,
             }))
         }
-        other => Err(format!("unknown provider `{other}` (expected mock or api)")),
+        "agent" | "opencode" => {
+            let mut model = if opts.model.contains('/') {
+                opts.model.clone()
+            } else {
+                format!("opencode-go/{}", opts.model)
+            };
+            if opts.no_think && !model.contains('#') {
+                model.push_str("#no-think");
+            }
+            Ok(Provider::Agent(opencode::AgentConfig {
+                model,
+                price_in: opts.price_in,
+                price_out: opts.price_out,
+                timeout_ms: 300_000,
+            }))
+        }
+        other => Err(format!(
+            "unknown provider `{other}` (expected mock, api, or agent)"
+        )),
     }
 }
 
@@ -218,7 +279,7 @@ fn run_once(
     let mut transport_error: Option<String> = None;
     let mut exec = None;
 
-    let mut prompt = prompt::initial(task, target);
+    let mut prompt = prompt::initial(task, target, opts.compact_prompt, opts.no_skeleton);
     for attempt in 1..=max_attempts {
         attempts = attempt;
         let dir = work_root
@@ -269,6 +330,7 @@ fn run_once(
                 target,
                 &generation.code,
                 last_failure.as_deref().unwrap_or("unknown failure"),
+                opts.compact_prompt,
             );
         }
     }
@@ -321,7 +383,11 @@ fn parse_args() -> Result<Options, String> {
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false),
         baseline_rust: false,
+        compact_prompt: true,
+        no_skeleton: false,
+        no_think: false,
         dashboard: None,
+        from_jsonl: None,
         out: PathBuf::from("bench/results"),
         work: PathBuf::from("bench/work"),
     };
@@ -357,6 +423,10 @@ fn parse_args() -> Result<Options, String> {
             "--price-out" => opts.price_out = Some(parse_price("--price-out", &value()?)?),
             "--max-attempts" => opts.max_attempts = Some(parse_u32("--max-attempts", &value()?)?),
             "--mock-fail-first" => opts.mock_fail_first = true,
+            "--compact-prompt" => opts.compact_prompt = true,
+            "--full-prompt" => opts.compact_prompt = false,
+            "--no-skeleton" => opts.no_skeleton = true,
+            "--no-think" => opts.no_think = true,
             "--baseline" => {
                 let v = value()?;
                 if v != "rust" {
@@ -365,6 +435,7 @@ fn parse_args() -> Result<Options, String> {
                 opts.baseline_rust = true;
             }
             "--dashboard" => opts.dashboard = Some(PathBuf::from(value()?)),
+            "--from-jsonl" => opts.from_jsonl = Some(PathBuf::from(value()?)),
             "--out" => opts.out = PathBuf::from(value()?),
             "--work" => opts.work = PathBuf::from(value()?),
             other => return Err(format!("unknown argument `{other}` (try --help)")),

@@ -1,5 +1,0 @@
-fn main() {
-  let c: string = "a";
-  print(c == "a");
-  print(len("hello"));
-}

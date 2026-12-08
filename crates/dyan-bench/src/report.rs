@@ -1,4 +1,6 @@
-use crate::json::escape;
+use crate::json::{escape, Json};
+use std::fs;
+use std::path::Path;
 
 #[derive(Clone, Debug)]
 pub struct Record {
@@ -61,6 +63,81 @@ impl Record {
     pub fn json_line(&self) -> String {
         self.json_object()
     }
+
+    pub fn from_json(v: &Json) -> Result<Record, String> {
+        fn req_str(v: &Json, k: &str) -> Result<String, String> {
+            v.get(k)
+                .and_then(Json::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| format!("missing string field `{k}`"))
+        }
+        fn req_u64(v: &Json, k: &str) -> Result<u64, String> {
+            v.get(k)
+                .and_then(Json::as_u64)
+                .ok_or_else(|| format!("missing integer field `{k}`"))
+        }
+        let success = v
+            .get("success")
+            .and_then(Json::as_bool)
+            .ok_or("missing boolean field `success`")?;
+        let error = match v.get("error") {
+            Some(Json::Null) | None => None,
+            Some(Json::Str(s)) => Some(s.clone()),
+            _ => return Err("`error` must be a string or null".to_string()),
+        };
+        let cost_usd = match v.get("cost_usd") {
+            Some(Json::Null) | None => None,
+            Some(Json::Num(_)) => v.get("cost_usd").and_then(Json::as_f64),
+            _ => return Err("`cost_usd` must be a number or null".to_string()),
+        };
+        Ok(Record {
+            task: req_str(v, "task")?,
+            kind: v
+                .get("kind")
+                .and_then(Json::as_str)
+                .unwrap_or("implement")
+                .to_string(),
+            variant: req_str(v, "variant")?,
+            run: req_u64(v, "run")? as u32,
+            provider: req_str(v, "provider")?,
+            model: req_str(v, "model")?,
+            success,
+            compile_ok: v
+                .get("compile_ok")
+                .and_then(Json::as_bool)
+                .unwrap_or(success),
+            rustc_ok: v.get("rustc_ok").and_then(Json::as_bool).unwrap_or(success),
+            tests_ok: v.get("tests_ok").and_then(Json::as_bool).unwrap_or(success),
+            attempts: req_u64(v, "attempts")? as u32,
+            input_tokens: req_u64(v, "input_tokens")?,
+            output_tokens: req_u64(v, "output_tokens")?,
+            cost_usd,
+            elapsed_ms: req_u64(v, "elapsed_ms")? as u128,
+            generation_ms: v.get("generation_ms").and_then(Json::as_u64).unwrap_or(0) as u128,
+            error,
+        })
+    }
+}
+
+/// Load benchmark records from the JSONL format written by `dyan-bench`.
+pub fn load_jsonl(path: &Path) -> Result<Vec<Record>, String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut records = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let json = Json::parse(line).map_err(|e| format!("{}:{}: {e}", path.display(), i + 1))?;
+        let record =
+            Record::from_json(&json).map_err(|e| format!("{}:{}: {e}", path.display(), i + 1))?;
+        records.push(record);
+    }
+    if records.is_empty() {
+        return Err(format!("{} contains no records", path.display()));
+    }
+    Ok(records)
 }
 
 struct Stats {

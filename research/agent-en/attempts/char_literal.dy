@@ -1,4 +1,0 @@
-fn main() {
-  let s: string = "abc";
-  print('a');
-}

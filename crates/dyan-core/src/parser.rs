@@ -333,9 +333,9 @@ impl<'a> Parser<'a> {
             }
             Tok::Kw(Keyword::Print) => {
                 self.bump();
-                self.expect(Punct::LParen)?;
+                // `印 x;` and `印(x);` are both accepted. The expression
+                // parser already handles the parenthesized primary form.
                 let value = self.parse_expr()?;
-                self.expect(Punct::RParen)?;
                 self.expect(Punct::Semi)?;
                 Ok(Stmt {
                     kind: StmtKind::Print(value),
@@ -491,7 +491,12 @@ impl<'a> Parser<'a> {
                         }
                     }
                     self.expect(Punct::RParen)?;
-                    Ok(self.new_expr(ExprKind::Call(name, args), span))
+                    // Builtin aliases normalize to the canonical English name so
+                    // the AST, checker and IR stay variant-independent.
+                    let canonical = crate::lang::canonical_builtin(&name)
+                        .map(str::to_string)
+                        .unwrap_or(name);
+                    Ok(self.new_expr(ExprKind::Call(canonical, args), span))
                 } else if self.at(Punct::LBrace) && self.looks_like_struct_literal() {
                     self.parse_struct_literal(name, span)
                 } else {

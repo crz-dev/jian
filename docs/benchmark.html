@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dyan benchmark</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #17191d;
+    --muted: #656b76;
+    --line: #dde1e7;
+    --en: #2f6fed;
+    --zh: #d14545;
+    --hy: #7a4bd0;
+    --rust: #b46b13;
+    --ok: #18794e;
+    --bad: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: -0.02em; }
+  h2 { margin: 32px 0 12px; font-size: 18px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .banner {
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+    background: #fff8e6; color: #6b4b00; margin: 18px 0;
+  }
+  .banner.live { background: #eaf7ef; color: #14532d; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .card .v { font-size: 24px; font-weight: 650; margin-top: 4px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--panel);
+          border: 1px solid var(--line); border-radius: 999px; padding: 6px 11px; cursor: pointer; }
+  select, button {
+    font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 10px;
+  }
+  button { cursor: pointer; }
+  button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .bars { display: grid; gap: 12px; }
+  .bar-row { display: grid; grid-template-columns: 56px 1fr 96px; gap: 12px; align-items: center; }
+  .bar-label { font-weight: 600; }
+  .bar-track { background: #eef0f4; border-radius: 7px; height: 20px; overflow: hidden; }
+  .bar-fill { height: 100%; min-width: 2px; border-radius: 7px; transition: width .2s ease; }
+  .bar-fill.en { background: var(--en); } .bar-fill.zh { background: var(--zh); }
+  .bar-fill.hy { background: var(--hy); } .bar-fill.rust { background: var(--rust); }
+  .bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--bad); font-weight: 600; }
+  .failures { margin: 0; padding-left: 20px; }
+  .failures li { margin: 8px 0; color: var(--muted); }
+  .failures code { color: var(--ink); }
+  .foot { color: var(--muted); font-size: 13px; margin-top: 30px; }
+  .empty { color: var(--muted); padding: 16px 0; }
+  a { color: var(--en); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dyan benchmark</h1>
+  <p class="sub"><span id="meta-model"></span> · generated <span id="meta-date"></span></p>
+  <div id="provenance" class="banner"></div>
+
+  <div class="cards" id="cards"></div>
+
+  <h2>Variant comparison</h2>
+  <div class="controls">
+    <label>Task <select id="task-select"><option value="all">All tasks</option></select></label>
+    <span id="variant-chips"></span>
+  </div>
+  <div class="controls" id="metric-buttons"></div>
+  <div class="panel">
+    <div class="bars" id="bars"></div>
+    <div class="empty" id="bars-empty" hidden>No runs match these filters.</div>
+  </div>
+
+  <h2>Per-task results</h2>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Task</th><th>Variant</th><th class="num">Runs</th><th class="num">Pass</th><th class="num">Pass@1</th><th class="num">Attempts</th><th class="num">Tokens/run</th><th class="num">Time/run</th></tr></thead>
+      <tbody id="task-rows"></tbody>
+    </table>
+    <div class="empty" id="table-empty" hidden>No runs match these filters.</div>
+  </div>
+
+  <h2>Failures</h2>
+  <div class="panel">
+    <ul class="failures" id="failures"></ul>
+    <div class="empty" id="failures-empty" hidden>No failures in the current selection.</div>
+  </div>
+
+  <p class="foot">
+    <a id="download" download="dyan-benchmark.json">Download embedded data (JSON)</a>.
+    Raw source, generated Rust and stdout stay in the work directory for inspection.
+  </p>
+</main>
+
+<script id="dyan-data" type="application/json">{"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","generated":1796693523,"records":[{"task":"debug_list_max","kind":"debug","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":882,"output_tokens":73,"cost_usd":0.00017610,"elapsed_ms":10250,"generation_ms":3678,"error":null},{"task":"debug_list_max","kind":"debug","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":882,"output_tokens":75,"cost_usd":0.00017730,"elapsed_ms":7790,"generation_ms":3583,"error":null},{"task":"debug_list_max","kind":"debug","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":922,"output_tokens":74,"cost_usd":0.00018270,"elapsed_ms":4730,"generation_ms":3377,"error":null},{"task":"debug_list_max","kind":"debug","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":922,"output_tokens":74,"cost_usd":0.00018270,"elapsed_ms":5620,"generation_ms":3228,"error":null},{"task":"debug_sum","kind":"debug","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":865,"output_tokens":61,"cost_usd":0.00016635,"elapsed_ms":6380,"generation_ms":3232,"error":null},{"task":"debug_sum","kind":"debug","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":865,"output_tokens":61,"cost_usd":0.00016635,"elapsed_ms":4175,"generation_ms":3027,"error":null},{"task":"debug_sum","kind":"debug","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":900,"output_tokens":57,"cost_usd":0.00016920,"elapsed_ms":5466,"generation_ms":3733,"error":null},{"task":"debug_sum","kind":"debug","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":900,"output_tokens":61,"cost_usd":0.00017160,"elapsed_ms":5685,"generation_ms":3230,"error":null},{"task":"fizzbuzz","kind":"implement","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":829,"output_tokens":114,"cost_usd":0.00019275,"elapsed_ms":7371,"generation_ms":3282,"error":null},{"task":"fizzbuzz","kind":"implement","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":829,"output_tokens":106,"cost_usd":0.00018795,"elapsed_ms":6193,"generation_ms":2876,"error":null},{"task":"fizzbuzz","kind":"implement","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":830,"output_tokens":83,"cost_usd":0.00017430,"elapsed_ms":8893,"generation_ms":2878,"error":null},{"task":"fizzbuzz","kind":"implement","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":830,"output_tokens":95,"cost_usd":0.00018150,"elapsed_ms":5329,"generation_ms":3229,"error":null},{"task":"list_stats","kind":"implement","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":852,"output_tokens":133,"cost_usd":0.00020760,"elapsed_ms":5122,"generation_ms":3180,"error":null},{"task":"list_stats","kind":"implement","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":852,"output_tokens":131,"cost_usd":0.00020640,"elapsed_ms":7535,"generation_ms":3530,"error":null},{"task":"list_stats","kind":"implement","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":842,"output_tokens":100,"cost_usd":0.00018630,"elapsed_ms":4278,"generation_ms":2928,"error":null},{"task":"list_stats","kind":"implement","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":842,"output_tokens":144,"cost_usd":0.00021270,"elapsed_ms":4892,"generation_ms":3579,"error":null},{"task":"modify_squares","kind":"modify","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":832,"output_tokens":46,"cost_usd":0.00015240,"elapsed_ms":4735,"generation_ms":2726,"error":null},{"task":"modify_squares","kind":"modify","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":832,"output_tokens":44,"cost_usd":0.00015120,"elapsed_ms":7709,"generation_ms":2829,"error":null},{"task":"modify_squares","kind":"modify","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":868,"output_tokens":40,"cost_usd":0.00015420,"elapsed_ms":6626,"generation_ms":2728,"error":null},{"task":"modify_squares","kind":"modify","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":868,"output_tokens":40,"cost_usd":0.00015420,"elapsed_ms":5374,"generation_ms":2574,"error":null},{"task":"odd_squares","kind":"implement","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":814,"output_tokens":51,"cost_usd":0.00015270,"elapsed_ms":3614,"generation_ms":2375,"error":null},{"task":"odd_squares","kind":"implement","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":814,"output_tokens":53,"cost_usd":0.00015390,"elapsed_ms":4535,"generation_ms":2726,"error":null},{"task":"odd_squares","kind":"implement","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":831,"output_tokens":63,"cost_usd":0.00016245,"elapsed_ms":7554,"generation_ms":2877,"error":null},{"task":"odd_squares","kind":"implement","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":831,"output_tokens":57,"cost_usd":0.00015885,"elapsed_ms":6054,"generation_ms":3228,"error":null},{"task":"order_merge","kind":"implement","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":864,"output_tokens":129,"cost_usd":0.00020700,"elapsed_ms":7064,"generation_ms":4483,"error":null},{"task":"order_merge","kind":"implement","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":864,"output_tokens":109,"cost_usd":0.00019500,"elapsed_ms":5919,"generation_ms":2928,"error":null},{"task":"order_merge","kind":"implement","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":860,"output_tokens":122,"cost_usd":0.00020220,"elapsed_ms":8184,"generation_ms":3835,"error":null},{"task":"order_merge","kind":"implement","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":860,"output_tokens":122,"cost_usd":0.00020220,"elapsed_ms":6161,"generation_ms":3381,"error":null},{"task":"primes","kind":"implement","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":877,"output_tokens":114,"cost_usd":0.00019995,"elapsed_ms":9820,"generation_ms":3465,"error":null},{"task":"primes","kind":"implement","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":877,"output_tokens":116,"cost_usd":0.00020115,"elapsed_ms":7585,"generation_ms":3582,"error":null},{"task":"primes","kind":"implement","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":812,"output_tokens":164,"cost_usd":0.00022020,"elapsed_ms":6495,"generation_ms":5087,"error":null},{"task":"primes","kind":"implement","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":812,"output_tokens":158,"cost_usd":0.00021660,"elapsed_ms":6620,"generation_ms":3881,"error":null},{"task":"reverse_string","kind":"implement","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":813,"output_tokens":51,"cost_usd":0.00015255,"elapsed_ms":8313,"generation_ms":3581,"error":null},{"task":"reverse_string","kind":"implement","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":813,"output_tokens":51,"cost_usd":0.00015255,"elapsed_ms":4529,"generation_ms":3334,"error":null},{"task":"reverse_string","kind":"implement","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":817,"output_tokens":60,"cost_usd":0.00015855,"elapsed_ms":4764,"generation_ms":3384,"error":null},{"task":"reverse_string","kind":"implement","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":817,"output_tokens":62,"cost_usd":0.00015975,"elapsed_ms":7148,"generation_ms":3327,"error":null},{"task":"vowels","kind":"implement","variant":"zh","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":875,"output_tokens":113,"cost_usd":0.00019905,"elapsed_ms":7280,"generation_ms":3328,"error":null},{"task":"vowels","kind":"implement","variant":"zh","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":875,"output_tokens":113,"cost_usd":0.00019905,"elapsed_ms":6274,"generation_ms":2928,"error":null},{"task":"vowels","kind":"implement","variant":"rust","run":1,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":857,"output_tokens":145,"cost_usd":0.00021555,"elapsed_ms":6606,"generation_ms":3630,"error":null},{"task":"vowels","kind":"implement","variant":"rust","run":2,"provider":"agent","model":"opencode-go/deepseek-v4.1-flash#no-think","success":true,"compile_ok":true,"rustc_ok":true,"tests_ok":true,"attempts":1,"input_tokens":857,"output_tokens":151,"cost_usd":0.00021915,"elapsed_ms":5284,"generation_ms":3329,"error":null}]}</script>
+<script>
+const META = JSON.parse(document.getElementById("dyan-data").textContent);
+const DATA = META.records;
+const ALL_VARIANTS = [...new Set(DATA.map(r => r.variant))];
+const ALL_TASKS = [...new Set(DATA.map(r => r.task))].sort();
+const state = { task: "all", metric: "pass", active: new Set(ALL_VARIANTS) };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = n => n === null || n === undefined ? "n/a" : (n * 100).toFixed(0) + "%";
+const int = n => n === null || n === undefined ? "n/a" : Math.round(n).toLocaleString();
+const money = n => n === null || n === undefined ? "n/a" : "$" + n.toFixed(n < 0.01 ? 6 : 4);
+const ms = n => n === null || n === undefined ? "n/a" : Math.round(n).toLocaleString() + "ms";
+
+function stats(rs) {
+  const runs = rs.length;
+  const successes = rs.filter(r => r.success).length;
+  const first = rs.filter(r => r.success && r.attempts === 1).length;
+  const duration = rs.reduce((a, r) => a + (r.elapsed_ms || 0), 0);
+  const gen = rs.reduce((a, r) => a + (r.generation_ms || 0), 0);
+  const attempts = rs.reduce((a, r) => a + (r.attempts || 0), 0);
+  const tokens = rs.reduce((a, r) => a + (r.input_tokens || 0) + (r.output_tokens || 0), 0);
+  const costs = rs.filter(r => r.cost_usd !== null && r.cost_usd !== undefined);
+  const costKnown = costs.length > 0;
+  const cost = costs.reduce((a, r) => a + r.cost_usd, 0);
+  return {
+    runs, successes, first, attempts, tokens, duration, gen,
+    passRate: runs ? successes / runs : null,
+    pass1: runs ? first / runs : null,
+    attemptsPerRun: runs ? attempts / runs : null,
+    tokensPerRun: runs ? tokens / runs : null,
+    timePerRun: runs ? duration / runs : null,
+    genPerRun: runs ? gen / runs : null,
+    costPerSuccess: costKnown && successes ? cost / successes : null,
+    costKnown
+  };
+}
+
+function filtered() {
+  return DATA.filter(r =>
+    (state.task === "all" || r.task === state.task) && state.active.has(r.variant)
+  );
+}
+
+function variantStats(rs) {
+  return ALL_VARIANTS.filter(v => state.active.has(v)).map(v => {
+    const s = stats(rs.filter(r => r.variant === v));
+    return { variant: v, ...s };
+  });
+}
+
+const METRICS = [
+  ["pass", "Pass rate"], ["pass1", "Pass@1"], ["tokens", "Tokens/run"],
+  ["cost", "Cost/success"], ["time", "Time/run"], ["attempts", "Attempts/run"]
+];
+
+function metricValue(s, metric) {
+  if (metric === "pass") return s.passRate === null ? null : s.passRate * 100;
+  if (metric === "pass1") return s.pass1 === null ? null : s.pass1 * 100;
+  if (metric === "tokens") return s.tokensPerRun;
+  if (metric === "cost") return s.costPerSuccess;
+  if (metric === "time") return s.timePerRun;
+  return s.attemptsPerRun;
+}
+
+function metricText(value, metric) {
+  if (value === null || value === undefined) return "n/a";
+  if (metric === "pass" || metric === "pass1") return value.toFixed(0) + "%";
+  if (metric === "cost") return money(value);
+  if (metric === "time") return ms(value);
+  if (metric === "attempts") return value.toFixed(2);
+  return int(value);
+}
+
+function renderSummary(rs) {
+  const s = stats(rs);
+  const cards = [
+    ["Runs", int(s.runs)],
+    ["Pass rate", pct(s.passRate)],
+    ["Pass@1", pct(s.pass1)],
+    ["Attempts/run", s.attemptsPerRun === null ? "n/a" : s.attemptsPerRun.toFixed(2)],
+    ["Tokens/run", int(s.tokensPerRun)],
+    ["Time/run", ms(s.timePerRun)],
+    ["Cost/success", s.costKnown ? money(s.costPerSuccess) : "n/a"]
+  ];
+  document.getElementById("cards").innerHTML = cards.map(([k, v]) =>
+    `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`
+  ).join("");
+}
+
+function renderBars(rs) {
+  const rows = variantStats(rs);
+  const values = rows.map(s => ({ s, value: metricValue(s, state.metric) }));
+  const numeric = values.map(v => v.value ?? 0);
+  const max = Math.max(1, ...numeric);
+  document.getElementById("bars").innerHTML = values.map(({s, value}) => {
+    const width = value === null ? 0 : (state.metric === "pass" || state.metric === "pass1")
+      ? Math.min(100, value) : Math.min(100, value / max * 100);
+    return `<div class="bar-row">
+      <div class="bar-label">${esc(s.variant)}</div>
+      <div class="bar-track"><div class="bar-fill ${esc(s.variant)}" style="width:${width}%"></div></div>
+      <div class="bar-value">${esc(metricText(value, state.metric))}</div>
+    </div>`;
+  }).join("");
+  document.getElementById("bars-empty").hidden = rows.length > 0;
+}
+
+function renderTable(rs) {
+  const tasks = [...new Set(rs.map(r => r.task))].sort();
+  const variants = ALL_VARIANTS.filter(v => state.active.has(v));
+  const rows = [];
+  for (const task of tasks) {
+    for (const variant of variants) {
+      const s = stats(rs.filter(r => r.task === task && r.variant === variant));
+      if (!s.runs) continue;
+      rows.push(`<tr>
+        <td>${esc(task)}</td><td>${esc(variant)}</td><td class="num">${s.runs}</td>
+        <td class="num ${s.successes === s.runs ? "ok" : (s.successes ? "" : "bad")}">${pct(s.passRate)}</td>
+        <td class="num">${pct(s.pass1)}</td><td class="num">${s.attemptsPerRun.toFixed(2)}</td>
+        <td class="num">${int(s.tokensPerRun)}</td><td class="num">${ms(s.timePerRun)}</td>
+      </tr>`);
+    }
+  }
+  document.getElementById("task-rows").innerHTML = rows.join("");
+  document.getElementById("table-empty").hidden = rows.length > 0;
+}
+
+function renderFailures(rs) {
+  const failures = rs.filter(r => !r.success);
+  document.getElementById("failures").innerHTML = failures.map(r => {
+    const reason = (r.error || "unknown failure").split("\n")[0];
+    return `<li><code>${esc(r.task)}</code> / ${esc(r.variant)} / run ${r.run}: ${esc(reason)}</li>`;
+  }).join("");
+  document.getElementById("failures-empty").hidden = failures.length > 0;
+}
+
+function render() {
+  const rs = filtered();
+  renderSummary(rs);
+  renderBars(rs);
+  renderTable(rs);
+  renderFailures(rs);
+}
+
+function init() {
+  document.getElementById("meta-model").textContent = `${META.provider} · ${META.model}`;
+  document.getElementById("meta-date").textContent = new Date(META.generated * 1000).toLocaleString();
+
+  const banner = document.getElementById("provenance");
+  if (META.provider === "mock") {
+    banner.textContent = "Mock data: these runs use checked-in fixtures. This page validates the pipeline and is not a model benchmark.";
+  } else if (META.provider === "agent") {
+    banner.className = "banner live";
+    banner.textContent = "Agent session data from OpenCode, read from the local session database: real DeepSeek tokens; input includes cache reads and output includes reasoning. Time is session duration, not only generation; cost is estimated at list prices, not billed usage. Dyan zh runs in the final benchmark may use task skeletons; see RESULTS.md section 11.";
+  } else {
+    banner.className = "banner live";
+    banner.textContent = `Live API results from ${META.model}. Cost is estimated from the configured token prices.`;
+  }
+
+  document.getElementById("task-select").innerHTML =
+    `<option value="all">All tasks</option>` + ALL_TASKS.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+  document.getElementById("task-select").addEventListener("change", e => { state.task = e.target.value; render(); });
+
+  document.getElementById("variant-chips").innerHTML = ALL_VARIANTS.map(v =>
+    `<label class="chip"><input type="checkbox" data-variant="${esc(v)}" checked> ${esc(v)}</label>`
+  ).join("");
+  document.querySelectorAll("[data-variant]").forEach(cb => cb.addEventListener("change", () => {
+    if (cb.checked) state.active.add(cb.dataset.variant); else state.active.delete(cb.dataset.variant);
+    render();
+  }));
+
+  document.getElementById("metric-buttons").innerHTML = METRICS.map(([id, label]) =>
+    `<button data-metric="${id}" class="${id === state.metric ? "active" : ""}">${label}</button>`
+  ).join("");
+  document.querySelectorAll("[data-metric]").forEach(btn => btn.addEventListener("click", () => {
+    state.metric = btn.dataset.metric;
+    document.querySelectorAll("[data-metric]").forEach(b => b.classList.toggle("active", b === btn));
+    renderBars(filtered());
+  }));
+
+  const blob = new Blob([JSON.stringify(META, null, 2)], { type: "application/json" });
+  document.getElementById("download").href = URL.createObjectURL(blob);
+  render();
+}
+
+init();
+</script>
+</body>
+</html>
