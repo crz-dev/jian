@@ -250,6 +250,8 @@ mod tests {
             id: "rust-baseline".to_string(),
             title: "Rust baseline".to_string(),
             kind: "implement".to_string(),
+            suite: "core".to_string(),
+            tags: Vec::new(),
             spec: "Print hi".to_string(),
             expected_lines: vec!["hi".to_string()],
             start_code: None,

@@ -308,12 +308,13 @@ at runtime.
 
 ## Benchmark
 
-The harness runs 12 tasks covering implement, debug and modify work: FizzBuzz,
-primes, vowels, list statistics, odd squares, order merge, reverse string,
-string words, struct field updates, and two off-by-one/negative-list debugging
-tasks. Each candidate is compiled, executed and compared on exact stdout. Tasks
-may retry within a per-task budget; pass@1 and final pass are recorded
-separately.
+The harness runs 12 core tasks covering implement, debug and modify work:
+FizzBuzz, primes, vowels, list statistics, odd squares, order merge, reverse
+string, string words, struct field updates, and two off-by-one/negative-list
+debugging tasks. Tasks carry a `suite` (`core`, `feature`, `project`, `lsp`) and
+optional tags; `--suite` and `--tag` select them without editing the runner.
+Each candidate is compiled, executed and compared on exact stdout. Tasks may
+retry within a per-task budget; pass@1 and final pass are recorded separately.
 
 Providers are `mock` (checked-in fixtures, for harness validation), `api`
 (OpenAI-compatible endpoint, key from `JIAN_API_KEY` or `DEEPSEEK_API_KEY`) and
@@ -333,9 +334,31 @@ retries, not by language cost. These are one-seed results from one model, not a
 universal verdict; per-task data, caveats and earlier trials are in
 `docs/RESULTS.md`.
 
+The first **24-task pilot** (12 core + 12 feature, `zh`/`en`, one seed, Rust
+baseline) is in `docs/RESULTS.md` and `docs/benchmark.html`:
+
+| Variant | Pass | Pass@1 | Tokens/run |
+|---|---:|---:|---:|
+| zh | 67% | 54% | 1,737 |
+| en | 67% | 62% | 1,735 |
+| rust | 96% | 88% | 1,310 |
+
+Feature-only pass rates were 42% (`zh`), 58% (`en`) and 92% (Rust). This is a
+failure-finding pilot, not a surface ranking.
+
 ```sh
-# Harness validation, no model calls
-cargo run -q -p jian-bench -- --provider mock --baseline rust --runs 1
+# List tasks and their suites/tags
+cargo bench-jian --list
+
+# Harness validation, no model calls (core suite by default)
+cargo bench-jian --provider mock --baseline rust --runs 1
+
+# Run core + feature tasks
+cargo bench-jian --suite core,feature --provider mock --baseline rust --runs 1
+
+# Run only selected task ids
+cargo bench-jian --only fizzbuzz,json_config --provider mock --runs 1
+```
 
 # Reproduce the measured surface
 cargo run -q -p jian-bench -- --provider agent --no-think --compact-prompt \

@@ -1,0 +1,28 @@
+trait Named {
+  fn label(self) -> string
+}
+
+struct User {
+  name: string,
+}
+
+impl Named for User {
+  fn label(self) -> string { return "user:" + self.name }
+}
+
+struct Team {
+  name: string,
+}
+
+impl Named for Team {
+  fn label(self) -> string { return "team:" + self.name }
+}
+
+fn show<T: Named>(x: T) -> string {
+  x.label()
+}
+
+fn main() {
+  print(show(User { name: "ada" }));
+  print(show(Team { name: "core" }));
+}

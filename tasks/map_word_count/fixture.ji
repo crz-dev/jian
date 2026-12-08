@@ -1,0 +1,10 @@
+fn main() {
+  let words = split("the cat and the dog and the bird", " ");
+  let mut counts: {string: int} = {};
+  for w in words {
+    counts[w] = get(counts, w, 0) + 1;
+  }
+  for k, v in counts {
+    print(k + ":" + to_string(v));
+  }
+}

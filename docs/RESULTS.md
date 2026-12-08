@@ -1,6 +1,6 @@
 # Benchmark Results
 
-Date: 2026-12-07
+Date: 2026-12-08
 Environment: Windows, rustc/cargo 1.99.1, DeepSeek V4.1 Flash as the target model
 (no API key was available in this environment).
 
@@ -10,7 +10,39 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
-## Latest result
+## Latest result: first 24-task pilot (2026-12-08)
+
+DeepSeek V4.1 Flash, thinking disabled, OpenCode agent provider, 12 core + 12
+feature tasks, `zh` and `en`, one seed, Rust baseline. 72 runs total. Prices were
+estimated at $0.15/M input and $0.60/M output. Raw data:
+`docs/benchmarks/first-24.jsonl`; dashboard: `docs/benchmark.html`.
+
+| Variant | Runs | Pass | Pass@1 | Compile | Attempts/run | Tokens/run | Cost/success |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| zh | 24 | 67% | 54% | 67% | 1.46 | 1,737 | $0.00052 |
+| en | 24 | 67% | 62% | 75% | 1.38 | 1,735 | $0.00050 |
+| rust | 24 | 96% | 88% | 100% | 1.12 | 1,310 | $0.00034 |
+| **total** | **72** | **76%** | **68%** | **81%** | **1.32** | **1,594** | **$0.00044** |
+
+Split by suite:
+
+| Suite | zh | en | rust |
+|---|---:|---:|---:|
+| Core 12 | 92% | 75% | 100% |
+| Feature 12 | 42% | 58% | 92% |
+
+The feature suite is the new part: maps, `Result`, enums, methods, generics,
+traits, closures, JSON, time and string helpers. It is deliberately harder and
+still exposes prompt/model gaps (especially maps, enums, generics and JSON).
+The combined 67% is not a language ranking: it is one seed, one model, one
+provider configuration, and the feature tasks were written after the language
+features were added. The Rust baseline also failed one feature task, so the
+suite is not saturated. Treat this as a pilot and a failure corpus, not a
+published language-superiority claim.
+
+The previous 12-task dashboard is archived at `docs/archive/benchmark-v1.html`.
+
+## 12-task result (2026-12-07)
 
 DeepSeek V4.1 Flash, thinking disabled, 12 tasks, one seed, isolated work dir
 (section 12). The core 10 tasks are the original suite:

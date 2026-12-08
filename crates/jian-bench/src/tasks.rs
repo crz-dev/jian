@@ -7,6 +7,9 @@ pub struct Task {
     pub id: String,
     pub title: String,
     pub kind: String,
+    /// Benchmark suite: `core` (default) or `feature`, `project`, `lsp`.
+    pub suite: String,
+    pub tags: Vec<String>,
     pub spec: String,
     pub expected_lines: Vec<String>,
     pub start_code: Option<String>,
@@ -71,6 +74,23 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         .and_then(Json::as_str)
         .unwrap_or("implement")
         .to_string();
+    let suite = json
+        .get("suite")
+        .and_then(Json::as_str)
+        .unwrap_or("core")
+        .to_string();
+    let tags = match json.get("tags").and_then(Json::as_array) {
+        Some(values) => values
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| format!("{manifest:?}: tags must contain strings"))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
     let spec = str_field(&json, "spec")?.to_string();
     let expected = json
         .get("expected_stdout")
@@ -137,6 +157,8 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         id,
         title,
         kind,
+        suite,
+        tags,
         spec,
         expected_lines,
         start_code,

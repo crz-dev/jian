@@ -1,0 +1,17 @@
+{
+    "id":  "result_parse",
+    "title":  "Result propagation",
+    "kind":  "implement",
+    "suite":  "feature",
+    "tags":  [
+                 "result"
+             ],
+    "spec":  "Define parse_positive(s: string) -\u003e Result[int] that returns ok(n) for a positive to_int result and err(\"bad \" + s) otherwise. Define doubled(s: string) -\u003e Result[int] that uses ? to unwrap parse_positive and doubles the value. For inputs 3, -1, oops, print ok 6, skip -1, skip oops.",
+    "expected_stdout":  [
+                            "ok 6",
+                            "skip -1",
+                            "skip oops"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

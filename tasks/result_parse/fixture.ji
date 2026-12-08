@@ -1,0 +1,21 @@
+fn parse_positive(s: string) -> Result[int] {
+  let n = to_int(s);
+  if n > 0 { return ok(n) }
+  return err("bad " + s)
+}
+
+fn doubled(s: string) -> Result[int] {
+  let n = parse_positive(s)?;
+  return ok(n * 2)
+}
+
+fn main() {
+  for s in ["3", "-1", "oops"] {
+    let r = doubled(s);
+    if is_ok(r) {
+      print("ok " + to_string(unwrap(r)));
+    } else {
+      print("skip " + s);
+    }
+  }
+}

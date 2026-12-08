@@ -1,0 +1,19 @@
+enum Option<T> {
+  Some(T),
+  None,
+}
+
+fn value_or<T>(o: Option<T>, d: T) -> T {
+  match o {
+    Some(x) => { return x }
+    None => { return d }
+  }
+}
+
+fn main() {
+  let a: Option<int> = Option::Some(7);
+  print(value_or(a, 0));
+  print(value_or(Option::<int>::None, 9));
+  let b: Option<string> = Option::Some("x");
+  print(value_or(b, "?"));
+}

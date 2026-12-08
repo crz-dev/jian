@@ -1,0 +1,6 @@
+fn main() {
+  let words = ["rust", "jian", "go", "code"];
+  let kept = filter(words, fn(w: string) { len(w) > 3 });
+  let upper_words = map(kept, fn(w: string) { upper(w) });
+  print(upper_words);
+}

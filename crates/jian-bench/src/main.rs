@@ -30,6 +30,10 @@ Usage:
 
 Options:
   --tasks DIR            Task directory (default: tasks)
+  --suite LIST           Comma list: core,feature,project,lsp,all (default: core)
+  --tag LIST             Only tasks carrying any of these tags
+  --only LIST            Only these task ids (overrides suite/tag filters)
+  --list                 Print selected tasks and exit
   --variants LIST        Comma list: en,zh,hy (default: en,zh,hy)
   --runs N               Repetitions per task/variant (default: 1)
   --provider NAME        mock | api | agent (default: mock)
@@ -50,6 +54,11 @@ Options:
   --work DIR             Generated-code directory (default: system temp)
   -h, --help
 
+Quick start:
+  cargo bench-jian --list
+  cargo bench-jian --provider mock --baseline rust
+  cargo bench-jian --suite core,feature --provider agent --runs 3
+
 API keys are read only from the environment: JIAN_API_KEY or DEEPSEEK_API_KEY.
 The mock provider renders checked-in fixtures; it validates the harness and is
 not a model benchmark.
@@ -61,6 +70,10 @@ prefix, `opencode-go/` is assumed.
 
 struct Options {
     tasks: PathBuf,
+    suites: Vec<String>,
+    tags: Vec<String>,
+    only: Vec<String>,
+    list: bool,
     variants: Vec<String>,
     runs: u32,
     provider: String,
@@ -112,7 +125,23 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    let tasks = tasks::load_all(&opts.tasks)?;
+    let tasks = select_tasks(tasks::load_all(&opts.tasks)?, &opts)?;
+    if opts.list {
+        println!("{:<28} {:<9} {:<10} {}", "id", "suite", "kind", "tags");
+        for task in &tasks {
+            let tags = if task.tags.is_empty() {
+                "-".to_string()
+            } else {
+                task.tags.join(",")
+            };
+            println!(
+                "{:<28} {:<9} {:<10} {}",
+                task.id, task.suite, task.kind, tags
+            );
+        }
+        println!("\n{} task(s)", tasks.len());
+        return Ok(());
+    }
 
     let mut variants: Vec<&'static Variant> = Vec::new();
     for id in &opts.variants {
@@ -371,6 +400,10 @@ fn run_once(
 fn parse_args() -> Result<Options, String> {
     let mut opts = Options {
         tasks: PathBuf::from("tasks"),
+        suites: vec!["core".into()],
+        tags: Vec::new(),
+        only: Vec::new(),
+        list: false,
         variants: vec!["en".into(), "zh".into(), "hy".into()],
         runs: 1,
         provider: "mock".into(),
@@ -411,6 +444,10 @@ fn parse_args() -> Result<Options, String> {
                 std::process::exit(0);
             }
             "--tasks" => opts.tasks = PathBuf::from(value()?),
+            "--suite" => opts.suites = split_list(&value()?),
+            "--tag" => opts.tags = split_list(&value()?),
+            "--only" => opts.only = split_list(&value()?),
+            "--list" => opts.list = true,
             "--variants" => {
                 opts.variants = value()?
                     .split(',')
@@ -451,6 +488,49 @@ fn parse_args() -> Result<Options, String> {
     Ok(opts)
 }
 
+fn select_tasks(tasks: Vec<Task>, opts: &Options) -> Result<Vec<Task>, String> {
+    let selected: Vec<Task> = tasks
+        .into_iter()
+        .filter(|task| {
+            if !opts.only.is_empty() {
+                return opts.only.iter().any(|id| id == &task.id);
+            }
+            let suite_ok = opts.suites.is_empty()
+                || opts
+                    .suites
+                    .iter()
+                    .any(|suite| suite == "all" || suite == &task.suite);
+            let tag_ok = opts.tags.is_empty()
+                || opts.tags.iter().any(|tag| task.tags.contains(tag));
+            suite_ok && tag_ok
+        })
+        .collect();
+    if selected.is_empty() {
+        let wanted = if !opts.only.is_empty() {
+            format!("ids: {}", opts.only.join(", "))
+        } else {
+            let mut parts = Vec::new();
+            if !opts.suites.is_empty() {
+                parts.push(format!("suites: {}", opts.suites.join(", ")));
+            }
+            if !opts.tags.is_empty() {
+                parts.push(format!("tags: {}", opts.tags.join(", ")));
+            }
+            parts.join("; ")
+        };
+        return Err(format!("no tasks matched ({wanted})"));
+    }
+    Ok(selected)
+}
+
+fn split_list(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
 fn parse_u32(flag: &str, value: &str) -> Result<u32, String> {
     value
         .parse::<u32>()
@@ -480,5 +560,94 @@ fn truncate(s: &str, max: usize) -> String {
     } else {
         let head: String = s.chars().take(max).collect();
         format!("{head}…")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(id: &str, suite: &str, tags: &[&str]) -> Task {
+        Task {
+            id: id.to_string(),
+            title: id.to_string(),
+            kind: "implement".to_string(),
+            suite: suite.to_string(),
+            tags: tags.iter().map(|tag| tag.to_string()).collect(),
+            spec: "test".to_string(),
+            expected_lines: vec!["ok".to_string()],
+            start_code: None,
+            fixture: None,
+            rust_start: None,
+            rust_fixture: None,
+            skeleton_zh: None,
+            max_attempts: 1,
+            timeout_ms: 1000,
+        }
+    }
+
+    fn options(suites: &[&str], tags: &[&str], only: &[&str]) -> Options {
+        Options {
+            tasks: PathBuf::from("tasks"),
+            suites: suites.iter().map(|value| value.to_string()).collect(),
+            tags: tags.iter().map(|value| value.to_string()).collect(),
+            only: only.iter().map(|value| value.to_string()).collect(),
+            list: false,
+            variants: vec!["en".to_string()],
+            runs: 1,
+            provider: "mock".to_string(),
+            model: String::new(),
+            base_url: String::new(),
+            price_in: None,
+            price_out: None,
+            max_attempts: None,
+            mock_fail_first: false,
+            baseline_rust: false,
+            compact_prompt: true,
+            no_skeleton: false,
+            no_think: false,
+            dashboard: None,
+            from_jsonl: None,
+            out: PathBuf::from("bench/results"),
+            work: PathBuf::from("bench/work"),
+        }
+    }
+
+    #[test]
+    fn suites_tags_and_ids_filter_tasks() {
+        let tasks = vec![
+            task("core", "core", &[]),
+            task("json", "feature", &["json"]),
+            task("io", "feature", &["io"]),
+        ];
+        let core = select_tasks(tasks.clone(), &options(&["core"], &[], &[])).unwrap();
+        assert_eq!(core.len(), 1);
+        assert_eq!(core[0].id, "core");
+
+        let features = select_tasks(tasks.clone(), &options(&["feature"], &[], &[])).unwrap();
+        assert_eq!(features.len(), 2);
+
+        let tagged = select_tasks(tasks.clone(), &options(&["all"], &["json"], &[])).unwrap();
+        assert_eq!(tagged.len(), 1);
+        assert_eq!(tagged[0].id, "json");
+
+        let only = select_tasks(tasks, &options(&["core"], &[], &["io"])).unwrap();
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].id, "io");
+    }
+
+    #[test]
+    fn empty_selection_is_an_error() {
+        let tasks = vec![task("core", "core", &[])];
+        let error = select_tasks(tasks, &options(&["feature"], &[], &[])).unwrap_err();
+        assert!(error.contains("no tasks matched"), "{error}");
+    }
+
+    #[test]
+    fn comma_lists_ignore_empty_items() {
+        assert_eq!(
+            split_list(" core, feature , "),
+            vec!["core".to_string(), "feature".to_string()]
+        );
     }
 }

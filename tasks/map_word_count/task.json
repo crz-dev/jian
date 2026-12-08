@@ -1,0 +1,20 @@
+{
+    "id":  "map_word_count",
+    "title":  "Word frequencies",
+    "kind":  "implement",
+    "suite":  "feature",
+    "tags":  [
+                 "maps",
+                 "strings"
+             ],
+    "spec":  "Split the sentence \the cat and the dog and the bird on spaces, count each word, and print one word:count line per unique word in sorted key order.",
+    "expected_stdout":  [
+                            "and:2",
+                            "bird:1",
+                            "cat:1",
+                            "dog:1",
+                            "the:3"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

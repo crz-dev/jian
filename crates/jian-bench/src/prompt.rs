@@ -4,6 +4,18 @@ use jian_core::{compile, render};
 use crate::target::Target;
 use crate::tasks::Task;
 
+const FEATURE_NOTES: &str = "\
+Feature syntax:
+Maps {string: int}; m = {\"a\": 1}; v = get(m, k, 0); has(m, k); set(m, k, v); delete(m, k); for k, v in m { } (sorted). Empty containers need types: let mut xs: [string] = []; let mut m: {string: int} = {}; use to_string(n) for numbers.
+Result Result[int]; return ok(n) / err(\"bad\"); r?; is_ok(r); unwrap(r); unwrap_or(r, d).
+Enums enum E { A, B(int) }; E::B(2); match e { A => { } B(x) => { } }.
+Methods are declared inside a struct: fn add(self, n: int) -> int { self.x = self.x + n; self.x }.
+Generics fn id<T>(x: T) -> T { x }; enum Option<T> { Some(T), None }; Option::<int>::None; impl Show for Option { }.
+Traits trait T { fn f(self) -> string } impl T for S { fn f(self) -> string { \"x\" } } fn g<T: T>(x: T) -> string { x.f() }.
+JSON Json: json_parse(s), json_path(v, \"a[0]\"), json_path_set(v, p, x), json_stringify(v), json_get(v, k), json_as_int(v).
+Time: iso_time(ts, offset), iso_date(ts, offset), clock_time(ts, offset), unix_time(y, mo, d, h, mi, s, off).
+";
+
 const EXAMPLE: &str = r#"
 struct Pair {
   left: int,
@@ -97,8 +109,16 @@ fn jian_initial_zh_skeleton(task: &Task) -> String {
     p.push_str("Write Jian. Replace every `?` with code; keep other lines. Only the program, no fences.\n");
     p.push_str("Calls use parentheses (推(xs,v), 长(xs)); read elements with xs[i]; newline or `;` ends a statement; last expression returns.\n");
     p.push_str(task.skeleton_zh.as_deref().unwrap_or_default());
+    push_feature_notes(&mut p, task);
     p.push_str("\nOnly the program.\n");
     p
+}
+
+fn push_feature_notes(p: &mut String, task: &Task) {
+    if task.suite == "feature" {
+        p.push('\n');
+        p.push_str(FEATURE_NOTES);
+    }
 }
 
 fn jian_initial(task: &Task, v: &Variant) -> String {
@@ -125,6 +145,7 @@ fn jian_initial(task: &Task, v: &Variant) -> String {
     p.push_str("Valid example in this variant:\n");
     p.push_str(&example(v));
     p.push('\n');
+    push_feature_notes(&mut p, task);
     p.push_str(&task_section(task, v));
     p
 }
@@ -154,7 +175,9 @@ fn task_section(task: &Task, v: &Variant) -> String {
 fn jian_initial_zh_edit(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
     p.push_str("Fix this Jian program. Only the complete corrected program, no fences.\n");
-    p.push_str("Calls use (); newline or `;` ends a statement; last expression returns. Range 1..n excludes n; 1..=n includes it. Change at least one line.\n\n");
+    p.push_str("Calls use (); newline or `;` ends a statement; last expression returns. Range 1..n excludes n; 1..=n includes it. Change at least one line.\n");
+    push_feature_notes(&mut p, task);
+    p.push_str("\n");
     p.push_str(&task_section(task, v));
     p
 }
@@ -164,6 +187,7 @@ fn jian_initial_compact_zh(task: &Task, v: &Variant) -> String {
     p.push_str("Write Jian. Only the program, no fences or explanation. Short names.\n");
     p.push_str("let/let mut, if/else, while, for x in xs, for i in 0..n, return, print; a newline or `;` ends a statement; the last expression is returned; `main()` has no return type. Types int bool string [int] [string]; `[]` is an empty list; struct P { x: int }; p.x=v; xs[i]; xs[i]=v; calls 长(xs) 推(xs,v) 字(s,i) 分(s,sep) 合(xs,sep). Chinese: 函 fn, 令/设 let, 若 if, 否则 else, 逐 for, 于 in, 返 return, 印 print, 构 struct.\n");
     p.push_str("Example: 函 f(xs:[整])->整{设 t=0\n逐 x 于 xs{t=t+x}\nt}\n函 main(){印 f([1,2])}\n\n");
+    push_feature_notes(&mut p, task);
     p.push_str(&task_section(task, v));
     p
 }
@@ -183,6 +207,7 @@ fn jian_initial_compact(task: &Task, v: &Variant) -> String {
         lang::CHEATSHEET_EN
     });
     p.push('\n');
+    push_feature_notes(&mut p, task);
     p.push_str(&task_section(task, v));
     p
 }
@@ -325,6 +350,8 @@ mod tests {
             id: "probe".to_string(),
             title: "Probe".to_string(),
             kind: "implement".to_string(),
+            suite: "core".to_string(),
+            tags: Vec::new(),
             spec: "Print 1.".to_string(),
             expected_lines: vec!["1".to_string()],
             start_code: None,
@@ -367,6 +394,8 @@ mod tests {
             id: "probe".to_string(),
             title: "Probe".to_string(),
             kind: "implement".to_string(),
+            suite: "core".to_string(),
+            tags: Vec::new(),
             spec: "Print 1.".to_string(),
             expected_lines: vec!["1".to_string()],
             start_code: None,

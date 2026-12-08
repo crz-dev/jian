@@ -1,0 +1,16 @@
+{
+    "id":  "debug_map_totals",
+    "title":  "Fix map totals",
+    "kind":  "debug",
+    "suite":  "feature",
+    "tags":  [
+                 "debug",
+                 "maps"
+             ],
+    "spec":  "The starting program should sum the values in scores and print 10, but it adds 1 per entry. Fix it while keeping the map and loop.",
+    "expected_stdout":  [
+                            "10"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

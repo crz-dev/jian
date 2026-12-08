@@ -1,0 +1,2 @@
+[alias]
+bench-jian = "run -q -p jian-bench --"

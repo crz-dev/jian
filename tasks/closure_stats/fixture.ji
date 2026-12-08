@@ -1,0 +1,12 @@
+fn main() {
+  let xs = [5, 2, 8, 1, 9, 3];
+  let evens = filter(xs, fn(x: int) { x % 2 == 0 });
+  print(evens);
+  let doubled = map(evens, fn(x: int) { x * 2 });
+  print(doubled);
+  print(reduce(xs, 0, fn(a: int, b: int) { a + b }));
+  let sorted = sort_by(xs, fn(a: int, b: int) { a > b });
+  print(sorted);
+  print(find(xs, fn(x: int) { x > 7 }));
+  print(index_of(xs, 8));
+}

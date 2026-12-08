@@ -1,0 +1,16 @@
+struct Account {
+  name: string,
+  balance: int,
+  fn deposit(self, n: int) { self.balance = self.balance + n }
+  fn withdraw(self, n: int) { self.balance = self.balance - n }
+}
+
+fn main() {
+  let mut a = Account { name: "ada", balance: 10 };
+  a.deposit(5);
+  a.withdraw(3);
+  print(a.name);
+  print(a.balance);
+  let b = Account { name: "ada", balance: 12 };
+  print(a == b);
+}

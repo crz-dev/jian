@@ -1,0 +1,18 @@
+{
+    "id":  "struct_ledger",
+    "title":  "Account methods",
+    "kind":  "implement",
+    "suite":  "feature",
+    "tags":  [
+                 "struct",
+                 "methods"
+             ],
+    "spec":  "Define struct Account { name: string, balance: int } with methods deposit(self, n: int) and withdraw(self, n: int) that update \balance. Create an account named \u0007da with balance 10, deposit 5, withdraw 3, then print the name, balance, and whether it equals another \u0007da account with balance 12.",
+    "expected_stdout":  [
+                            "ada",
+                            "12",
+                            "true"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

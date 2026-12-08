@@ -1,0 +1,8 @@
+fn main() {
+  let scores = {"a": 2, "b": 3, "c": 5};
+  let mut total = 0;
+  for k, v in scores {
+    total = total + 1;
+  }
+  print(total);
+}

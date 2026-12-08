@@ -1,0 +1,21 @@
+{
+    "id":  "string_report",
+    "title":  "String report",
+    "kind":  "implement",
+    "suite":  "feature",
+    "tags":  [
+                 "strings"
+             ],
+    "spec":  "For s = \"  jian and rust  \", print the trimmed string, its uppercase form, its words joined by -, the lines of a\\nb\\nc, \"=\" repeated 3 times, the slice t[0..4], and the interpolation \"lang:{t}\".",
+    "expected_stdout":  [
+                            "jian and rust",
+                            "JIAN AND RUST",
+                            "jian-and-rust",
+                            "[\"a\", \"b\", \"c\"]",
+                            "===",
+                            "jian",
+                            "lang:jian and rust"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

@@ -1,0 +1,17 @@
+{
+    "id":  "trait_report",
+    "title":  "Trait labels",
+    "kind":  "implement",
+    "suite":  "feature",
+    "tags":  [
+                 "traits",
+                 "generics"
+             ],
+    "spec":  "Define trait Named with fn label(self) -\u003e string. Implement it for User (user:NAME) and Team (team:NAME). Define show\u003cT: Named\u003e(x: T) -\u003e string and print show(User { name: \"ada\" }) and show(Team { name: \"core\" }).",
+    "expected_stdout":  [
+                            "user:ada",
+                            "team:core"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

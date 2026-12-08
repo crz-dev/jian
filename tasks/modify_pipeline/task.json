@@ -1,0 +1,16 @@
+{
+    "id":  "modify_pipeline",
+    "title":  "Uppercase longer words",
+    "kind":  "modify",
+    "suite":  "feature",
+    "tags":  [
+                 "modify",
+                 "closures"
+             ],
+    "spec":  "Change the starting pipeline so it keeps only words longer than 3 characters, uppercases each kept word, and prints the result. The expected list is [\"RUST\", \"JIAN\", \"CODE\"].",
+    "expected_stdout":  [
+                            "[\"RUST\", \"JIAN\", \"CODE\"]"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

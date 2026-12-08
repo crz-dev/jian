@@ -1,0 +1,18 @@
+{
+    "id":  "generic_option",
+    "title":  "Generic Option",
+    "kind":  "implement",
+    "suite":  "feature",
+    "tags":  [
+                 "generics",
+                 "enum"
+             ],
+    "spec":  "Define a generic enum Option\u003cT\u003e with Some(T) and None. Define value_or\u003cT\u003e(o: Option\u003cT\u003e, d: T) -\u003e T using match. Print value_or(Some(7), 0), value_or(Option::\u003cint\u003e::None, 9), and a string case with Some(\"x\") and fallback \"?\".",
+    "expected_stdout":  [
+                            "7",
+                            "9",
+                            "x"
+                        ],
+    "max_attempts":  2,
+    "timeout_ms":  5000
+}

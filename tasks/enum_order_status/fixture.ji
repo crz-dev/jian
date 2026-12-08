@@ -1,0 +1,19 @@
+enum Order {
+  New,
+  Paid(int),
+  Shipped(int),
+}
+
+fn label(o: Order) -> string {
+  match o {
+    New => { return "new" }
+    Paid(n) => { return "paid:" + to_string(n) }
+    Shipped(n) => { return "shipped:" + to_string(n) }
+  }
+}
+
+fn main() {
+  print(label(Order::New));
+  print(label(Order::Paid(20)));
+  print(label(Order::Shipped(5)));
+}

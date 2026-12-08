@@ -1,0 +1,12 @@
+fn main() {
+  let s = "  jian and rust  ";
+  let t = trim(s);
+  print(t);
+  print(upper(t));
+  let parts = split(t, " ");
+  print(join(parts, "-"));
+  print(lines("a\nb\nc"));
+  print(repeat("=", 3));
+  print(t[0..4]);
+  print("lang:{t}");
+}
