@@ -1,0 +1,46 @@
+trait Show {
+  fn show(self) -> string
+}
+
+struct Pair<A, B> {
+  first: A,
+  second: B,
+  fn head(self) -> A { self.first }
+  fn swap(self) -> Pair<B, A> {
+    Pair { first: self.second, second: self.first }
+  }
+}
+
+enum Option<T> {
+  Some(T),
+  None,
+  fn is_some(self) -> bool {
+    match self {
+      Some(_) => { return true }
+      None => { return false }
+    }
+  }
+}
+
+impl Show for Option {
+  fn show(self) -> string {
+    match self {
+      Some(_) => { return "some" }
+      None => { return "none" }
+    }
+  }
+}
+
+fn describe<T: Show>(x: T) -> string { x.show() }
+
+fn main() {
+  let p = Pair { first: 1, second: "a" };
+  print(p.head());
+  let q = p.swap();
+  print(q.first + "?");
+  print(q.second);
+  let o: Option<int> = Option::Some(3);
+  print(o.is_some());
+  print(describe(o));
+  print(describe(Option::<int>::None));
+}

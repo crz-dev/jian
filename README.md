@@ -120,6 +120,9 @@ print(sort([3, 1, 2]));   // [1, 2, 3]
 print(sum([1, 2, 3]));    // 6
 ```
 
+Generic types can have methods and static trait impls:
+`fn head(self) -> A { self.first }` and `impl Show for Option { ... }`.
+
 Collections: `sort`, `sort_by`, `find`, `index_of`, `reverse`, `sum`;
 strings: `lines`, `repeat`, `split`, `join`, `trim`, `replace`, `contains`.
 
@@ -323,17 +326,17 @@ of Rust that compiles and prints expected output.
 
 ## Status
 
-Working: lists, maps and structs, generic structs/enums, enums with `match`,
-floats, string operations, interpolation and slicing, struct/enum methods and
-equality, traits and generic functions with bounds, `sort`/`find`/`sum` and
-other collection helpers, `assert`/`assert_eq` with `jian test`, first-class
-functions and closures, functions and recursion, `if`/`while`/ranges,
-`break`/`continue`, `Result` values with `?` propagation, multi-file imports,
-file/stdin/env/args I/O, `extern fn` interop through `rust/shim.rs` with Cargo
-dependencies, static checking, canonical IR, formatter, all three surfaces,
-cached Rust runner and the benchmark harness.
+Working: lists, maps and structs, generic structs/enums with methods and trait
+impls, enums with `match`, floats, string operations, interpolation and slicing,
+struct/enum methods and equality, traits and generic functions with bounds,
+`sort`/`find`/`sum` and other collection helpers, `assert`/`assert_eq` with
+`jian test`, first-class functions and closures, functions and recursion,
+`if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
+multi-file imports, file/stdin/env/args I/O, `extern fn` interop through
+`rust/shim.rs` with Cargo dependencies, static checking, canonical IR,
+formatter, all three surfaces, cached Rust runner and the benchmark harness.
 
-Not yet: methods/impls on generic types, trait objects, static/associated
+Not yet: method-level type parameters, trait objects, static/associated
 methods, function values in containers, direct crate calls, generics in extern
 signatures, and pattern matching beyond enums.
 

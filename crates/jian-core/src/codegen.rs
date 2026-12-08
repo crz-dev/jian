@@ -132,7 +132,7 @@ fn emit_struct(out: &mut String, checked: &Checked, s: &StructDecl) {
         out.push_str(",\n");
     }
     out.push_str("}\n");
-    emit_impl(out, checked, &s.name, &s.methods);
+    emit_impl(out, checked, &s.name, &s.methods, &s.type_params);
 }
 
 fn emit_enum(out: &mut String, checked: &Checked, e: &EnumDecl) {
@@ -167,7 +167,7 @@ fn emit_enum(out: &mut String, checked: &Checked, e: &EnumDecl) {
         out.push_str(",\n");
     }
     out.push_str("}\n");
-    emit_impl(out, checked, &e.name, &e.methods);
+    emit_impl(out, checked, &e.name, &e.methods, &e.type_params);
 }
 
 fn emit_trait(out: &mut String, t: &crate::ast::TraitDecl) {
@@ -194,11 +194,54 @@ fn emit_trait(out: &mut String, t: &crate::ast::TraitDecl) {
     out.push_str("}\n");
 }
 
+fn type_params<'a>(checked: &'a Checked, owner: &str) -> &'a [String] {
+    checked
+        .module
+        .structs
+        .iter()
+        .find(|s| s.name == owner)
+        .map(|s| s.type_params.as_slice())
+        .or_else(|| {
+            checked
+                .module
+                .enums
+                .iter()
+                .find(|e| e.name == owner)
+                .map(|e| e.type_params.as_slice())
+        })
+        .unwrap_or(&[])
+}
+
+fn impl_generics(params: &[String]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<{}>",
+        params
+            .iter()
+            .map(|p| format!(
+                "{}: Clone + std::fmt::Debug + PartialEq",
+                ident(p)
+            ))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
 fn emit_trait_impl(out: &mut String, checked: &Checked, imp: &crate::ast::ImplDecl) {
-    out.push_str("impl ");
+    let params = type_params(checked, &imp.type_name);
+    out.push_str("impl");
+    out.push_str(&impl_generics(params));
+    out.push(' ');
     out.push_str(&ident(&imp.trait_name));
     out.push_str(" for ");
     out.push_str(&ident(&imp.type_name));
+    if !params.is_empty() {
+        out.push('<');
+        out.push_str(&params.join(", "));
+        out.push('>');
+    }
     out.push_str(" {\n");
     for m in &imp.methods {
         emit_method(out, checked, m);
@@ -206,11 +249,25 @@ fn emit_trait_impl(out: &mut String, checked: &Checked, imp: &crate::ast::ImplDe
     out.push_str("}\n");
 }
 
-fn emit_impl(out: &mut String, checked: &Checked, owner: &str, methods: &[FnDecl]) {    if methods.is_empty() {
+fn emit_impl(
+    out: &mut String,
+    checked: &Checked,
+    owner: &str,
+    methods: &[FnDecl],
+    params: &[String],
+) {
+    if methods.is_empty() {
         return;
     }
-    out.push_str("impl ");
+    out.push_str("impl");
+    out.push_str(&impl_generics(params));
+    out.push(' ');
     out.push_str(&ident(owner));
+    if !params.is_empty() {
+        out.push('<');
+        out.push_str(&params.join(", "));
+        out.push('>');
+    }
     out.push_str(" {\n");
     for m in methods {
         emit_method(out, checked, m);

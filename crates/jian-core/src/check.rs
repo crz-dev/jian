@@ -380,18 +380,7 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
     // Resolve method signatures now that every type exists.
     for s in &module.structs {
         let mut methods = HashMap::new();
-        if !s.type_params.is_empty() {
-            if !s.methods.is_empty() {
-                checker.error(
-                    s.span,
-                    "methods on generic types are not supported yet",
-                );
-            }
-            if let Some(info) = checker.structs.get_mut(&s.name) {
-                info.methods = methods;
-            }
-            continue;
-        }
+        checker.type_params = s.type_params.iter().cloned().collect();
         let fields: HashSet<String> = s.fields.iter().map(|f| f.name.clone()).collect();
         for m in &s.methods {
             if fields.contains(&m.name) {
@@ -428,21 +417,11 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         if let Some(info) = checker.structs.get_mut(&s.name) {
             info.methods = methods;
         }
+        checker.type_params.clear();
     }
     for e in &module.enums {
         let mut methods = HashMap::new();
-        if !e.type_params.is_empty() {
-            if !e.methods.is_empty() {
-                checker.error(
-                    e.span,
-                    "methods on generic types are not supported yet",
-                );
-            }
-            if let Some(info) = checker.enums.get_mut(&e.name) {
-                info.methods = methods;
-            }
-            continue;
-        }
+        checker.type_params = e.type_params.iter().cloned().collect();
         for m in &e.methods {
             let mut params = Vec::new();
             for p in m.params.iter().skip(1) {
@@ -469,6 +448,7 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         if let Some(info) = checker.enums.get_mut(&e.name) {
             info.methods = methods;
         }
+        checker.type_params.clear();
     }
 
     // Resolve trait method signatures.
@@ -521,24 +501,18 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
             );
             continue;
         }
-        let generic = checker
+        let generic_params = checker
             .structs
             .get(&imp.type_name)
-            .map(|info| !info.type_params.is_empty())
+            .map(|info| info.type_params.clone())
             .or_else(|| {
                 checker
                     .enums
                     .get(&imp.type_name)
-                    .map(|info| !info.type_params.is_empty())
+                    .map(|info| info.type_params.clone())
             })
-            .unwrap_or(false);
-        if generic {
-            checker.error(
-                imp.span,
-                "impls for generic types are not supported yet",
-            );
-            continue;
-        }
+            .unwrap_or_default();
+        checker.type_params = generic_params.iter().cloned().collect();
         if checker
             .impls
             .iter()
@@ -600,6 +574,7 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
                 );
             }
         }
+        checker.type_params.clear();
     }
     checker.check_cycles(&module);
 
@@ -923,8 +898,25 @@ impl Checker {
     }
 
     fn check_method(&mut self, owner: &str, m: &FnDecl) {
-        self.type_params.clear();
+        let owner_params = self
+            .structs
+            .get(owner)
+            .map(|info| info.type_params.clone())
+            .or_else(|| self.enums.get(owner).map(|info| info.type_params.clone()))
+            .unwrap_or_default();
+        self.type_params = owner_params.iter().cloned().collect();
         self.type_bounds.clear();
+        let self_ty = if owner_params.is_empty() {
+            Type::Named(owner.to_string())
+        } else {
+            Type::Generic(
+                owner.to_string(),
+                owner_params
+                    .iter()
+                    .map(|param| Type::Param(param.clone()))
+                    .collect(),
+            )
+        };
         self.ret = self.resolve_type(&m.ret, m.span).unwrap_or(Type::Unit);
         self.main_fn = false;
         self.in_method = true;
@@ -941,7 +933,7 @@ impl Checker {
                 );
             }
             let ty = if p.name == "self" {
-                Type::Named(owner.to_string())
+                self_ty.clone()
             } else {
                 self.resolve_type(&p.ty, p.span).unwrap_or(Type::Int)
             };
@@ -952,6 +944,7 @@ impl Checker {
         }
         self.check_stmts(&m.body);
         self.scopes.clear();
+        self.type_params.clear();
         self.in_method = false;
     }
 
@@ -2122,16 +2115,17 @@ impl Checker {
         };
         // Methods win over functions and builtins when the receiver has one.
         let receiver_method = match &first_ty {
-            Some(Type::Named(owner)) => self
-                .method_sig(owner, name)
-                .cloned()
-                .or_else(|| self.trait_method_for_type(owner, name)),
+            Some(ty @ (Type::Named(_) | Type::Generic(_, _))) => self
+                .method_signature(ty, name)
+                .or_else(|| self.trait_method_for_type(type_name(ty), name)),
             Some(Type::Param(param)) => self.trait_method_for_bounds(param, name),
             _ => None,
         };
         if let Some(sig) = receiver_method {
             let owner_text = match &first_ty {
-                Some(Type::Named(owner)) => owner.clone(),
+                Some(ty @ (Type::Named(_) | Type::Generic(_, _))) => {
+                    type_name(ty).to_string()
+                }
                 Some(Type::Param(param)) => param.clone(),
                 _ => String::new(),
             };
@@ -2909,7 +2903,7 @@ impl Checker {
 
     fn satisfies(&self, ty: &Type, bound: &str) -> bool {
         match ty {
-            Type::Named(name) => self
+            Type::Named(name) | Type::Generic(name, _) => self
                 .impls
                 .iter()
                 .any(|(trait_name, type_name)| trait_name == bound && type_name == name),
@@ -2919,6 +2913,35 @@ impl Checker {
                 .map(|bounds| bounds.iter().any(|b| b == bound))
                 .unwrap_or(false),
             _ => false,
+        }
+    }
+
+    fn method_signature(&self, ty: &Type, name: &str) -> Option<FnSig> {
+        match ty {
+            Type::Named(owner) => self.method_sig(owner, name).cloned(),
+            Type::Generic(owner, args) => {
+                let params = self
+                    .structs
+                    .get(owner)
+                    .map(|info| info.type_params.clone())
+                    .or_else(|| self.enums.get(owner).map(|info| info.type_params.clone()))
+                    .unwrap_or_default();
+                let subst: HashMap<String, Type> = params
+                    .iter()
+                    .cloned()
+                    .zip(args.iter().cloned())
+                    .collect();
+                self.method_sig(owner, name).map(|sig| FnSig {
+                    params: sig
+                        .params
+                        .iter()
+                        .map(|ty| apply_subst(ty, &subst))
+                        .collect(),
+                    ret: apply_subst(&sig.ret, &subst),
+                    type_params: sig.type_params.clone(),
+                })
+            }
+            _ => None,
         }
     }
 
@@ -3166,8 +3189,14 @@ fn unify(expected: &Type, actual: &Type, subst: &mut HashMap<String, Type>) -> b
     }
 }
 
-fn apply_subst(ty: &Type, subst: &HashMap<String, Type>) -> Type {
+fn type_name(ty: &Type) -> &str {
     match ty {
+        Type::Named(name) | Type::Generic(name, _) => name,
+        _ => "",
+    }
+}
+
+fn apply_subst(ty: &Type, subst: &HashMap<String, Type>) -> Type {    match ty {
         Type::Param(name) => subst.get(name).cloned().unwrap_or_else(|| ty.clone()),
         Type::List(inner) => Type::List(Box::new(apply_subst(inner, subst))),
         Type::Map(key, value) => Type::Map(

@@ -1794,22 +1794,6 @@ fn generic_type_errors_are_reported() {
         .iter()
         .any(|e| e.message.contains("cannot infer type parameter")));
 
-    let methods = compile(
-        "struct S<T> { x: T, fn f(self) -> int { 1 } }\nfn main() { print(1) }",
-    )
-    .unwrap_err();
-    assert!(methods
-        .iter()
-        .any(|e| e.message.contains("methods on generic types")));
-
-    let impls = compile(
-        "struct S<T> { x: T }\ntrait T { fn f(self) -> int }\nimpl T for S { fn f(self) -> int { 1 } }\nfn main() { print(1) }",
-    )
-    .unwrap_err();
-    assert!(impls
-        .iter()
-        .any(|e| e.message.contains("impls for generic types")));
-
     let cycle = compile(
         "enum Option<T> { Some(T), None }\nstruct Node<T> { next: Option<Node<T>> }\nfn main() { print(1) }",
     )
@@ -1823,4 +1807,105 @@ fn generic_type_errors_are_reported() {
     )
     .unwrap_err();
     assert!(key.iter().any(|e| e.message.contains("map keys must be")));
+}
+
+const GENERIC_METHODS: &str = r#"
+trait Show {
+  fn show(self) -> string
+}
+
+struct Pair<A, B> {
+  first: A,
+  second: B,
+  fn head(self) -> A { self.first }
+  fn swap(self) -> Pair<B, A> { Pair { first: self.second, second: self.first } }
+}
+
+enum Option<T> {
+  Some(T),
+  None,
+  fn is_some(self) -> bool {
+    match self {
+      Some(_) => { return true }
+      None => { return false }
+    }
+  }
+}
+
+impl Show for Option {
+  fn show(self) -> string {
+    match self {
+      Some(_) => { return "some" }
+      None => { return "none" }
+    }
+  }
+}
+
+fn describe<T: Show>(x: T) -> string { x.show() }
+
+fn main() {
+  let p = Pair { first: 1, second: "a" };
+  print(p.head());
+  let q = p.swap();
+  print(q.first);
+  print(q.second);
+  let o: Option<int> = Option::Some(3);
+  print(o.is_some());
+  print(describe(o));
+  print(describe(Option::<int>::None));
+}
+"#;
+
+#[test]
+fn generic_methods_and_impls_run() {
+    let out = compile_to_rust(GENERIC_METHODS).unwrap();
+    let run = run_generated("generic-methods", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "1\na\n1\ntrue\nsome\nnone\n"
+    );
+}
+
+#[test]
+fn generic_methods_round_trip() {
+    let compiled = compile(GENERIC_METHODS).unwrap();
+    assert!(compiled.ir.contains("(method head"), "{}", compiled.ir);
+    assert!(compiled.ir.contains("(method is_some"), "{}", compiled.ir);
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "generic method round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn generic_method_errors_are_reported() {
+    let wrong_type = compile(
+        "struct P<A, B> { a: A, b: B, fn wrong(self) -> A { self.b } }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(wrong_type
+        .iter()
+        .any(|e| e.message.contains("returning `B`")));
+
+    let signature = compile(
+        "trait S { fn f(self) -> int }\nstruct P<T> { x: T }\nimpl S for P { fn f(self) -> string { \"x\" } }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(signature
+        .iter()
+        .any(|e| e.message.contains("does not match trait")));
+
+    let operator = compile(
+        "struct P<T> { x: T, fn add(self, y: T) -> T { self.x + y } }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(operator
+        .iter()
+        .any(|e| e.message.contains("needs two `int`")));
 }

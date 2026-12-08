@@ -474,8 +474,12 @@ enum Option<T> { Some(T), None }
 
 Use `Pair<int, string>` as a type and `Pair { first: 1, second: "a" }` or
 `Option::Some(1)` to construct; type arguments are inferred from the values.
-When they cannot be inferred, name them: `Option::<int>::None`. Methods and
-trait impls on generic types are not supported yet.
+When they cannot be inferred, name them: `Option::<int>::None`. Methods on a
+generic type share its type parameters:
+`fn head(self) -> A { self.first }`. A trait impl names the type without
+arguments and covers every instantiation (`impl Show for Option` becomes a
+generic impl in Rust); trait method signatures themselves cannot mention the
+type's parameters.
 
 ## Canonical IR
 
@@ -565,8 +569,9 @@ fn main() -> Result[int] {
 
 ## Known limitations (v0.1)
 
-- No generic methods or impls for generic types, trait objects, default trait
-  methods, or impls for primitive types.
+- No extra type parameters on methods, trait objects, default trait methods, or
+  impls for primitive types. An `impl Trait for Name` applies to every
+  instantiation of a generic `Name`.
 - Methods are instance-only: no static/associated methods or overloads.
 - Generic literals whose parameters cannot be inferred need a turbofish
   (`Option::<int>::None`).
