@@ -85,7 +85,7 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    let start_path = dir.join("start.dy");
+    let start_path = dir.join("start.ji");
     let start_code = if start_path.exists() {
         Some(
             fs::read_to_string(&start_path)
@@ -94,7 +94,7 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
     } else {
         None
     };
-    let fixture_path = dir.join("fixture.dy");
+    let fixture_path = dir.join("fixture.ji");
     let fixture = if fixture_path.exists() {
         Some(
             fs::read_to_string(&fixture_path)
@@ -123,7 +123,7 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         None
     };
 
-    let skeleton_path = dir.join("skeleton.zh.dy");
+    let skeleton_path = dir.join("skeleton.zh.ji");
     let skeleton_zh = if skeleton_path.exists() {
         Some(
             fs::read_to_string(&skeleton_path)

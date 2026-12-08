@@ -9,7 +9,7 @@ which surface representations help AI models write correct code.
 ## Pipeline
 
 ```
-source .dy -> lexer -> parser -> AST -> type checker -> canonical IR -> Rust -> rustc/cargo
+source .ji -> lexer -> parser -> AST -> type checker -> canonical IR -> Rust -> rustc/cargo
 ```
 
 All variants (English, Chinese, hybrid) share one lexer, parser, checker, IR and
@@ -221,7 +221,7 @@ must be `bool`.
 
 ## Canonical IR
 
-`jian ir file.dy` prints a deterministic S-expression tree with resolved types
+`jian ir file.ji` prints a deterministic S-expression tree with resolved types
 and no variant keywords. Example:
 
 ```

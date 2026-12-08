@@ -295,7 +295,7 @@ during the docs cleanup. The session IDs and tables above are the record.
 
 The P0 ideas were implemented: `设` for mutable declarations, `印 e;` without
 parentheses, a compact prompt, the custom `no-think` variant, a short edit
-prompt for debug/modify, and optional `skeleton.zh.dy` templates.
+prompt for debug/modify, and optional `skeleton.zh.ji` templates.
 
 Final 10-task, 2-seed result (`RESULTS.md` §11):
 
@@ -323,7 +323,7 @@ Changes in v0.2:
 - **ASCII-first prompts.** Instructions are English ASCII; Chinese is used for
   keywords, skeletons and identifiers. The compact zh prompt shrank to roughly
   350-500 characters while teaching the same syntax.
-- **Fill-only skeletons.** `skeleton.zh.dy` now contains the signatures and
+- **Fill-only skeletons.** `skeleton.zh.ji` now contains the signatures and
   `main`, with `?` slots only where the model must write code. The prompt says
   to replace every `?` and keep the other lines. This removes most of the
   boilerplate the model used to rewrite.

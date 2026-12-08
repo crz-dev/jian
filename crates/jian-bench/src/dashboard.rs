@@ -662,7 +662,7 @@ const TEMPLATE: &str = r####"<!doctype html>
     <div class="surface-tabs reveal" role="tablist" aria-label="Language surfaces" id="surface-tabs"></div>
     <article class="panel code-panel reveal">
       <div class="code-top">
-        <span class="code-file" id="code-file"><i></i>pair.dy</span>
+        <span class="code-file" id="code-file"><i></i>pair.ji</span>
         <span class="code-role" id="code-role">中文 · compact</span>
         <div class="code-actions">
           <button class="ghost-btn" id="copy-code" type="button">Copy</button>
@@ -758,7 +758,7 @@ const TEMPLATE: &str = r####"<!doctype html>
       <p class="section-note">Jian is a front end for small programs. It does not replace Rust for large systems. It removes the setup between a prompt and a result.</p>
     </div>
     <div class="pipeline reveal" aria-label="Compilation pipeline">
-      <div class="pipe-node hot"><b>.dy source</b><span>one file, no manifest</span></div>
+      <div class="pipe-node hot"><b>.ji source</b><span>one file, no manifest</span></div>
       <div class="pipe-node"><b>lex + parse</b><span>English, Chinese, hybrid</span></div>
       <div class="pipe-node"><b>type check</b><span>names, types, arity</span></div>
       <div class="pipe-node"><b>canonical IR</b><span>S-expression form</span></div>
@@ -772,8 +772,8 @@ const TEMPLATE: &str = r####"<!doctype html>
         <p>The model reads a compact grammar card, writes a file, then runs or checks it. A cached run is a process spawn, not a rebuild.</p>
         <div class="term">
           <div><span class="prompt">$</span> <b>jian prompt</b></div>
-          <div><span class="prompt">$</span> jian run --json prog.dy</div>
-          <div><span class="prompt">$</span> jian check --json prog.dy</div>
+          <div><span class="prompt">$</span> jian run --json prog.ji</div>
+          <div><span class="prompt">$</span> jian check --json prog.ji</div>
         </div>
         <p class="small" style="margin:12px 0 0">On failure, <code>jian check --json</code> returns <code>{line,col,message,hint}</code>. The repair loop stays small.</p>
       </article>
@@ -865,21 +865,21 @@ const state = { scope: "core", metric: "tokens", view: "delta", surface: "zh" };
 
 const EXAMPLES = {
   zh: {
-    file: "pair.zh.dy",
+    file: "pair.zh.ji",
     role: "中文 · compact",
     code: `构 Pair { total: 整, count: 整 }\n\n函 求和(xs: [整]) -> 整 {\n  设 t=0\n  逐 x 于 xs { t=t+x }\n  t\n}\n\n函 main() {\n  设 xs=[1,2,3]\n  推(xs,4)\n  设 p=Pair { total: 求和(xs), count: 长(xs) }\n  印 p.total\n  印 p.count\n}`,
     output: "10\n4",
     diff: [["fn", "函"], ["let mut", "设"], ["for x in", "逐 x 于"], ["struct", "构"], ["print", "印"]]
   },
   en: {
-    file: "pair.dy",
+    file: "pair.ji",
     role: "English · conventional",
     code: `struct Pair { total: int, count: int }\n\nfn sum(xs: [int]) -> int {\n  let mut t = 0\n  for x in xs { t = t + x }\n  t\n}\n\nfn main() {\n  let mut xs = [1, 2, 3]\n  push(xs, 4)\n  let p = Pair { total: sum(xs), count: len(xs) }\n  print(p.total)\n  print(p.count)\n}`,
     output: "10\n4",
     diff: [["fn", "fn"], ["let mut", "let mut"], ["for x in", "for x in"], ["struct", "struct"], ["print", "print"]]
   },
   hy: {
-    file: "pair.hy.dy",
+    file: "pair.hy.ji",
     role: "Hybrid · mixed",
     code: `struct Pair { total: 整, count: 整 }\n\nfn sum(xs: [整]) -> 整 {\n  let mut t = 0\n  for x 于 xs { t = t + x }\n  t\n}\n\nfn main() {\n  let mut xs = [1, 2, 3]\n  push(xs, 4)\n  let p = Pair { total: sum(xs), count: len(xs) }\n  print(p.total)\n  print(p.count)\n}`,
     output: "10\n4",

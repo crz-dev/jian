@@ -98,7 +98,7 @@ impl Provider {
                     unreachable!()
                 };
                 let fixture = task.fixture.as_ref().ok_or_else(|| {
-                    format!("task `{}` has no fixture.dy for the mock provider", task.id)
+                    format!("task `{}` has no fixture.ji for the mock provider", task.id)
                 })?;
                 let compiled = jian_core::compile(fixture).map_err(|ds| {
                     format!(

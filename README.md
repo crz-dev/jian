@@ -132,8 +132,8 @@ The intended loop is three commands and one short card:
 
 ```sh
 jian prompt                              # ~500-char zh grammar card
-jian run --json prog.dy                  # compile once, cache, run, JSON result
-jian check --json prog.dy                # {line,col,message,hint} on failure
+jian run --json prog.ji                  # compile once, cache, run, JSON result
+jian check --json prog.ji                # {line,col,message,hint} on failure
 ```
 
 `jian run` invokes `rustc` directly instead of Cargo and caches the binary by
@@ -148,11 +148,11 @@ for the full agent contract and cost rules.
 cargo build --release
 
 ./target/release/jian prompt                 # compact zh grammar card
-./target/release/jian run examples/zh.dy     # rustc-backed, binary cached
-./target/release/jian run examples/zh.dy --json
-./target/release/jian check examples/zh.dy --json
-./target/release/jian rust examples/zh.dy    # inspect generated Rust
-./target/release/jian fmt examples/zh.dy --variant en
+./target/release/jian run examples/zh.ji     # rustc-backed, binary cached
+./target/release/jian run examples/zh.ji --json
+./target/release/jian check examples/zh.ji --json
+./target/release/jian rust examples/zh.ji    # inspect generated Rust
+./target/release/jian fmt examples/zh.ji --variant en
 
 cargo test --workspace
 ```

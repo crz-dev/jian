@@ -7,11 +7,11 @@ codegen, and roughly Rust speed at runtime.
 ## Loop
 
 1. Read the grammar card once: `jian prompt` (zh) or `jian prompt --variant en`.
-2. Write one `.dy` file with `main`.
-3. Run it: `jian run --json prog.dy`. The binary is cached by source hash, so
+2. Write one `.ji` file with `main`.
+3. Run it: `jian run --json prog.ji`. The binary is cached by source hash, so
    re-running an unchanged program is instant.
-4. On failure: `jian check --json prog.dy` returns `{line,col,message,hint}`.
-   Fix only those lines. `jian rust prog.dy` shows the generated Rust if needed.
+4. On failure: `jian check --json prog.ji` returns `{line,col,message,hint}`.
+   Fix only those lines. `jian rust prog.ji` shows the generated Rust if needed.
 
 Do not read `docs/SPEC.md` for routine work. The card plus this file is enough.
 

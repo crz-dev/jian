@@ -305,7 +305,7 @@ fn run_once(
         let candidate_name = if target.is_rust() {
             "candidate.rs"
         } else {
-            "candidate.dy"
+            "candidate.ji"
         };
         if let Err(e) = fs::write(dir.join(candidate_name), &generation.code) {
             transport_error = Some(format!("cannot write candidate: {e}"));

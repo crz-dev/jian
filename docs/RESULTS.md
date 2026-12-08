@@ -506,7 +506,7 @@ $0.15/M input, $0.60/M output. These are estimates, not bills.
 - `印 e;` is accepted and emitted by the zh formatter; `印(e);` remains valid.
 - Compact zh prompt: ASCII grammar card + Chinese keyword map + one Chinese
   example.
-- Task skeletons (`skeleton.zh.dy`) for the seven implement tasks; a short
+- Task skeletons (`skeleton.zh.ji`) for the seven implement tasks; a short
   edit prompt for debug/modify tasks.
 - `--no-think`, `--compact-prompt` (default), `--no-skeleton` flags.
 - Chinese builtin aliases (`长`, `推`, `字`, `转串`) remain.

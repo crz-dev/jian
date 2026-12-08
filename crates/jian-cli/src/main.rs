@@ -13,13 +13,13 @@ const HELP: &str = "\
 jian - AI-oriented programming language that compiles to Rust
 
 Usage:
-  jian check <file.dy> [--json]        Parse and type-check
+  jian check <file.ji> [--json]        Parse and type-check
   jian prompt [--variant zh|en]        Print a compact grammar card
-  jian run <file.dy> [--json]          Compile (cached) and run
-  jian rust <file.dy>                  Print generated Rust
-  jian ir <file.dy>                    Print canonical IR
-  jian fmt <file.dy> [--variant ID]    Canonical source (en, zh, hy)
-  jian build <file.dy> [--out DIR]     Emit a Rust crate
+  jian run <file.ji> [--json]          Compile (cached) and run
+  jian rust <file.ji>                  Print generated Rust
+  jian ir <file.ji>                    Print canonical IR
+  jian fmt <file.ji> [--variant ID]    Canonical source (en, zh, hy)
+  jian build <file.ji> [--out DIR]     Emit a Rust crate
   jian help
 
 Options:
@@ -53,7 +53,7 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
         "prompt" | "grammar" => cmd_prompt(args),
         "check" | "ir" | "fmt" | "build" | "run" | "rust" => {
             let Some(file) = args.get(1) else {
-                eprintln!("jian: `{cmd}` needs a .dy file\n\n{HELP}");
+                eprintln!("jian: `{cmd}` needs a .ji file\n\n{HELP}");
                 return Err(2);
             };
             match cmd {
