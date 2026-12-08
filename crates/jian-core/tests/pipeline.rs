@@ -961,8 +961,7 @@ fn closures_round_trip_in_every_variant() {
 }
 
 #[test]
-fn closure_errors_are_reported() {
-    let bare = compile("fn main() { let f = fn(x) { x }; print(1); }").unwrap_err();
+fn closure_errors_are_reported() {    let bare = compile("fn main() { let f = fn(x) { x }; print(1); }").unwrap_err();
     assert!(bare
         .iter()
         .any(|e| e.message.contains("only supported as")));
@@ -980,4 +979,197 @@ fn closure_errors_are_reported() {
 
     let list = compile("fn main() { print(map(1, fn(x) { x })); }").unwrap_err();
     assert!(list.iter().any(|e| e.message.contains("needs a list")));
+}
+
+const FLOATS: &str = r#"
+fn average(xs: [float]) -> float {
+  let mut total = 0.0;
+  for x in xs { total = total + x }
+  total / to_float(len(xs))
+}
+
+fn main() {
+  let xs: [float] = [1.5, 2.5, 3.0];
+  print(average(xs));
+  print(xs[1] * 2.0);
+  print(to_int(3.9));
+  print(to_float(7) / 2.0);
+  print(abs(-2.5));
+  print(max(1.5, 2.5));
+  print(0.1 + 0.2);
+  print(to_string(1.25));
+  let m: {string: float} = {"pi": 3.14};
+  print(m["pi"] > 3.0);
+  print(1.0 == 1.0);
+}
+"#;
+
+#[test]
+fn floats_run_and_round_trip() {
+    let out = compile_to_rust(FLOATS).unwrap();
+    let run = run_generated("floats", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "2.3333333333333335\n5\n3\n3.5\n2.5\n2.5\n0.30000000000000004\n1.25\ntrue\ntrue\n"
+    );
+    let compiled = compile(FLOATS).unwrap();
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "float round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn float_type_errors_are_reported() {
+    let mixed = compile("fn main() { print(1.5 + 1); }").unwrap_err();
+    assert!(mixed.iter().any(|e| e.message.contains("two `float`")));
+
+    let declared = compile("fn main() { let x: float = 1; print(x); }").unwrap_err();
+    assert!(declared
+        .iter()
+        .any(|e| e.message.contains("declared as `float`")));
+
+    let compare = compile("fn main() { print(1.5 < 1); }").unwrap_err();
+    assert!(compare.iter().any(|e| e.message.contains("two `float`")));
+}
+
+const ENUMS: &str = r#"
+enum Shape {
+  Circle(float),
+  Rect(float, float),
+  Empty,
+}
+
+fn area(s: Shape) -> float {
+  match s {
+    Circle(r) => { return 3.14 * r * r }
+    Rect(w, h) => { return w * h }
+    Empty => { return 0.0 }
+  }
+}
+
+fn main() {
+  let s = Shape::Circle(2.0);
+  print(area(s));
+  print(s == Shape::Circle(2.0));
+  match s {
+    Circle(r) => { print("circle " + to_string(r)) }
+    Rect(w, h) => { print("rect " + to_string(w) + "x" + to_string(h)) }
+    Empty => { print("empty") }
+  }
+  print(Shape::Rect(2.0, 3.0));
+  let c = Shape::Empty;
+  match c {
+    Circle(_) => { print(1) }
+    _ => { print(2) }
+  }
+}
+"#;
+
+#[test]
+fn enums_and_match_run() {
+    let out = compile_to_rust(ENUMS).unwrap();
+    let run = run_generated("enums", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "12.56\ntrue\ncircle 2\nRect(2.0, 3.0)\n2\n"
+    );
+}
+
+#[test]
+fn enums_round_trip_in_every_variant() {
+    let compiled = compile(ENUMS).unwrap();
+    assert!(compiled.ir.contains("(enum Shape"), "{}", compiled.ir);
+    assert!(compiled.ir.contains("(case Circle (r)"), "{}", compiled.ir);
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "enum round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn match_errors_are_reported() {    let missing = compile(
+        "enum Color { Red, Green }\nfn main() { let c = Color::Red; match c { Red => { print(1) } } }",
+    )
+    .unwrap_err();
+    assert!(missing
+        .iter()
+        .any(|e| e.message.contains("missing variant")));
+
+    let non_enum = compile("fn main() { match 1 { _ => { print(1) } } }").unwrap_err();
+    assert!(non_enum
+        .iter()
+        .any(|e| e.message.contains("needs an enum")));
+
+    let unknown = compile(
+        "enum C { A }\nfn main() { let c = C::A; match c { B => { print(1) } } }",
+    )
+    .unwrap_err();
+    assert!(unknown
+        .iter()
+        .any(|e| e.message.contains("has no variant `B`")));
+
+    let binds = compile(
+        "enum C { A(int) }\nfn main() { let c = C::A(1); match c { A(x, y) => { print(x) } } }",
+    )
+    .unwrap_err();
+    assert!(binds.iter().any(|e| e.message.contains("binds")));
+
+    let empty = compile("enum E {}\nfn main() { print(1); }").unwrap_err();
+    assert!(empty
+        .iter()
+        .any(|e| e.message.contains("at least one variant")));
+
+    let cycle = compile("enum T { N(T) }\nfn main() { print(1); }").unwrap_err();
+    assert!(cycle
+        .iter()
+        .any(|e| e.message.contains("contains itself")));
+}
+
+#[test]
+fn multi_file_projects_keep_expression_ids_unique() {
+    let dir = std::env::temp_dir().join(format!("jian-ids-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.ji"),
+        "enum Status { Ok(int), Failed(string) }\n\
+         fn describe(s: Status) -> string {\n\
+           match s {\n\
+             Status::Ok(n) => { return \"ok \" + to_string(n) }\n\
+             Status::Failed(msg) => { return \"failed \" + msg }\n\
+           }\n\
+         }\n",
+    )
+    .unwrap();
+    let main = dir.join("main.ji");
+    std::fs::write(
+        &main,
+        "import \"lib.ji\"\n\
+         fn main() {\n\
+           print(describe(Status::Ok(7)));\n\
+           print(describe(Status::Failed(\"bad\")));\n\
+         }\n",
+    )
+    .unwrap();
+    let out = jian_core::compile_file(&main).unwrap();
+    let run = run_generated("expr-ids", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "ok 7\nfailed bad\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -12,6 +12,9 @@ pub fn emit(checked: &Checked) -> String {
     for s in &checked.module.structs {
         emit_struct(&mut out, s, 1);
     }
+    for e in &checked.module.enums {
+        emit_enum(&mut out, e, 1);
+    }
     for f in &checked.module.fns {
         emit_fn(&mut out, checked, f, 1);
     }
@@ -34,6 +37,47 @@ fn emit_struct(out: &mut String, s: &StructDecl, depth: usize) {
     }
     out.push_str(&pad(depth));
     out.push_str(")\n");
+}
+
+fn emit_enum(out: &mut String, e: &EnumDecl, depth: usize) {
+    out.push_str(&pad(depth));
+    out.push_str("(enum ");
+    out.push_str(&e.name);
+    if e.variants.is_empty() {
+        out.push_str(")\n");
+        return;
+    }
+    out.push('\n');
+    for variant in &e.variants {
+        out.push_str(&pad(depth + 1));
+        out.push_str(&format!("(variant {}", variant.name));
+        for ty in &variant.payload {
+            out.push_str(&format!(" {ty}"));
+        }
+        out.push_str(")\n");
+    }
+    out.push_str(&pad(depth));
+    out.push_str(")\n");
+}
+
+fn pattern_text(p: &Pattern) -> String {
+    match p {
+        Pattern::Wildcard => "_".to_string(),
+        Pattern::Variant {
+            enum_name,
+            variant,
+            binds,
+        } => {
+            let mut s = match enum_name {
+                Some(owner) => format!("{owner}::{variant}"),
+                None => variant.clone(),
+            };
+            if !binds.is_empty() {
+                s.push_str(&format!(" ({})", binds.join(" ")));
+            }
+            s
+        }
+    }
 }
 
 fn pad(depth: usize) -> String {
@@ -183,6 +227,25 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             out.push_str(&pad(depth));
             out.push_str(")\n");
         }
+        StmtKind::Match { scrutinee, arms } => {
+            out.push_str(&format!("(match {}\n", expr(checked, scrutinee)));
+            for arm in arms {
+                out.push_str(&pad(depth + 1));
+                out.push_str(&format!("(case {}", pattern_text(&arm.pattern)));
+                if arm.body.is_empty() {
+                    out.push_str(")\n");
+                } else {
+                    out.push('\n');
+                    for s in &arm.body {
+                        emit_stmt(out, checked, s, depth + 2);
+                    }
+                    out.push_str(&pad(depth + 1));
+                    out.push_str(")\n");
+                }
+            }
+            out.push_str(&pad(depth));
+            out.push_str(")\n");
+        }
         StmtKind::Return(value) => match value {
             Some(e) => out.push_str(&format!("(return {})\n", expr(checked, e))),
             None => out.push_str("(return)\n"),
@@ -201,6 +264,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
 fn expr(checked: &Checked, e: &Expr) -> String {
     match &e.kind {
         ExprKind::Int(n) => format!("(int {n})"),
+        ExprKind::Float(n) => format!("(float {n:?})"),
         ExprKind::Bool(b) => format!("(bool {b})"),
         ExprKind::Str(s) => format!("(string \"{}\")", escape_string(s)),
         ExprKind::Var(name) => format!("(var {name})"),
@@ -231,6 +295,19 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             let mut s = format!("(new {name}");
             for (field, value) in fields {
                 s.push_str(&format!(" ({} {})", field, expr(checked, value)));
+            }
+            s.push(')');
+            s
+        }
+        ExprKind::EnumLit {
+            enum_name,
+            variant,
+            args,
+        } => {
+            let mut s = format!("(variant {enum_name} {variant}");
+            for arg in args {
+                s.push(' ');
+                s.push_str(&expr(checked, arg));
             }
             s.push(')');
             s

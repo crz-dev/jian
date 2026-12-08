@@ -22,11 +22,14 @@ pub enum Keyword {
     False,
     Print,
     Struct,
+    Enum,
     Import,
     Extern,
+    Match,
     TypeInt,
     TypeBool,
     TypeString,
+    TypeFloat,
 }
 
 pub struct Variant {
@@ -68,11 +71,14 @@ pub const EN: Variant = Variant {
         (Keyword::False, "false"),
         (Keyword::Print, "print"),
         (Keyword::Struct, "struct"),
+        (Keyword::Enum, "enum"),
         (Keyword::Import, "import"),
         (Keyword::Extern, "extern"),
+        (Keyword::Match, "match"),
         (Keyword::TypeInt, "int"),
         (Keyword::TypeBool, "bool"),
         (Keyword::TypeString, "string"),
+        (Keyword::TypeFloat, "float"),
     ],
 };
 
@@ -96,11 +102,14 @@ pub const ZH: Variant = Variant {
         (Keyword::False, "假"),
         (Keyword::Print, "印"),
         (Keyword::Struct, "构"),
+        (Keyword::Enum, "枚举"),
         (Keyword::Import, "导入"),
         (Keyword::Extern, "外部"),
+        (Keyword::Match, "匹配"),
         (Keyword::TypeInt, "整"),
         (Keyword::TypeBool, "布"),
         (Keyword::TypeString, "串"),
+        (Keyword::TypeFloat, "浮"),
     ],
 };
 
@@ -127,11 +136,14 @@ pub const HYBRID: Variant = Variant {
         (Keyword::False, "假"),
         (Keyword::Print, "print"),
         (Keyword::Struct, "struct"),
+        (Keyword::Enum, "enum"),
         (Keyword::Import, "import"),
         (Keyword::Extern, "extern"),
+        (Keyword::Match, "match"),
         (Keyword::TypeInt, "整"),
         (Keyword::TypeBool, "bool"),
         (Keyword::TypeString, "串"),
+        (Keyword::TypeFloat, "float"),
     ],
 };
 
@@ -143,12 +155,12 @@ pub fn variants() -> &'static [&'static Variant] {
 /// under ~600 characters: it is charged on every fresh session.
 pub const CHEATSHEET_ZH: &str = "\
 Jian(zh) cheat sheet
-fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 int=整 bool=布 string=串 break=停 continue=续 true=真/是 false=假/否
-Types 整 布 串 [整] [串] {串:整} 结果[串]; 设/令 mutable locals; newline/; ends stmt; last expr returns.
+fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 enum=枚举 match=匹配 int=整 bool=布 string=串 float=浮 true=真 false=假
+Types 整 布 串 浮 [整] {串:整} 结果[串]; 设/令 mutable locals; newline/; ends stmt; last expr returns.
 若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 逐 k,v 于 m { }; 于 0..n / 0..=n.
-构 P { x: 整 }; P { x: 1 }; p.x; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs a type.
-Calls use (): 长 推 字 分 合 转串 修 含 转整 倒串; 置 有 取值 删 键 值; 好 错 解包 解包或; 映射 过滤 归约 fn(x){x}.
-IO: 参数 读文件 写文件 追加文件 有文件 读行 读全部 环境 退出 误印; fallible -> 结果; 导入 \"x.ji\". // comment.
+构 P { x: 整 }; P { x: 1 }; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs a type; 枚 E{A,B(浮)}; E::A.
+Calls: 长 推 字 分 合 转串 修 含 转整; 置 有 取值 删 键 值; 好 错 解包 解包或; 映射 过滤 归约 fn(x){x}.
+匹配 e { E::A => {} _ => {} }. IO: 参数 读文件 写文件 有文件 读行 环境 退出 误印; fallible (结果); 导入 \"x.ji\". // comment.
 ";
 
 pub const CHEATSHEET_EN: &str = "\
@@ -156,10 +168,10 @@ Jian(en) grammar card
 fn f(xs: [int]) -> int { let mut t = 0
   for x in xs { t = t + x }
   t }
-let/let mut, if/else, while, break/continue; 0..n / 0..=n; print e; return e; locals mutable.
-Types int bool string [int] {string: int} Result[int]; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
-get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/is_ok/is_err/error; map/filter/reduce fn(x){x}; r?; main may return Result; newline/; ends stmts.
-I/O: args read_file write_file append_file file_exists read_line env exit eprint (Result); import \"x.ji\".
+let/let mut, if/else, while; 0..n / 0..=n; print e; return e; locals mutable.
+Types int bool string float [int] {string: int} Result[int]; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(float) }; E::A.
+get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/error; map/filter/reduce fn(x){x}; r?; main may return Result; newline/; ends stmts.
+match e { E::A => {} _ => {} }. I/O: args read_file write_file read_line env exit eprint (Result); import \"x.ji\".
 ";
 
 pub const CHEATSHEET_HY: &str = "\
@@ -167,10 +179,10 @@ Jian(hy) grammar card
 fn f(xs: [整]) -> 整 { let mut t = 0
   for x 于 xs { t = t + x }
   t }
-let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n; print e; return e. Locals are mutable.
-Types 整 bool 串 [整] {串: 整} Result[整]; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
-get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/is_ok/is_err/error, 映射 过滤 归约 fn(x){x}, r? propagates; main may return Result. Statements end at newline or ;. The last expression is returned.
-I/O: 参数 读文件 写文件 追加文件 有文件 读行 读全部 环境 退出 误印 (Result); 导入 \"x.ji\".
+let/let mut, if/else, while; 0..n / 0..=n; print e; return e; locals mutable.
+Types 整 bool 串 浮 [整] {串: 整} Result[整]; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(浮) }; E::A.
+get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/error, 映射 过滤 归约 fn(x){x}, r?; main may return Result; newline/; ends stmts.
+match e { E::A => {} _ => {} }. I/O: 参数 读文件 写文件 有文件 读行 环境 退出 误印 (Result); 导入 \"x.ji\".
 ";
 
 pub fn variant(id: &str) -> Option<&'static Variant> {
@@ -194,6 +206,7 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "starts_with" | "始" => Some("starts_with"),
         "ends_with" | "末" => Some("ends_with"),
         "to_int" | "转整" | "转整数" => Some("to_int"),
+        "to_float" | "转浮" | "转小数" => Some("to_float"),
         "str_reverse" | "倒串" | "反转" => Some("str_reverse"),
         "replace" | "换" | "替换" => Some("replace"),
         "upper" | "升" | "大写" => Some("upper"),
@@ -259,6 +272,7 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "starts_with" => return "始".to_string(),
             "ends_with" => return "末".to_string(),
             "to_int" => return "转整".to_string(),
+            "to_float" => return "转浮".to_string(),
             "str_reverse" => return "倒串".to_string(),
             "replace" => return "换".to_string(),
             "upper" => return "升".to_string(),

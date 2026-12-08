@@ -1,0 +1,24 @@
+enum Shape {
+  Circle(float),
+  Rect(float, float),
+  Empty,
+}
+
+fn area(s: Shape) -> float {
+  match s {
+    Circle(r) => { return 3.14 * r * r }
+    Rect(w, h) => { return w * h }
+    Empty => { return 0.0 }
+  }
+}
+
+fn main() {
+  let shapes = [Shape::Circle(2.0), Shape::Rect(2.0, 3.0), Shape::Empty];
+  for s in shapes {
+    match s {
+      Circle(r) => { print("circle " + to_string(area(s))) }
+      Rect(_, _) => { print("rect " + to_string(area(s))) }
+      Empty => { print("empty") }
+    }
+  }
+}

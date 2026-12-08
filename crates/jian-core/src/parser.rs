@@ -114,6 +114,7 @@ impl<'a> Parser<'a> {
         let mut imports = Vec::new();
         let mut externs = Vec::new();
         let mut structs = Vec::new();
+        let mut enums = Vec::new();
         let mut fns = Vec::new();
         while !matches!(self.peek(), Tok::Eof) {
             if self.eat(Punct::Semi) {
@@ -121,6 +122,8 @@ impl<'a> Parser<'a> {
             }
             if self.at_kw(Keyword::Struct) {
                 structs.push(self.parse_struct()?);
+            } else if self.at_kw(Keyword::Enum) {
+                enums.push(self.parse_enum()?);
             } else if self.at_kw(Keyword::Import) {
                 imports.push(self.parse_import()?);
             } else if self.at_kw(Keyword::Extern) {
@@ -133,7 +136,51 @@ impl<'a> Parser<'a> {
             imports,
             externs,
             structs,
+            enums,
             fns,
+        })
+    }
+
+    fn parse_enum(&mut self) -> Result<EnumDecl, Diag> {
+        let span = self.span();
+        self.bump(); // enum
+        let (name, _) = self.expect_ident()?;
+        self.expect(Punct::LBrace)?;
+        let mut variants = Vec::new();
+        while !self.at(Punct::RBrace) {
+            if self.eat(Punct::Comma) {
+                continue;
+            }
+            let (vname, vspan) = self.expect_ident()?;
+            let mut payload = Vec::new();
+            if self.eat(Punct::LParen) {
+                if !self.at(Punct::RParen) {
+                    loop {
+                        payload.push(self.parse_type()?);
+                        if !self.eat(Punct::Comma) {
+                            break;
+                        }
+                        if self.at(Punct::RParen) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Punct::RParen)?;
+            }
+            variants.push(EnumVariant {
+                name: vname,
+                payload,
+                span: vspan,
+            });
+            if !self.eat(Punct::Comma) {
+                break;
+            }
+        }
+        self.expect(Punct::RBrace)?;
+        Ok(EnumDecl {
+            name,
+            variants,
+            span,
         })
     }
 
@@ -300,12 +347,14 @@ impl<'a> Parser<'a> {
             Tok::Kw(Keyword::TypeInt) => Type::Int,
             Tok::Kw(Keyword::TypeBool) => Type::Bool,
             Tok::Kw(Keyword::TypeString) => Type::Str,
+            Tok::Kw(Keyword::TypeFloat) => Type::Float,
             // A model sometimes writes `x: 真` for a bool annotation.
             Tok::Kw(Keyword::True) | Tok::Kw(Keyword::False) => Type::Bool,
             Tok::Ident(name) => match name.as_str() {
                 "整数" => Type::Int,
                 "布尔" | "真假" | "真" | "假" => Type::Bool,
                 "字符串" => Type::Str,
+                "浮点" | "小数" | "浮点数" => Type::Float,
                 "Result" | "result" | "结果" if matches!(self.peek_n(1), Tok::Punct(Punct::LBracket)) => {
                     self.bump(); // Result
                     self.expect(Punct::LBracket)?;
@@ -321,7 +370,7 @@ impl<'a> Parser<'a> {
                     format!("expected a type, found {}", other.describe()),
                 )
                 .with_hint(
-                    "types are int, bool, string, [int], {string: int}, Result[int] or a struct name",
+                    "types are int, float, bool, string, [int], {string: int}, Result[int] or a struct name",
                 ));
             }
         };
@@ -387,6 +436,7 @@ impl<'a> Parser<'a> {
                 })
             }
             Tok::Kw(Keyword::If) => self.parse_if(),
+            Tok::Kw(Keyword::Match) => self.parse_match(),
             Tok::Kw(Keyword::While) => {
                 self.bump();
                 let cond = self.parse_condition()?;
@@ -547,6 +597,69 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_match(&mut self) -> Result<Stmt, Diag> {
+        let span = self.span();
+        self.bump(); // match
+        let scrutinee = self.parse_expr()?;
+        self.expect(Punct::LBrace)?;
+        let mut arms = Vec::new();
+        while !self.at(Punct::RBrace) {
+            if self.eat(Punct::Semi) {
+                continue;
+            }
+            let arm_span = self.span();
+            let pattern = self.parse_pattern()?;
+            self.expect(Punct::FatArrow)?;
+            let body = self.parse_block()?;
+            arms.push(MatchArm {
+                pattern,
+                body,
+                span: arm_span,
+            });
+            self.eat(Punct::Comma);
+        }
+        self.expect(Punct::RBrace)?;
+        Ok(Stmt {
+            kind: StmtKind::Match { scrutinee, arms },
+            span,
+        })
+    }
+
+    fn parse_pattern(&mut self) -> Result<Pattern, Diag> {
+        if matches!(self.peek(), Tok::Ident(name) if name == "_") {
+            self.bump();
+            return Ok(Pattern::Wildcard);
+        }
+        let (first, _) = self.expect_ident()?;
+        let (enum_name, variant) = if self.eat(Punct::ColonColon) {
+            let (variant, _) = self.expect_ident()?;
+            (Some(first), variant)
+        } else {
+            (None, first)
+        };
+        let mut binds = Vec::new();
+        if self.eat(Punct::LParen) {
+            if !self.at(Punct::RParen) {
+                loop {
+                    let (bind, _) = self.expect_ident()?;
+                    binds.push(bind);
+                    if !self.eat(Punct::Comma) {
+                        break;
+                    }
+                    if self.at(Punct::RParen) {
+                        break;
+                    }
+                }
+            }
+            self.expect(Punct::RParen)?;
+        }
+        Ok(Pattern::Variant {
+            enum_name,
+            variant,
+            binds,
+        })
+    }
+
     fn parse_expr(&mut self) -> Result<Expr, Diag> {
         self.parse_binary(0)
     }
@@ -658,6 +771,10 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Ok(self.new_expr(ExprKind::Int(n), span))
             }
+            Tok::Float(n) => {
+                self.bump();
+                Ok(self.new_expr(ExprKind::Float(n), span))
+            }
             Tok::Str(s) => {
                 self.bump();
                 Ok(self.new_expr(ExprKind::Str(s), span))
@@ -673,7 +790,32 @@ impl<'a> Parser<'a> {
             Tok::Kw(Keyword::Fn) => self.parse_closure(),
             Tok::Ident(name) => {
                 self.bump();
-                if self.eat(Punct::LParen) {
+                if self.eat(Punct::ColonColon) {
+                    let (variant, _) = self.expect_ident()?;
+                    let mut args = Vec::new();
+                    if self.eat(Punct::LParen) {
+                        if !self.at(Punct::RParen) {
+                            loop {
+                                args.push(self.parse_expr()?);
+                                if !self.eat(Punct::Comma) {
+                                    break;
+                                }
+                                if self.at(Punct::RParen) {
+                                    break;
+                                }
+                            }
+                        }
+                        self.expect(Punct::RParen)?;
+                    }
+                    Ok(self.new_expr(
+                        ExprKind::EnumLit {
+                            enum_name: name,
+                            variant,
+                            args,
+                        },
+                        span,
+                    ))
+                } else if self.eat(Punct::LParen) {
                     let mut args = Vec::new();
                     if !self.at(Punct::RParen) {
                         loop {

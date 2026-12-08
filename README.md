@@ -33,12 +33,14 @@ Jian is statically typed and has no implicit conversions or truthiness.
 | Type | Meaning |
 |---|---|
 | `int` | 64-bit signed integer (`i64`) |
+| `float` | 64-bit float (`f64`) |
 | `bool` | boolean |
 | `string` | owned UTF-8 string |
 | `[T]` | homogeneous list, including `[int]`, `[string]`, struct and nested lists |
 | `{K: V}` | sorted map with `int`, `bool` or `string` keys |
 | `Result[T]` | success value or a string error |
 | struct | named product type with typed fields |
+| enum | named variants, optionally carrying values |
 
 Programs are built from functions, structs, `let` locals, assignment to
 variables/fields/list elements/map entries, `if`/`else`, `while`, range and
@@ -65,6 +67,21 @@ Rust crates are reached through `extern fn` declarations backed by
 `map(xs, fn(x) { ... })`, `filter(xs, fn(x) { ... })` and
 `reduce(xs, init, fn(a, x) { ... })` take inline closures; parameter types are
 inferred from the list element type.
+
+Floats are `float`/`浮` (`f64`) with the usual arithmetic and `to_int`/`to_float`
+conversions. Enums carry optional payloads and are consumed with `match`:
+
+```jian
+enum Shape { Circle(float), Rect(float, float), Empty }
+
+fn area(s: Shape) -> float {
+  match s {
+    Circle(r) => { return 3.14 * r * r }
+    Rect(w, h) => { return w * h }
+    Empty => { return 0.0 }
+  }
+}
+```
 
 Builtins cover the common agent tasks: `len`, `push`, `char_at`, `range`,
 `to_string`, `split`, `join`, `trim`, `contains`, `starts_with`, `ends_with`,
@@ -261,15 +278,15 @@ of Rust that compiles and prints expected output.
 
 ## Status
 
-Working: lists, maps and structs, string operations, functions and recursion,
-`if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
-multi-file imports, file/stdin/env/args I/O, `extern fn` interop through
-`rust/shim.rs` with Cargo dependencies, `map`/`filter`/`reduce` closures,
-static checking, canonical IR, formatter, all three surfaces, cached Rust runner
-and the benchmark harness.
+Working: lists, maps and structs, enums with `match`, floats, string operations,
+functions and recursion, `if`/`while`/ranges, `break`/`continue`, `Result` values
+with `?` propagation, multi-file imports, file/stdin/env/args I/O, `extern fn`
+interop through `rust/shim.rs` with Cargo dependencies,
+`map`/`filter`/`reduce` closures, static checking, canonical IR, formatter, all
+three surfaces, cached Rust runner and the benchmark harness.
 
-Not yet: enums/match, floats, first-class functions, struct methods/equality,
-direct crate calls, and generics in extern signatures.
+Not yet: first-class functions, struct methods/equality, direct crate calls,
+generics in extern signatures, and pattern matching beyond enums.
 
 ## Docs
 

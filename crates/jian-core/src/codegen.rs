@@ -42,6 +42,10 @@ pub fn emit(checked: &Checked) -> String {
         emit_struct(&mut out, s);
         out.push('\n');
     }
+    for e in &checked.module.enums {
+        emit_enum(&mut out, e);
+        out.push('\n');
+    }
     if !checked.module.externs.is_empty() {
         // `rust/shim.rs` supplies the bodies for `extern fn` declarations.
         out.push_str("mod shim;\n\n");
@@ -63,6 +67,29 @@ fn emit_struct(out: &mut String, s: &StructDecl) {
         out.push_str(&ident(&field.name));
         out.push_str(": ");
         out.push_str(&rust_type(&field.ty));
+        out.push_str(",\n");
+    }
+    out.push_str("}\n");
+}
+
+fn emit_enum(out: &mut String, e: &EnumDecl) {
+    out.push_str("#[derive(Clone, Debug, PartialEq)]\n");
+    out.push_str("enum ");
+    out.push_str(&ident(&e.name));
+    out.push_str(" {\n");
+    for v in &e.variants {
+        out.push_str("    ");
+        out.push_str(&ident(&v.name));
+        if !v.payload.is_empty() {
+            out.push('(');
+            for (i, ty) in v.payload.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&rust_type(ty));
+            }
+            out.push(')');
+        }
         out.push_str(",\n");
     }
     out.push_str("}\n");
@@ -371,6 +398,64 @@ fn emit_stmt(
             out.push_str(&pad);
             out.push_str("}\n");
         }
+        StmtKind::Match { scrutinee, arms } => {
+            out.push_str(&pad);
+            out.push_str("match (");
+            out.push_str(&expr(checked, scrutinee));
+            out.push_str(").clone() {\n");
+            let enum_name = match checked.expr_type(scrutinee) {
+                Type::Named(name) => name,
+                _ => String::new(),
+            };
+            let arm_pad = format!("{}    ", pad);
+            for arm in arms {
+                out.push_str(&arm_pad);
+                match &arm.pattern {
+                    Pattern::Wildcard => out.push('_'),
+                    Pattern::Variant {
+                        enum_name: qualifier,
+                        variant,
+                        binds,
+                    } => {
+                        let owner = qualifier.as_deref().unwrap_or(&enum_name);
+                        out.push_str(&format!("{}::{}", ident(owner), ident(variant)));
+                        if !binds.is_empty() {
+                            out.push('(');
+                            for (i, bind) in binds.iter().enumerate() {
+                                if i > 0 {
+                                    out.push_str(", ");
+                                }
+                                if bind == "_" {
+                                    out.push('_');
+                                } else {
+                                    out.push_str("mut ");
+                                    out.push_str(&ident(bind));
+                                }
+                            }
+                            out.push(')');
+                        }
+                    }
+                }
+                out.push_str(" => {\n");
+                scopes.push(HashSet::new());
+                if let Pattern::Variant { binds, .. } = &arm.pattern {
+                    for bind in binds {
+                        if bind == "_" {
+                            continue;
+                        }
+                        scopes.last_mut().unwrap().insert(bind.clone());
+                    }
+                }
+                for s in &arm.body {
+                    emit_stmt(out, checked, s, depth + 2, discard_return, scopes);
+                }
+                scopes.pop();
+                out.push_str(&arm_pad);
+                out.push_str("}\n");
+            }
+            out.push_str(&pad);
+            out.push_str("}\n");
+        }
         StmtKind::Return(value) => {
             out.push_str(&pad);
             match value {
@@ -554,6 +639,12 @@ fn stmt_mutates(stmt: &Stmt, name: &str) -> bool {
         StmtKind::ForEach { iterable, body, .. } => {
             expr_mutates(iterable, name) || body.iter().any(|s| stmt_mutates(s, name))
         }
+        StmtKind::Match { scrutinee, arms } => {
+            expr_mutates(scrutinee, name)
+                || arms.iter().any(|arm| {
+                    arm.body.iter().any(|s| stmt_mutates(s, name))
+                })
+        }
         StmtKind::Let { init, .. } => expr_mutates(init, name),
         StmtKind::Return(Some(e)) | StmtKind::Print(e) | StmtKind::ExprStmt(e) => {
             expr_mutates(e, name)
@@ -570,6 +661,7 @@ fn expr_mutates(e: &Expr, name: &str) -> bool {
             mutates_first || args.iter().any(|a| expr_mutates(a, name))
         }
         ExprKind::List(items) => items.iter().any(|i| expr_mutates(i, name)),
+        ExprKind::EnumLit { args, .. } => args.iter().any(|a| expr_mutates(a, name)),
         ExprKind::MapLit(pairs) => pairs
             .iter()
             .any(|(k, v)| expr_mutates(k, name) || expr_mutates(v, name)),
@@ -580,7 +672,7 @@ fn expr_mutates(e: &Expr, name: &str) -> bool {
         ExprKind::Binary(_, l, r) => expr_mutates(l, name) || expr_mutates(r, name),
         ExprKind::Propagate(inner) => expr_mutates(inner, name),
         ExprKind::Closure { body, .. } => body.iter().any(|s| stmt_mutates(s, name)),
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => false,
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => false,
     }
 }
 
@@ -660,6 +752,12 @@ fn stmt_has_char_at(stmt: &Stmt, source: &str, index: &str) -> bool {
         StmtKind::ForEach { iterable, body, .. } => {
             expr_has_char_at(iterable, source, index) || has_char_at(body, source, index)
         }
+        StmtKind::Match { scrutinee, arms } => {
+            expr_has_char_at(scrutinee, source, index)
+                || arms
+                    .iter()
+                    .any(|arm| has_char_at(&arm.body, source, index))
+        }
         StmtKind::Return(Some(e)) | StmtKind::Print(e) | StmtKind::ExprStmt(e) => {
             expr_has_char_at(e, source, index)
         }
@@ -677,6 +775,9 @@ fn expr_has_char_at(e: &Expr, source: &str, index: &str) -> bool {
                 || args.iter().any(|a| expr_has_char_at(a, source, index))
         }
         ExprKind::List(items) => items.iter().any(|i| expr_has_char_at(i, source, index)),
+        ExprKind::EnumLit { args, .. } => {
+            args.iter().any(|a| expr_has_char_at(a, source, index))
+        }
         ExprKind::MapLit(pairs) => pairs.iter().any(|(k, v)| {
             expr_has_char_at(k, source, index) || expr_has_char_at(v, source, index)
         }),
@@ -693,7 +794,7 @@ fn expr_has_char_at(e: &Expr, source: &str, index: &str) -> bool {
         ExprKind::Binary(_, l, r) => {
             expr_has_char_at(l, source, index) || expr_has_char_at(r, source, index)
         }
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => false,
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => false,
     }
 }
 
@@ -760,6 +861,17 @@ fn subst_stmt(stmt: &Stmt, source: &str, index: &str) -> Stmt {
             iterable: subst_expr(iterable, source, index),
             body: subst_body(body, source, index),
         },
+        StmtKind::Match { scrutinee, arms } => StmtKind::Match {
+            scrutinee: subst_expr(scrutinee, source, index),
+            arms: arms
+                .iter()
+                .map(|arm| MatchArm {
+                    pattern: arm.pattern.clone(),
+                    body: subst_body(&arm.body, source, index),
+                    span: arm.span,
+                })
+                .collect(),
+        },
         StmtKind::Return(value) => StmtKind::Return(value.as_ref().map(|e| subst_expr(e, source, index))),
         StmtKind::Break => StmtKind::Break,
         StmtKind::Continue => StmtKind::Continue,
@@ -788,12 +900,22 @@ fn subst_expr(e: &Expr, source: &str, index: &str) -> Expr {
     }
     let kind = match &e.kind {
         ExprKind::Int(n) => ExprKind::Int(*n),
+        ExprKind::Float(n) => ExprKind::Float(*n),
         ExprKind::Bool(b) => ExprKind::Bool(*b),
         ExprKind::Str(s) => ExprKind::Str(s.clone()),
         ExprKind::Var(name) => ExprKind::Var(name.clone()),
         ExprKind::List(items) => {
             ExprKind::List(items.iter().map(|i| subst_expr(i, source, index)).collect())
         }
+        ExprKind::EnumLit {
+            enum_name,
+            variant,
+            args,
+        } => ExprKind::EnumLit {
+            enum_name: enum_name.clone(),
+            variant: variant.clone(),
+            args: args.iter().map(|a| subst_expr(a, source, index)).collect(),
+        },
         ExprKind::MapLit(pairs) => ExprKind::MapLit(
             pairs
                 .iter()
@@ -852,6 +974,7 @@ fn contains_var(e: &Expr, name: &str) -> bool {
     match &e.kind {
         ExprKind::Var(n) => n == name,
         ExprKind::List(items) => items.iter().any(|i| contains_var(i, name)),
+        ExprKind::EnumLit { args, .. } => args.iter().any(|a| contains_var(a, name)),
         ExprKind::MapLit(pairs) => pairs
             .iter()
             .any(|(k, v)| contains_var(k, name) || contains_var(v, name)),
@@ -864,7 +987,7 @@ fn contains_var(e: &Expr, name: &str) -> bool {
         ExprKind::Propagate(inner) => contains_var(inner, name),
         // Be conservative: a closure may read the variable.
         ExprKind::Closure { .. } => true,
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => false,
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) => false,
     }
 }
 
@@ -929,6 +1052,7 @@ fn rust_char_lit(c: char) -> String {
 fn expr(checked: &Checked, e: &Expr) -> String {
     match &e.kind {
         ExprKind::Int(n) => n.to_string(),
+        ExprKind::Float(n) => format!("{n:?}f64"),
         ExprKind::Bool(b) => b.to_string(),
         ExprKind::Str(s) => format!("String::from(\"{}\")", escape_string(s)),
         ExprKind::Var(name) if name == "__jian_c" => "__jian_c.to_string()".to_string(),
@@ -1007,6 +1131,24 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 s.push_str(&owned_expr(checked, value));
             }
             s.push_str(" }");
+            s
+        }
+        ExprKind::EnumLit {
+            enum_name,
+            variant,
+            args,
+        } => {
+            let mut s = format!("{}::{}", ident(enum_name), ident(variant));
+            if !args.is_empty() {
+                s.push('(');
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(&owned_expr(checked, arg));
+                }
+                s.push(')');
+            }
             s
         }
         ExprKind::Unary(op, inner) => match op {
@@ -1137,10 +1279,24 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 expr(checked, &args[0]),
                 pattern_arg(checked, &args[1])
             ),
-            "to_int" => format!(
-                "({}).trim().parse::<i64>().unwrap_or(0)",
-                expr(checked, &args[0])
-            ),
+            "to_int" => {
+                if checked.expr_type(&args[0]) == Type::Float {
+                    format!("(({}) as i64)", expr(checked, &args[0]))
+                } else {
+                    format!(
+                        "({}).trim().parse::<i64>().unwrap_or(0)",
+                        expr(checked, &args[0])
+                    )
+                }
+            }
+            "to_float" => match checked.expr_type(&args[0]) {
+                Type::Int => format!("(({}) as f64)", expr(checked, &args[0])),
+                Type::Float => format!("({})", expr(checked, &args[0])),
+                _ => format!(
+                    "({}).trim().parse::<f64>().unwrap_or(0.0)",
+                    expr(checked, &args[0])
+                ),
+            },
             "replace" => format!(
                 "({}).replace({}, {})",
                 expr(checked, &args[0]),
@@ -1148,16 +1304,26 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 pattern_arg(checked, &args[2])
             ),
             "abs" => format!("({}).abs()", expr(checked, &args[0])),
-            "min" => format!(
-                "i64::min({}, {})",
-                expr(checked, &args[0]),
-                expr(checked, &args[1])
-            ),
-            "max" => format!(
-                "i64::max({}, {})",
-                expr(checked, &args[0]),
-                expr(checked, &args[1])
-            ),
+            "min" => {
+                let float = checked.expr_type(&args[0]) == Type::Float;
+                let func = if float { "f64::min" } else { "i64::min" };
+                format!(
+                    "{}({}, {})",
+                    func,
+                    expr(checked, &args[0]),
+                    expr(checked, &args[1])
+                )
+            }
+            "max" => {
+                let float = checked.expr_type(&args[0]) == Type::Float;
+                let func = if float { "f64::max" } else { "i64::max" };
+                format!(
+                    "{}({}, {})",
+                    func,
+                    expr(checked, &args[0]),
+                    expr(checked, &args[1])
+                )
+            }
             "push" => {
                 let list = match &args[0].kind {
                     ExprKind::Var(name) => ident(name),
@@ -1394,6 +1560,7 @@ fn extern_call(checked: &Checked, name: &str, args: &[Expr]) -> String {
 fn rust_type(ty: &Type) -> String {
     match ty {
         Type::Int => "i64".to_string(),
+        Type::Float => "f64".to_string(),
         Type::Bool => "bool".to_string(),
         Type::Str => "String".to_string(),
         Type::List(inner) => format!("Vec<{}>", rust_type(inner)),

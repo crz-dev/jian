@@ -11,8 +11,10 @@ pub enum Punct {
     RBracket,
     Comma,
     Colon,
+    ColonColon,
     Semi,
     Arrow,
+    FatArrow,
     Dot,
     DotDot,
     DotDotEq,
@@ -45,8 +47,10 @@ impl Punct {
             Punct::RBracket => "]",
             Punct::Comma => ",",
             Punct::Colon => ":",
+            Punct::ColonColon => "::",
             Punct::Semi => ";",
             Punct::Arrow => "->",
+            Punct::FatArrow => "=>",
             Punct::Dot => ".",
             Punct::DotDot => "..",
             Punct::DotDotEq => "..=",
@@ -70,10 +74,11 @@ impl Punct {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     Ident(String),
     Int(i64),
+    Float(f64),
     Str(String),
     Kw(Keyword),
     Punct(Punct),
@@ -85,6 +90,7 @@ impl Tok {
         match self {
             Tok::Ident(s) => format!("identifier `{s}`"),
             Tok::Int(n) => format!("number `{n}`"),
+            Tok::Float(n) => format!("number `{n}`"),
             Tok::Str(_) => "string literal".to_string(),
             Tok::Kw(k) => format!("keyword `{}`", keyword_name(*k)),
             Tok::Punct(p) => format!("`{}`", p.text()),
@@ -110,11 +116,14 @@ fn keyword_name(k: Keyword) -> &'static str {
         Keyword::False => "false",
         Keyword::Print => "print",
         Keyword::Struct => "struct",
+        Keyword::Enum => "enum",
         Keyword::Import => "import",
         Keyword::Extern => "extern",
+        Keyword::Match => "match",
         Keyword::TypeInt => "int",
         Keyword::TypeBool => "bool",
         Keyword::TypeString => "string",
+        Keyword::TypeFloat => "float",
     }
 }
 
@@ -270,11 +279,8 @@ impl Lexer {
             }
 
             if raw.is_ascii_digit() || fw_digit(raw).is_some() {
-                let value = self.read_number(span)?;
-                tokens.push(Token {
-                    tok: Tok::Int(value),
-                    span,
-                });
+                let tok = self.read_number(span)?;
+                tokens.push(Token { tok, span });
                 continue;
             }
 
@@ -403,7 +409,14 @@ impl Lexer {
                 '[' => Punct::LBracket,
                 ']' => Punct::RBracket,
                 ',' => Punct::Comma,
-                ':' => Punct::Colon,
+                ':' => {
+                    if self.peek(0) == Some(':') {
+                        self.bump();
+                        Punct::ColonColon
+                    } else {
+                        Punct::Colon
+                    }
+                }
                 ';' => Punct::Semi,
                 '+' => Punct::Plus,
                 '*' => Punct::Star,
@@ -413,6 +426,9 @@ impl Lexer {
                     if self.peek(0) == Some('=') {
                         self.bump();
                         Punct::EqEq
+                    } else if self.peek(0) == Some('>') {
+                        self.bump();
+                        Punct::FatArrow
                     } else {
                         Punct::Eq
                     }
@@ -571,8 +587,9 @@ impl Lexer {
         s
     }
 
-    fn read_number(&mut self, span: Span) -> Result<i64, Diag> {
+    fn read_number(&mut self, span: Span) -> Result<Tok, Diag> {
         let mut raw = String::new();
+        let mut is_float = false;
         while let Some(c) = self.peek(0) {
             if let Some(d) = fw_digit(c) {
                 raw.push(d);
@@ -582,16 +599,32 @@ impl Lexer {
                 self.bump();
             } else if c == '_' {
                 self.bump();
+            } else if c == '.' && !is_float {
+                // Only a dot followed by a digit is a float; `0..n` stays a
+                // range and `x.field` is a field access.
+                let digit_next = match self.peek(1) {
+                    Some(next) => next.is_ascii_digit() || fw_digit(next).is_some(),
+                    None => false,
+                };
+                if !digit_next {
+                    break;
+                }
+                is_float = true;
+                raw.push('.');
+                self.bump();
             } else {
                 break;
             }
         }
-        raw.parse::<i64>().map_err(|_| {
-            Diag::new(
-                span,
-                format!("integer literal `{raw}` does not fit in 64 bits"),
-            )
-        })
+        if is_float {
+            raw.parse::<f64>()
+                .map(Tok::Float)
+                .map_err(|_| Diag::new(span, format!("invalid float literal `{raw}`")))
+        } else {
+            raw.parse::<i64>()
+                .map(Tok::Int)
+                .map_err(|_| Diag::new(span, format!("integer literal `{raw}` does not fit in 64 bits")))
+        }
     }
 
     fn read_string(&mut self, start: Span) -> Result<String, Diag> {

@@ -76,6 +76,8 @@ The entry point is always literally `main`, even in the Chinese variant.
 - Whitespace and newlines are insignificant.
 - Comments: `// ...`, `# ...`, and nested `/* ... */`.
 - Integers: decimal digits, optional `_` separators; 64-bit signed range.
+- Floats: digits `.` digits, with at least one digit on each side and no
+  exponent form (`1.5`, not `.5`, `1.` or `1e3`); stored as `f64`.
 - Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`.
 - Statements end with `;` **or at the end of a line**. A newline is a valid
   terminator when the next token starts on a later line; multiple statements on
@@ -122,11 +124,14 @@ The entry point is always literally `main`, even in the Chinese variant.
 | continue | `continue` | `续` | `continue` |
 | true / false | `true` / `false` | `真` / `假` | `真` / `假` || print | `print` | `印` | `print` |
 | struct | `struct` | `构` | `struct` |
+| enum | `enum` | `枚举` | `enum` |
+| match | `match` | `匹配` | `match` |
 | import | `import` | `导入` | `import` |
 | extern | `extern` | `外部` | `extern` |
 | int | `int` | `整` | `整` |
 | bool | `bool` | `布` | `bool` |
 | string | `string` | `串` | `串` |
+| float | `float` | `浮` | `float` |
 
 Operators and punctuation are always ASCII: `+ - * / % == != < <= > >= && || !`
 and `( ) { } , : ; -> ..`.
@@ -146,20 +151,22 @@ not the `join` builtin.
 ## Grammar
 
 ```
-file     := (import_decl | extern_decl | struct_decl | fn_decl)*
+file     := (import_decl | extern_decl | struct_decl | enum_decl | fn_decl)*
 import_decl := "import" STRING ";"?
 extern_decl := "extern" "fn" IDENT "(" params? ")" ("->" type)? ";"?
 struct_decl := "struct" IDENT "{" (field ("," field)* ","?)? "}"
+enum_decl := "enum" IDENT "{" (variant ("," variant)* ","?)? "}"
+variant  := IDENT ("(" (type ("," type)*)? ")")?
 field    := IDENT ":" type
 fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
 params   := param ("," param)*
 param    := IDENT ":" type
-type     := "int" | "bool" | "string" | "[" type "]" | "{" type ":" type "}"
+type     := "int" | "float" | "bool" | "string" | "[" type "]" | "{" type ":" type "}"
           | ("Result" | "结果") "[" type "]" | IDENT
 
 block    := "{" stmt* "}"
 stmt     := let_stmt | assign | if_stmt | while_stmt | for_stmt
-          | return_stmt | break_stmt | continue_stmt | print_stmt
+          | return_stmt | break_stmt | continue_stmt | print_stmt | match_stmt
           | expr ";" | expr
 let_stmt := ("let" "mut"? | "设") IDENT (":" type)? "=" expr ";"?
 assign   := expr ("=" expr)   // target: variable, field or element
@@ -168,6 +175,8 @@ while_stmt := "while" expr block
 for_stmt := "for" IDENT "," IDENT "in" expr block
           | "for" IDENT "in" expr (".." | "..=") expr block
           | "for" IDENT "in" expr block
+match_stmt := "match" expr "{" (pattern "=>" block)* "}"
+pattern  := "_" | IDENT ("::" IDENT)? ("(" (IDENT | "_") ("," (IDENT | "_"))* ")")?
 return_stmt := "return" expr? ";"
 break_stmt := "break" ";"
 continue_stmt := "continue" ";"
@@ -201,6 +210,7 @@ identifier is only a struct literal when the first token inside is
 list_lit   := "[" (expr ("," expr)* ","?)? "]"
 map_lit    := "{" (expr ":" expr ("," expr ":" expr)* ","?)? "}"
 struct_lit := IDENT "{" IDENT ":" expr ("," IDENT ":" expr)* ","? "}"
+enum_lit   := IDENT "::" IDENT ("(" (expr ("," expr)*)? ")")?
 postfix    := primary ("[" expr "]" | "." IDENT | "?")*
 ```
 
@@ -238,9 +248,10 @@ must be `bool`.
 | `str_reverse(s)` | `倒串(s)` | `string -> string` | Unicode-aware reverse; the short English `reverse` is free for user functions |
 | `contains(s, t)` | `含(s, t)` | `string, string -> bool` | substring test |
 | `starts_with(s, t)` / `ends_with(s, t)` | `始` / `末` | `string, string -> bool` | prefix / suffix test |
-| `to_int(s)` | `转整(s)` | `string -> int` | parse after trimming; `0` on failure |
+| `to_int(s)` | `转整(s)` | `string` or `float` -> `int` | parse after trimming; `0` on failure; floats truncate |
+| `to_float(x)` | `转浮(x)` | `int`, `float` or `string` -> `float` | conversion; `0.0` on a bad string |
 | `replace(s, a, b)` | `换(s, a, b)` | `string, string, string -> string` | replace all |
-| `abs(n)` / `min(a, b)` / `max(a, b)` | `绝` / `小` / `大` | `int -> int` / `int, int -> int` | numeric helpers |
+| `abs(n)` / `min(a, b)` / `max(a, b)` | `绝` / `小` / `大` | `int -> int` / `int, int -> int` | also accept `float` pairs |
 | `get(m, k)` | `取值(m, k)` | `{K: V}, K -> Result[V]` | missing key is an error |
 | `get(m, k, d)` | `取值(m, k, d)` | `{K: V}, K, V -> V` | missing key yields `d` |
 | `set(m, k, v);` | `置(m, k, v);` | `{K: V}, K, V -> unit` | insert or overwrite |
@@ -269,8 +280,9 @@ must be `bool`.
 
 ## Semantics
 
-- Static types: `int` (i64), `bool`, `string`, `[int]`, struct names, and unit
-  for functions that return nothing. No implicit numeric widening.
+- Static types: `int` (i64), `float` (f64), `bool`, `string`, `[T]`, maps,
+  `Result[T]`, struct names, enum names, and unit for functions that return
+  nothing. No implicit numeric widening.
 - Local bindings are mutable. `设 x = e;` is the compact Chinese form of
   `令 变 x = e;`; `let x = e;` and `令 x = e;` declare the same thing. Parameters
   and `for` variables are also assignable. This is deliberate: an agent should
@@ -318,6 +330,15 @@ must be `bool`.
   `Result[T]` from context (annotation, return type, argument, list or map
   element). A `main` declared `-> Result[...]` runs its body in a wrapper: a
   propagated error prints to stderr and the process exits with status 1.
+- Floats are `f64`. There are no implicit int/float conversions: use
+  `to_float` and `to_int`. Float division by zero yields infinity or NaN rather
+  than a panic. `float` is not a valid map key.
+- Enums are `enum Name { Variant, Variant(T, ...) }`. Construct values with
+  `Name::Variant` or `Name::Variant(args)`; payloads follow the same value
+  semantics as other owned values. `match` is a statement over an enum: each arm
+  is `Name::Variant`, `Variant(bind, ...)` or `_`, and every variant must be
+  covered unless there is a `_` arm. Bindings are scoped to the arm and `_`
+  ignores a payload. Enums support `==`/`!=` and have no fields.
 - Strings, lists, maps, results and structs are owned values. The backend clones
   them when needed so Jian behaves value-like even though generated Rust moves by
   default.
@@ -431,9 +452,10 @@ fn main() -> Result[int] {
 
 ## Known limitations (v0.1)
 
-- No enums/match, generics beyond lists/maps, or contracts.
+- No generics beyond lists/maps, or contracts.
 - No methods or struct equality.
-- No floating point.
+- `match` is a statement over enums only: no matching on ints/strings, guards,
+  ranges, or in expression position. Float literals have no exponent form.
 - No string slicing; `s[i]` returns one character and `for c in s` walks
   characters. Use `split` or `倒串` for larger transforms.
 - `if` is not an expression; a function's last expression is returned, but

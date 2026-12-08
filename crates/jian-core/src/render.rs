@@ -59,6 +59,13 @@ pub fn render_source_with_names(
         first = false;
         renderer.emit_struct(&mut out, s);
     }
+    for e in &module.enums {
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+        renderer.emit_enum(&mut out, e);
+    }
     for f in &module.fns {
         if !first {
             out.push('\n');
@@ -97,6 +104,7 @@ impl Renderer<'_> {
     fn ty(&self, t: &Type) -> String {
         match t {
             Type::Int => self.kw(Keyword::TypeInt).to_string(),
+            Type::Float => self.kw(Keyword::TypeFloat).to_string(),
             Type::Bool => self.kw(Keyword::TypeBool).to_string(),
             Type::Str => self.kw(Keyword::TypeString).to_string(),
             Type::List(inner) => format!("[{}]", self.ty(inner)),
@@ -143,6 +151,29 @@ impl Renderer<'_> {
             out.push_str(&field.name);
             out.push_str(": ");
             out.push_str(&self.ty(&field.ty));
+            out.push_str(",\n");
+        }
+        out.push_str("}\n");
+    }
+
+    fn emit_enum(&self, out: &mut String, e: &EnumDecl) {
+        out.push_str(self.kw(Keyword::Enum));
+        out.push(' ');
+        out.push_str(&e.name);
+        out.push_str(" {\n");
+        for variant in &e.variants {
+            out.push_str("  ");
+            out.push_str(&variant.name);
+            if !variant.payload.is_empty() {
+                out.push('(');
+                for (i, ty) in variant.payload.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.ty(ty));
+                }
+                out.push(')');
+            }
             out.push_str(",\n");
         }
         out.push_str("}\n");
@@ -277,6 +308,44 @@ impl Renderer<'_> {
                 out.push_str(&pad);
                 out.push_str("}\n");
             }
+            StmtKind::Match { scrutinee, arms } => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::Match));
+                out.push(' ');
+                out.push_str(&self.expr(scrutinee));
+                out.push_str(" {\n");
+                for arm in arms {
+                    out.push_str(&pad);
+                    out.push_str("  ");
+                    match &arm.pattern {
+                        Pattern::Wildcard => out.push('_'),
+                        Pattern::Variant {
+                            enum_name,
+                            variant,
+                            binds,
+                        } => {
+                            if let Some(owner) = enum_name {
+                                out.push_str(owner);
+                                out.push_str("::");
+                            }
+                            out.push_str(variant);
+                            if !binds.is_empty() {
+                                out.push('(');
+                                out.push_str(&binds.join(", "));
+                                out.push(')');
+                            }
+                        }
+                    }
+                    out.push_str(" => {\n");
+                    for s in &arm.body {
+                        self.emit_stmt(out, s, depth + 2);
+                    }
+                    out.push_str(&pad);
+                    out.push_str("  }\n");
+                }
+                out.push_str(&pad);
+                out.push_str("}\n");
+            }
             StmtKind::Return(value) => {
                 out.push_str(&pad);
                 out.push_str(self.kw(Keyword::Return));
@@ -360,6 +429,7 @@ impl Renderer<'_> {
     fn expr(&self, e: &Expr) -> String {
         match &e.kind {
             ExprKind::Int(n) => n.to_string(),
+            ExprKind::Float(n) => format!("{n:?}"),
             ExprKind::Bool(b) => self
                 .kw(if *b { Keyword::True } else { Keyword::False })
                 .to_string(),
@@ -406,6 +476,24 @@ impl Renderer<'_> {
                     s.push_str(&self.expr(value));
                 }
                 s.push_str(" }");
+                s
+            }
+            ExprKind::EnumLit {
+                enum_name,
+                variant,
+                args,
+            } => {
+                let mut s = format!("{enum_name}::{variant}");
+                if !args.is_empty() {
+                    s.push('(');
+                    for (i, arg) in args.iter().enumerate() {
+                        if i > 0 {
+                            s.push_str(", ");
+                        }
+                        s.push_str(&self.expr(arg));
+                    }
+                    s.push(')');
+                }
                 s
             }
             ExprKind::Unary(UnOp::Not, inner) => format!("!{}", self.expr(inner)),

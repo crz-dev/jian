@@ -36,6 +36,17 @@ struct StructInfo {
     fields: Vec<(String, Type)>,
 }
 
+#[derive(Clone, Debug)]
+struct EnumInfo {
+    variants: Vec<(String, Vec<Type>)>,
+}
+
+/// Names that would collide with Rust types emitted by codegen.
+const RESERVED_TYPE_NAMES: &[&str] = &[
+    "String", "Vec", "Box", "Option", "Result", "Clone", "Debug", "i32", "i64", "u32", "u64",
+    "usize", "f64", "str", "char",
+];
+
 impl StructInfo {
     fn field(&self, name: &str) -> Option<&Type> {
         self.fields
@@ -96,6 +107,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
     let mut checker = Checker {
         fns: HashMap::new(),
         structs: HashMap::new(),
+        enums: HashMap::new(),
         scopes: Vec::new(),
         types: Vec::new(),
         closure_types: HashMap::new(),
@@ -109,24 +121,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
     // First reserve every struct and function name, so field and parameter
     // types can refer forward without ordering rules.
     for s in &module.structs {
-        if matches!(
-            s.name.as_str(),
-            "String"
-                | "Vec"
-                | "Box"
-                | "Option"
-                | "Result"
-                | "Clone"
-                | "Debug"
-                | "i32"
-                | "i64"
-                | "u32"
-                | "u64"
-                | "usize"
-                | "f64"
-                | "str"
-                | "char"
-        ) {
+        if RESERVED_TYPE_NAMES.contains(&s.name.as_str()) {
             checker.error(
                 s.span,
                 format!(
@@ -141,6 +136,33 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
             checker
                 .structs
                 .insert(s.name.clone(), StructInfo { fields: Vec::new() });
+        }
+    }
+    for e in &module.enums {
+        if e.variants.is_empty() {
+            checker.error(e.span, format!("enum `{}` needs at least one variant", e.name));
+        }
+        if RESERVED_TYPE_NAMES.contains(&e.name.as_str()) {
+            checker.error(
+                e.span,
+                format!(
+                    "enum name `{}` conflicts with a Rust type used by codegen",
+                    e.name
+                ),
+            );
+        }
+        if checker.structs.contains_key(&e.name) {
+            checker.error(
+                e.span,
+                format!("`{}` is already used as a struct name", e.name),
+            );
+        }
+        if checker.enums.contains_key(&e.name) {
+            checker.error(e.span, format!("enum `{}` is defined twice", e.name));
+        } else {
+            checker
+                .enums
+                .insert(e.name.clone(), EnumInfo { variants: Vec::new() });
         }
     }
     for f in &module.fns {
@@ -206,7 +228,33 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
             info.fields = fields;
         }
     }
-    checker.check_struct_cycles(&module.structs);
+    // Resolve enum payloads now that structs and enums exist.
+    for e in &module.enums {
+        let mut variants = Vec::new();
+        let mut seen = HashSet::new();
+        for v in &e.variants {
+            if !seen.insert(v.name.clone()) {
+                checker.error(
+                    v.span,
+                    format!(
+                        "variant `{}` appears more than once in `{}`",
+                        v.name, e.name
+                    ),
+                );
+            }
+            let mut payload = Vec::new();
+            for ty in &v.payload {
+                if let Some(ty) = checker.resolve_type(ty, v.span) {
+                    payload.push(ty);
+                }
+            }
+            variants.push((v.name.clone(), payload));
+        }
+        if let Some(info) = checker.enums.get_mut(&e.name) {
+            info.variants = variants;
+        }
+    }
+    checker.check_cycles(&module);
 
     if !checker.fns.contains_key("main") {
         checker.error(Span::new(1, 1), "missing entry point `fn main()`");
@@ -243,6 +291,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
 struct Checker {
     fns: HashMap<String, FnSig>,
     structs: HashMap<String, StructInfo>,
+    enums: HashMap<String, EnumInfo>,
     scopes: Vec<HashMap<String, Var>>,
     types: Vec<Type>,
     closure_types: HashMap<u32, (Vec<Type>, Type)>,
@@ -260,7 +309,7 @@ impl Checker {
 
     fn resolve_type(&mut self, ty: &Type, span: Span) -> Option<Type> {
         match ty {
-            Type::Int | Type::Bool | Type::Str | Type::Unit => Some(ty.clone()),
+            Type::Int | Type::Bool | Type::Str | Type::Float | Type::Unit => Some(ty.clone()),
             Type::List(inner) => {
                 let inner = self.resolve_type(inner, span)?;
                 if matches!(inner, Type::Unit) {
@@ -290,7 +339,7 @@ impl Checker {
                 Some(Type::Result(Box::new(inner)))
             }
             Type::Named(name) => {
-                if self.structs.contains_key(name) {
+                if self.structs.contains_key(name) || self.enums.contains_key(name) {
                     Some(Type::Named(name.clone()))
                 } else {
                     self.error(span, format!("unknown type `{name}`"));
@@ -300,40 +349,56 @@ impl Checker {
         }
     }
 
-    fn check_struct_cycles(&mut self, structs: &[StructDecl]) {
+    fn check_cycles(&mut self, module: &Module) {
         let mut reported = HashSet::new();
-        for s in structs {
+        for s in &module.structs {
             let mut visiting = HashSet::new();
-            if self.struct_has_cycle(&s.name, &mut visiting) && reported.insert(s.name.clone()) {
+            if self.named_has_cycle(&s.name, &mut visiting) && reported.insert(s.name.clone()) {
                 self.error(
                     s.span,
                     format!("struct `{}` contains itself by value", s.name),
                 );
             }
         }
+        for e in &module.enums {
+            let mut visiting = HashSet::new();
+            if self.named_has_cycle(&e.name, &mut visiting) && reported.insert(e.name.clone()) {
+                self.error(
+                    e.span,
+                    format!("enum `{}` contains itself by value", e.name),
+                );
+            }
+        }
     }
 
-    fn struct_has_cycle(&self, name: &str, visiting: &mut HashSet<String>) -> bool {
+    fn named_has_cycle(&self, name: &str, visiting: &mut HashSet<String>) -> bool {
         if !visiting.insert(name.to_string()) {
             return true;
         }
-        let Some(info) = self.structs.get(name) else {
-            return false;
-        };
-        for (_, ty) in &info.fields {
-            if self.type_has_cycle(ty, visiting) {
-                return true;
+        if let Some(info) = self.structs.get(name) {
+            for (_, ty) in &info.fields {
+                if self.type_has_cycle(ty, visiting) {
+                    return true;
+                }
+            }
+        } else if let Some(info) = self.enums.get(name) {
+            for (_, payload) in &info.variants {
+                for ty in payload {
+                    if self.type_has_cycle(ty, visiting) {
+                        return true;
+                    }
+                }
             }
         }
         visiting.remove(name);
         false
     }
 
-    /// Lists and maps store their elements on the heap, but `Result[T]` is an
-    /// inline enum, so a struct can contain itself through a result payload.
+    /// Lists and maps store their elements on the heap, but `Result[T]` (and an
+    /// enum payload) is inline, so a type can contain itself by value.
     fn type_has_cycle(&self, ty: &Type, visiting: &mut HashSet<String>) -> bool {
         match ty {
-            Type::Named(name) => self.struct_has_cycle(name, visiting),
+            Type::Named(name) => self.named_has_cycle(name, visiting),
             Type::Result(inner) => self.type_has_cycle(inner, visiting),
             _ => false,
         }
@@ -593,6 +658,118 @@ impl Checker {
                 self.check_stmts(body);
                 self.loop_depth -= 1;
             }
+            StmtKind::Match { scrutinee, arms } => {
+                let ty = self.check_expr(scrutinee);
+                let enum_name = match &ty {
+                    Type::Named(name) if self.enums.contains_key(name) => name.clone(),
+                    Type::Named(_) => {
+                        self.error(
+                            scrutinee.span,
+                            format!("`match` needs an enum, found struct `{ty}`"),
+                        );
+                        return;
+                    }
+                    other => {
+                        self.error(
+                            scrutinee.span,
+                            format!("`match` needs an enum, found `{other}`"),
+                        );
+                        return;
+                    }
+                };
+                let Some(info) = self.enums.get(&enum_name).cloned() else {
+                    return;
+                };
+                if arms.is_empty() {
+                    self.error(stmt.span, "`match` needs at least one arm");
+                    return;
+                }
+                let mut covered: HashSet<String> = HashSet::new();
+                let mut wildcard = false;
+                for arm in arms {
+                    match &arm.pattern {
+                        Pattern::Wildcard => {
+                            wildcard = true;
+                            self.scopes.push(HashMap::new());
+                            self.check_stmts(&arm.body);
+                            self.scopes.pop();
+                        }
+                        Pattern::Variant {
+                            enum_name: qualifier,
+                            variant,
+                            binds,
+                        } => {
+                            if let Some(qualifier) = qualifier {
+                                if qualifier != &enum_name {
+                                    self.error(
+                                        arm.span,
+                                        format!(
+                                            "pattern uses enum `{qualifier}`, but `match` is on `{enum_name}`"
+                                        ),
+                                    );
+                                }
+                            }
+                            let Some((_, payload)) = info
+                                .variants
+                                .iter()
+                                .find(|(name, _)| name == variant)
+                                .cloned()
+                            else {
+                                self.error(
+                                    arm.span,
+                                    format!("enum `{enum_name}` has no variant `{variant}`"),
+                                );
+                                self.scopes.push(HashMap::new());
+                                self.check_stmts(&arm.body);
+                                self.scopes.pop();
+                                continue;
+                            };
+                            if binds.len() != payload.len() {
+                                self.error(
+                                    arm.span,
+                                    format!(
+                                        "variant `{variant}` has {} value(s), but the pattern binds {}",
+                                        payload.len(),
+                                        binds.len()
+                                    ),
+                                );
+                            }
+                            if !covered.insert(variant.clone()) {
+                                self.error(
+                                    arm.span,
+                                    format!("variant `{variant}` is matched more than once"),
+                                );
+                            }
+                            self.scopes.push(HashMap::new());
+                            for (i, bind) in binds.iter().enumerate() {
+                                if bind == "_" {
+                                    continue;
+                                }
+                                let bind_ty = payload.get(i).cloned().unwrap_or(Type::Int);
+                                self.scopes
+                                    .last_mut()
+                                    .unwrap()
+                                    .insert(bind.clone(), Var { ty: bind_ty });
+                            }
+                            self.check_stmts(&arm.body);
+                            self.scopes.pop();
+                        }
+                    }
+                }
+                if !wildcard {
+                    for (variant, _) in &info.variants {
+                        if !covered.contains(variant) {
+                            self.error(
+                                stmt.span,
+                                format!(
+                                    "`match` is missing variant `{enum_name}::{variant}`"
+                                ),
+                            );
+                            break;
+                        }
+                    }
+                }
+            }
             StmtKind::Return(value) => {
                 if self.in_closure {
                     self.error(
@@ -736,6 +913,7 @@ impl Checker {
     fn check_expr(&mut self, expr: &Expr) -> Type {
         let ty = match &expr.kind {
             ExprKind::Int(_) => Type::Int,
+            ExprKind::Float(_) => Type::Float,
             ExprKind::Bool(_) => Type::Bool,
             ExprKind::Str(_) => Type::Str,
             ExprKind::Var(name) => match self.lookup(name) {
@@ -843,6 +1021,13 @@ impl Checker {
                 let object_ty = self.check_expr(object);
                 match &object_ty {
                     Type::Named(name) => {
+                        if self.enums.contains_key(name) {
+                            self.error(
+                                expr.span,
+                                format!("enum `{name}` has no fields; use `match`"),
+                            );
+                            return self.set_type(expr, Type::Int);
+                        }
                         let field_ty = self
                             .structs
                             .get(name)
@@ -910,6 +1095,59 @@ impl Checker {
                 }
                 Type::Named(name.clone())
             }
+            ExprKind::EnumLit {
+                enum_name,
+                variant,
+                args,
+            } => {
+                let Some(info) = self.enums.get(enum_name).cloned() else {
+                    self.error(expr.span, format!("unknown enum `{enum_name}`"));
+                    for arg in args {
+                        self.check_expr(arg);
+                    }
+                    return self.set_type(expr, Type::Int);
+                };
+                let Some((_, payload)) = info
+                    .variants
+                    .iter()
+                    .find(|(name, _)| name == variant)
+                    .cloned()
+                else {
+                    self.error(
+                        expr.span,
+                        format!("enum `{enum_name}` has no variant `{variant}`"),
+                    );
+                    for arg in args {
+                        self.check_expr(arg);
+                    }
+                    return self.set_type(expr, Type::Named(enum_name.clone()));
+                };
+                if payload.len() != args.len() {
+                    self.error(
+                        expr.span,
+                        format!(
+                            "variant `{enum_name}::{variant}` takes {} value(s), found {}",
+                            payload.len(),
+                            args.len()
+                        ),
+                    );
+                }
+                for (i, arg) in args.iter().enumerate() {
+                    let got = self.check_expr(arg);
+                    if let Some(expected) = payload.get(i) {
+                        if !fits(expected, &got) {
+                            self.error(
+                                arg.span,
+                                format!(
+                                    "`{enum_name}::{variant}` value {} must be `{expected}`, found `{got}`",
+                                    i + 1
+                                ),
+                            );
+                        }
+                    }
+                }
+                Type::Named(enum_name.clone())
+            }
             ExprKind::Unary(op, inner) => {
                 let inner_ty = self.check_expr(inner);
                 match op {
@@ -920,13 +1158,15 @@ impl Checker {
                         Type::Bool
                     }
                     UnOp::Neg => {
-                        if inner_ty != Type::Int {
+                        if inner_ty != Type::Int && inner_ty != Type::Float {
                             self.error(
                                 inner.span,
-                                format!("unary `-` needs `int`, found `{inner_ty}`"),
+                                format!(
+                                    "unary `-` needs `int` or `float`, found `{inner_ty}`"
+                                ),
                             );
                         }
-                        Type::Int
+                        inner_ty
                     }
                 }
             }
@@ -955,20 +1195,26 @@ impl Checker {
                                     op.symbol()
                                 ),
                             );
-                        } else if !lt.is_scalar() {
-                            self.error(
-                                expr.span,
-                                format!("cannot compare values of type `{lt}` yet"),
-                            );
+                        } else {
+                            let comparable = lt.is_scalar()
+                                || matches!(&lt, Type::Named(name) if self.enums.contains_key(name));
+                            if !comparable {
+                                self.error(
+                                    expr.span,
+                                    format!("cannot compare values of type `{lt}` yet"),
+                                );
+                            }
                         }
                         Type::Bool
                     }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                        if lt != Type::Int || rt != Type::Int {
+                        let numeric = (lt == Type::Int && rt == Type::Int)
+                            || (lt == Type::Float && rt == Type::Float);
+                        if !numeric {
                             self.error(
                                 expr.span,
                                 format!(
-                                    "`{}` needs two `int` operands, found `{lt}` and `{rt}`",
+                                    "`{}` needs two `int` or two `float` operands, found `{lt}` and `{rt}`",
                                     op.symbol()
                                 ),
                             );
@@ -980,27 +1226,35 @@ impl Checker {
                             Type::Str
                         } else if lt == Type::Int && rt == Type::Int {
                             Type::Int
+                        } else if lt == Type::Float && rt == Type::Float {
+                            Type::Float
                         } else {
                             self.error(
                                 expr.span,
                                 format!(
-                                    "`+` needs two `int` or two `string` operands, found `{lt}` and `{rt}`"
+                                    "`+` needs two `int`, two `float` or two `string` operands, found `{lt}` and `{rt}`"
                                 ),
                             );
                             Type::Int
                         }
                     }
                     BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
-                        if lt != Type::Int || rt != Type::Int {
+                        let ints = lt == Type::Int && rt == Type::Int;
+                        let floats = lt == Type::Float && rt == Type::Float;
+                        if !ints && !floats {
                             self.error(
                                 expr.span,
                                 format!(
-                                    "`{}` needs two `int` operands, found `{lt}` and `{rt}`",
+                                    "`{}` needs two `int` or two `float` operands, found `{lt}` and `{rt}`",
                                     op.symbol()
                                 ),
                             );
                         }
-                        Type::Int
+                        if floats {
+                            Type::Float
+                        } else {
+                            Type::Int
+                        }
                     }
                 }
             }
@@ -1226,13 +1480,36 @@ impl Checker {
             }
             "to_int" => {
                 self.expect_args(expr, name, &arg_types, 1);
-                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                if arg_types.len() == 1
+                    && arg_types[0] != Type::Str
+                    && arg_types[0] != Type::Float
+                {
                     self.error(
                         args[0].span,
-                        format!("`to_int` needs a `string`, found `{}`", arg_types[0]),
+                        format!(
+                            "`to_int` needs a `string` or `float`, found `{}`",
+                            arg_types[0]
+                        ),
                     );
                 }
                 Type::Int
+            }
+            "to_float" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1
+                    && arg_types[0] != Type::Int
+                    && arg_types[0] != Type::Str
+                    && arg_types[0] != Type::Float
+                {
+                    self.error(
+                        args[0].span,
+                        format!(
+                            "`to_float` needs an `int`, `float` or `string`, found `{}`",
+                            arg_types[0]
+                        ),
+                    );
+                }
+                Type::Float
             }
             "replace" => {
                 self.expect_args(expr, name, &arg_types, 3);
@@ -1243,19 +1520,33 @@ impl Checker {
             }
             "abs" => {
                 self.expect_args(expr, name, &arg_types, 1);
-                if arg_types.len() == 1 && arg_types[0] != Type::Int {
-                    self.error(args[0].span, "`abs` needs an `int`");
+                if arg_types.len() == 1
+                    && arg_types[0] != Type::Int
+                    && arg_types[0] != Type::Float
+                {
+                    self.error(args[0].span, "`abs` needs an `int` or `float`");
                 }
-                Type::Int
+                arg_types.first().cloned().unwrap_or(Type::Int)
             }
             "min" | "max" => {
                 self.expect_args(expr, name, &arg_types, 2);
-                if arg_types.len() == 2
-                    && (arg_types[0] != Type::Int || arg_types[1] != Type::Int)
-                {
-                    self.error(args[0].span, format!("`{name}` needs two `int` values"));
+                let ints = arg_types.len() == 2
+                    && arg_types[0] == Type::Int
+                    && arg_types[1] == Type::Int;
+                let floats = arg_types.len() == 2
+                    && arg_types[0] == Type::Float
+                    && arg_types[1] == Type::Float;
+                if !ints && !floats && arg_types.len() == 2 {
+                    self.error(
+                        args[0].span,
+                        format!("`{name}` needs two `int` or two `float` values"),
+                    );
                 }
-                Type::Int
+                if floats {
+                    Type::Float
+                } else {
+                    Type::Int
+                }
             }
             "get" => {
                 if arg_types.len() != 2 && arg_types.len() != 3 {
@@ -1712,6 +2003,12 @@ fn canonicalize_stmts(stmts: &mut [Stmt], fns: &HashSet<String>) {
                 canonicalize_expr(iterable, fns);
                 canonicalize_stmts(body, fns);
             }
+            StmtKind::Match { scrutinee, arms } => {
+                canonicalize_expr(scrutinee, fns);
+                for arm in arms.iter_mut() {
+                    canonicalize_stmts(&mut arm.body, fns);
+                }
+            }
             StmtKind::Return(Some(e)) | StmtKind::Print(e) | StmtKind::ExprStmt(e) => {
                 canonicalize_expr(e, fns)
             }
@@ -1752,6 +2049,11 @@ fn canonicalize_expr(e: &mut Expr, fns: &HashSet<String>) {
             canonicalize_expr(index, fns);
         }
         ExprKind::Field(object, _) => canonicalize_expr(object, fns),
+        ExprKind::EnumLit { args, .. } => {
+            for arg in args.iter_mut() {
+                canonicalize_expr(arg, fns);
+            }
+        }
         ExprKind::Closure { body, .. } => canonicalize_stmts(body, fns),
         ExprKind::StructLit { fields, .. } => {
             for (_, value) in fields.iter_mut() {
@@ -1765,6 +2067,6 @@ fn canonicalize_expr(e: &mut Expr, fns: &HashSet<String>) {
             canonicalize_expr(l, fns);
             canonicalize_expr(r, fns);
         }
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => {}
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => {}
     }
 }

@@ -6,7 +6,7 @@
 //! each file a disjoint line range so merged diagnostics can be mapped back to
 //! the file they came from.
 
-use crate::ast::Module;
+use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::lexer;
 use crate::parser;
@@ -30,6 +30,7 @@ struct Loader {
     files: Vec<FileRange>,
     loaded: HashSet<PathBuf>,
     next_line: u32,
+    next_expr_id: u32,
     diags: Vec<Diag>,
 }
 
@@ -38,6 +39,7 @@ pub fn load(entry: &Path) -> Result<Project, Vec<Diag>> {
         files: Vec::new(),
         loaded: HashSet::new(),
         next_line: 1,
+        next_expr_id: 0,
         diags: Vec::new(),
     };
     match loader.file(entry) {
@@ -58,6 +60,7 @@ impl Loader {
                 imports: Vec::new(),
                 externs: Vec::new(),
                 structs: Vec::new(),
+                enums: Vec::new(),
                 fns: Vec::new(),
             });
         }
@@ -93,17 +96,21 @@ impl Loader {
                 return Err(());
             }
         };
-        let parsed = match parser::parse(&tokens) {
+        let mut parsed = match parser::parse(&tokens) {
             Ok(module) => module,
             Err(diag) => {
                 self.diags.push(rebase(diag, start, &display));
                 return Err(());
             }
         };
+        // Each file is parsed independently, so expression ids restart at
+        // zero. Renumber across the project: the checker stores types by id.
+        renumber_module(&mut parsed, &mut self.next_expr_id);
 
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let mut externs = Vec::new();
         let mut structs = Vec::new();
+        let mut enums = Vec::new();
         let mut fns = Vec::new();
         for import in &parsed.imports {
             let resolved = parent.join(&import.path);
@@ -128,15 +135,18 @@ impl Loader {
             let sub = self.file(&resolved)?;
             externs.extend(sub.externs);
             structs.extend(sub.structs);
+            enums.extend(sub.enums);
             fns.extend(sub.fns);
         }
         externs.extend(parsed.externs);
         structs.extend(parsed.structs);
+        enums.extend(parsed.enums);
         fns.extend(parsed.fns);
         Ok(Module {
             imports: parsed.imports,
             externs,
             structs,
+            enums,
             fns,
         })
     }
@@ -162,5 +172,112 @@ pub fn remap(diags: &mut [Diag], files: &[FileRange]) {
             diag.span.line = diag.span.line - file.start + 1;
             diag.file = Some(file.path.display().to_string());
         }
+    }
+}
+
+fn renumber_module(module: &mut Module, next: &mut u32) {
+    for f in &mut module.fns {
+        renumber_stmts(&mut f.body, next);
+    }
+}
+
+fn renumber_stmts(stmts: &mut [Stmt], next: &mut u32) {
+    for stmt in stmts {
+        match &mut stmt.kind {
+            StmtKind::Let { init, .. } => renumber_expr(init, next),
+            StmtKind::Set { target, value } => {
+                renumber_expr(target, next);
+                renumber_expr(value, next);
+            }
+            StmtKind::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                renumber_expr(cond, next);
+                renumber_stmts(then_body, next);
+                match else_body {
+                    Some(ElseBranch::Else(body)) => renumber_stmts(body, next),
+                    Some(ElseBranch::ElseIf(inner)) => {
+                        renumber_stmts(std::slice::from_mut(inner), next)
+                    }
+                    None => {}
+                }
+            }
+            StmtKind::While { cond, body } => {
+                renumber_expr(cond, next);
+                renumber_stmts(body, next);
+            }
+            StmtKind::For {
+                start, end, body, ..
+            } => {
+                renumber_expr(start, next);
+                renumber_expr(end, next);
+                renumber_stmts(body, next);
+            }
+            StmtKind::ForEach { iterable, body, .. } => {
+                renumber_expr(iterable, next);
+                renumber_stmts(body, next);
+            }
+            StmtKind::Match { scrutinee, arms } => {
+                renumber_expr(scrutinee, next);
+                for arm in arms {
+                    renumber_stmts(&mut arm.body, next);
+                }
+            }
+            StmtKind::Return(Some(e)) | StmtKind::Print(e) | StmtKind::ExprStmt(e) => {
+                renumber_expr(e, next)
+            }
+            StmtKind::Return(None) | StmtKind::Break | StmtKind::Continue => {}
+        }
+    }
+}
+
+fn renumber_expr(e: &mut Expr, next: &mut u32) {
+    e.id = *next;
+    *next += 1;
+    match &mut e.kind {
+        ExprKind::List(items) => {
+            for item in items {
+                renumber_expr(item, next);
+            }
+        }
+        ExprKind::MapLit(pairs) => {
+            for (key, value) in pairs {
+                renumber_expr(key, next);
+                renumber_expr(value, next);
+            }
+        }
+        ExprKind::Index(list, index) => {
+            renumber_expr(list, next);
+            renumber_expr(index, next);
+        }
+        ExprKind::Field(object, _) => renumber_expr(object, next),
+        ExprKind::StructLit { fields, .. } => {
+            for (_, value) in fields {
+                renumber_expr(value, next);
+            }
+        }
+        ExprKind::Unary(_, inner) | ExprKind::Propagate(inner) => renumber_expr(inner, next),
+        ExprKind::Binary(_, l, r) => {
+            renumber_expr(l, next);
+            renumber_expr(r, next);
+        }
+        ExprKind::Call(_, args) => {
+            for arg in args {
+                renumber_expr(arg, next);
+            }
+        }
+        ExprKind::EnumLit { args, .. } => {
+            for arg in args {
+                renumber_expr(arg, next);
+            }
+        }
+        ExprKind::Closure { body, .. } => renumber_stmts(body, next),
+        ExprKind::Int(_)
+        | ExprKind::Float(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Str(_)
+        | ExprKind::Var(_) => {}
     }
 }

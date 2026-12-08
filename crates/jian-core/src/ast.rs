@@ -6,6 +6,7 @@ pub enum Type {
     Int,
     Bool,
     Str,
+    Float,
     List(Box<Type>),
     Map(Box<Type>, Box<Type>),
     Result(Box<Type>),
@@ -20,7 +21,7 @@ impl Type {
 
     /// Types that support comparison and can be printed with Display.
     pub fn is_scalar(&self) -> bool {
-        matches!(self, Type::Int | Type::Bool | Type::Str)
+        matches!(self, Type::Int | Type::Bool | Type::Str | Type::Float)
     }
 
     /// Types that own heap data and need cloning when moved out of a variable
@@ -39,6 +40,7 @@ impl fmt::Display for Type {
             Type::Int => f.write_str("int"),
             Type::Bool => f.write_str("bool"),
             Type::Str => f.write_str("string"),
+            Type::Float => f.write_str("float"),
             Type::List(inner) => write!(f, "[{inner}]"),
             Type::Map(key, value) => write!(f, "{{{key}: {value}}}"),
             Type::Result(inner) => write!(f, "Result[{inner}]"),
@@ -55,7 +57,22 @@ pub struct Module {
     /// Functions implemented in the project's `rust/shim.rs`.
     pub externs: Vec<ExternDecl>,
     pub structs: Vec<StructDecl>,
+    pub enums: Vec<EnumDecl>,
     pub fns: Vec<FnDecl>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EnumDecl {
+    pub name: String,
+    pub variants: Vec<EnumVariant>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct EnumVariant {
+    pub name: String,
+    pub payload: Vec<Type>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -146,6 +163,10 @@ pub enum StmtKind {
         iterable: Expr,
         body: Vec<Stmt>,
     },
+    Match {
+        scrutinee: Expr,
+        arms: Vec<MatchArm>,
+    },
     Return(Option<Expr>),
     Break,
     Continue,
@@ -160,6 +181,24 @@ pub enum ElseBranch {
 }
 
 #[derive(Clone, Debug)]
+pub struct MatchArm {
+    pub pattern: Pattern,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum Pattern {
+    Variant {
+        /// Optional `Enum::` qualifier; `None` means the scrutinee's enum.
+        enum_name: Option<String>,
+        variant: String,
+        binds: Vec<String>,
+    },
+    Wildcard,
+}
+
+#[derive(Clone, Debug)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
@@ -170,6 +209,7 @@ pub struct Expr {
 #[derive(Clone, Debug)]
 pub enum ExprKind {
     Int(i64),
+    Float(f64),
     Bool(bool),
     Str(String),
     Var(String),
@@ -184,6 +224,12 @@ pub enum ExprKind {
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
+    /// `Color::Red` or `Shape::Circle(1.0)`.
+    EnumLit {
+        enum_name: String,
+        variant: String,
+        args: Vec<Expr>,
+    },
     /// Anonymous function, currently allowed only as a `map`/`filter`/`reduce`
     /// argument.
     Closure {
