@@ -18,6 +18,9 @@ deliberate: benchmarks compare surface syntax, not compiler implementations.
 
 The lexer accepts the union of all variants' keywords, so a single file may mix
 them. The formatter (`jian fmt`) renders a canonical program in any variant.
+`jian lsp` exposes the same front end over stdio: unsaved buffers get
+diagnostics, full-document formatting and hover for functions, types, builtins
+and keywords.
 
 ## Files and entry point
 
@@ -177,7 +180,7 @@ fn_decl  := "fn" IDENT type_params? "(" params? ")" ("->" type)? block
 type_params := "<" IDENT (":" IDENT ("+" IDENT)*)? ("," IDENT (":" IDENT ("+" IDENT)*)?)* ">"
 params   := param ("," param)*
 param    := IDENT ":" type
-type     := "int" | "float" | "bool" | "string" | "[" type "]" | "{" type ":" type "}"
+type     := "int" | "float" | "bool" | "string" | "Json" | "[" type "]" | "{" type ":" type "}"
           | ("Result" | "结果") "[" type "]"
           | "fn" "(" (type ("," type)*)? ")" ("->" type)?
           | IDENT ("<" type ("," type)* ">")?
@@ -300,13 +303,36 @@ must be `bool`.
 | `map(xs, f)` | `映射(xs, f)` | `[T], fn(T) -> U -> [U]` | apply a closure |
 | `filter(xs, f)` | `过滤(xs, f)` | `[T], fn(T) -> bool -> [T]` | keep matches |
 | `reduce(xs, init, f)` | `归约(xs, init, f)` | `[T], U, fn(U, T) -> U -> U` | fold a list |
+| `json_parse(s)` | `解JSON(s)` | `string -> Result[Json]` | parse a JSON document |
+| `json_stringify(v)` | `串JSON(v)` | `Json -> string` | compact JSON text |
+| `json_pretty(v)` | `JSON美(v)` | `Json -> string` | two-space indented JSON |
+| `json_type(v)` | `JSON类(v)` | `Json -> string` | `null`, `bool`, `int`, `float`, `string`, `array` or `object` |
+| `json_get(v, k)` | `JSON取(v, k)` | `Json, string -> Json` | object field, or `null` |
+| `json_at(v, i)` | `JSON项(v, i)` | `Json, int -> Json` | array element, or `null` |
+| `json_len(v)` | `JSON长(v)` | `Json -> int` | array/object/string size; `0` otherwise |
+| `json_has(v, k)` | `JSON有(v, k)` | `Json, string -> bool` | object field test |
+| `json_keys(v)` | `JSON键(v)` | `Json -> [string]` | sorted object keys |
+| `json_as_int(v)` | `JSON转整(v)` | `Json -> int` | number as int (panics on another type) |
+| `json_as_float(v)` | `JSON转浮(v)` | `Json -> float` | number as float |
+| `json_as_str(v)` | `JSON转串(v)` | `Json -> string` | string payload |
+| `json_as_bool(v)` | `JSON转真假(v)` | `Json -> bool` | bool payload |
+| `json_null()` | `JSON空()` | `() -> Json` | null value |
+| `json_bool(b)` / `json_int(n)` / `json_float(f)` / `json_str(s)` | `JSON布尔` / `JSON整数` / `JSON小数` / `JSON文本` | scalar -> `Json` | scalar values |
+| `json_array(xs)` | `JSON列(xs)` | `[Json] -> Json` | array value |
+| `json_object(m)` | `JSON表(m)` | `{string: Json} -> Json` | object value |
+| `now()` | `现在()` | `() -> int` | Unix seconds |
+| `now_ms()` | `现在毫秒()` | `() -> int` | Unix milliseconds |
+| `sleep(ms);` | `等待(ms);` | `int -> unit` | sleep for milliseconds |
+| `iso_time(ts)` | `ISO时间(ts)` | `int -> string` | UTC `YYYY-MM-DDTHH:MM:SSZ` |
+| `iso_date(ts)` | `ISO日期(ts)` | `int -> string` | UTC `YYYY-MM-DD` |
+| `clock_time(ts)` | `时钟(ts)` | `int -> string` | UTC `HH:MM:SS` |
 
 ## Semantics
 
 - Static types: `int` (i64), `float` (f64), `bool`, `string`, `[T]`, maps,
-  `Result[T]`, `fn(T) -> R`, struct names, generic types like `Pair<int, string>`,
-  enum names, and unit for functions that return nothing. No implicit numeric
-  widening.
+  `Result[T]`, `Json`, `fn(T) -> R`, struct names, generic types like
+  `Pair<int, string>`, enum names, and unit for functions that return nothing.
+  No implicit numeric widening.
 - Local bindings are mutable. `设 x = e;` is the compact Chinese form of
   `令 变 x = e;`; `let x = e;` and `令 x = e;` declare the same thing. Parameters
   and `for` variables are also assignable. This is deliberate: an agent should
@@ -390,9 +416,23 @@ must be `bool`.
 - `s[a..b]` slices a string by Unicode characters (like `a..=b`); on a list it
   copies the range. String interpolation `"hi {name}"` is shorthand for
   `"hi " + to_string(name)`; `{{` and `}}` are literal braces.
-- `print` uses debug formatting for lists, maps, results and structs, and normal
-  display for ints, bools and strings.
+- `print` uses debug formatting for lists, maps, results, structs and `Json`,
+  and normal display for ints, bools and strings.
+- `Json` is a parsed JSON value: `null`, `bool`, `int`, `float`, `string`, array
+  or object. `json_parse` returns the first error with a byte position.
+  Objects are backed by a sorted map, so keys and serialized members are
+  deterministic. JSON numbers without a fraction or exponent become `int`;
+  others become `float`. `json_get` and `json_at` return `null` for a missing
+  field or index; check `json_type` when `null` is a valid value. `json_as_int`,
+  `json_as_float`, `json_as_str` and `json_as_bool` panic when the value has a
+  different kind.
+- Time helpers use UTC Unix timestamps. There is no local timezone database,
+  calendar parsing or formatted duration yet.
 
+### Collection helpers
+
+| Call | `zh` alias | Signature | Behavior |
+|---|---|---|---|
 | `assert(cond);` | `断言(cond);` | `bool -> unit` | panic when false |
 | `assert_eq(a, b);` | `断言等(a, b);` | `T, T -> unit` | panic and show both values |
 | `sort(xs)` | `排序(xs)` | `[int]`/`[float]`/`[string] -> same` | sorted copy |
@@ -590,6 +630,8 @@ fn main() -> Result[int] {
   must not capture locals.
 - Generic functions cannot be used as values, generic parameters cannot be map
   keys, and operator use is limited to `==` and printing.
+- `Json` values are opaque: no pattern matching, indexing or map keys. JSON
+  object member order is always sorted. Time helpers are UTC only.
 - Generated Rust scopes a binding to the block that introduced it. Reading a
   loop or `if` local after its block (instead of redeclaring it) is not
   supported.

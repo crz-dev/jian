@@ -56,6 +56,12 @@ fn emit_inner(checked: &Checked, tests: Option<&[String]>) -> String {
     \x20   s.chars().skip(start).take((end - start as i64) as usize).collect()\n\
 }\n\n",
     );
+    if module_uses_json(checked) {
+        out.push_str(JSON_RUNTIME);
+    }
+    if module_uses_time(checked) {
+        out.push_str(TIME_RUNTIME);
+    }
     for s in &checked.module.structs {
         emit_struct(&mut out, checked, s);
         out.push('\n');
@@ -737,7 +743,7 @@ fn emit_stmt(
         StmtKind::Print(value) => {
             out.push_str(&pad);
             match checked.expr_type(value) {
-                Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) | Type::Param(_) | Type::Generic(_, _) => {
+                Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) | Type::Param(_) | Type::Generic(_, _) | Type::Json => {
                     out.push_str("println!(\"{:?}\", ");
                 }
                 _ => out.push_str("println!(\"{}\", "),
@@ -1856,9 +1862,79 @@ __jian_v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); 
                 "({}).iter().cloned().rev().collect::<Vec<_>>()",
                 expr(checked, &args[0])
             ),
+            "json_parse" => format!(
+                "__jian_json_parse(&({}))",
+                expr(checked, &args[0])
+            ),
+            "json_stringify" => format!(
+                "__jian_json_stringify(&({}), false)",
+                expr(checked, &args[0])
+            ),
+            "json_pretty" => format!(
+                "__jian_json_stringify(&({}), true)",
+                expr(checked, &args[0])
+            ),
+            "json_type" => format!("({}).__jian_type()", expr(checked, &args[0])),
+            "json_get" => format!(
+                "({}).__jian_get(&({}))",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
+            "json_at" => format!(
+                "({}).__jian_at({})",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
+            "json_len" => format!("({}).__jian_len()", expr(checked, &args[0])),
+            "json_has" => format!(
+                "({}).__jian_has(&({}))",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
+            "json_keys" => format!("({}).__jian_keys()", expr(checked, &args[0])),
+            "json_as_int" => format!("({}).__jian_as_int()", expr(checked, &args[0])),
+            "json_as_float" => format!("({}).__jian_as_float()", expr(checked, &args[0])),
+            "json_as_str" => format!("({}).__jian_as_str()", expr(checked, &args[0])),
+            "json_as_bool" => format!("({}).__jian_as_bool()", expr(checked, &args[0])),
+            "json_null" => "__JianJson::Null".to_string(),
+            "json_bool" => format!(
+                "__JianJson::Bool({})",
+                owned_expr(checked, &args[0])
+            ),
+            "json_int" => format!("__JianJson::Int({})", owned_expr(checked, &args[0])),
+            "json_float" => format!("__JianJson::Float({})", owned_expr(checked, &args[0])),
+            "json_str" => format!(
+                "__JianJson::Str({})",
+                owned_expr(checked, &args[0])
+            ),
+            "json_array" => format!(
+                "__JianJson::Arr({})",
+                owned_expr(checked, &args[0])
+            ),
+            "json_object" => format!(
+                "__JianJson::Obj({})",
+                owned_expr(checked, &args[0])
+            ),
+            "now" => "std::time::SystemTime::now()\
+.duration_since(std::time::UNIX_EPOCH)\
+.map(|__jian_d| __jian_d.as_secs() as i64).unwrap_or(0)"
+                .to_string(),
+            "now_ms" => "std::time::SystemTime::now()\
+.duration_since(std::time::UNIX_EPOCH)\
+.map(|__jian_d| __jian_d.as_millis() as i64).unwrap_or(0)"
+                .to_string(),
+            "sleep" => format!(
+                "{{ std::thread::sleep(std::time::Duration::from_millis(({}) as u64)); }}",
+                expr(checked, &args[0])
+            ),
+            "iso_time" => format!("__jian_iso_time({})", owned_expr(checked, &args[0])),
+            "iso_date" => format!("__jian_iso_date({})", owned_expr(checked, &args[0])),
+            "clock_time" => format!("__jian_clock_time({})", owned_expr(checked, &args[0])),
             "eprint" => {
                 let selector = match checked.expr_type(&args[0]) {
-                    Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) => "{:?}",
+                    Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) | Type::Json => {
+                        "{:?}"
+                    }
                     _ => "{}",
                 };
                 let value = match typed_result_expr(checked, &args[0]) {
@@ -2010,6 +2086,554 @@ fn extern_call(checked: &Checked, name: &str, args: &[Expr]) -> String {
     s
 }
 
+/// Minimal dependency-free JSON runtime, emitted only when a program uses
+/// `Json` values or a JSON builtin.
+const JSON_RUNTIME: &str = r#"
+#[derive(Clone, Debug, PartialEq)]
+enum __JianJson {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Arr(Vec<__JianJson>),
+    Obj(std::collections::BTreeMap<String, __JianJson>),
+}
+
+impl __JianJson {
+    fn __jian_type(&self) -> &'static str {
+        match self {
+            __JianJson::Null => "null",
+            __JianJson::Bool(_) => "bool",
+            __JianJson::Int(_) => "int",
+            __JianJson::Float(_) => "float",
+            __JianJson::Str(_) => "string",
+            __JianJson::Arr(_) => "array",
+            __JianJson::Obj(_) => "object",
+        }
+    }
+
+    fn __jian_get(&self, key: &str) -> __JianJson {
+        match self {
+            __JianJson::Obj(fields) => fields.get(key).cloned().unwrap_or(__JianJson::Null),
+            _ => __JianJson::Null,
+        }
+    }
+
+    fn __jian_at(&self, index: i64) -> __JianJson {
+        match self {
+            __JianJson::Arr(items) if index >= 0 => {
+                items.get(index as usize).cloned().unwrap_or(__JianJson::Null)
+            }
+            _ => __JianJson::Null,
+        }
+    }
+
+    fn __jian_len(&self) -> i64 {
+        match self {
+            __JianJson::Arr(items) => items.len() as i64,
+            __JianJson::Obj(fields) => fields.len() as i64,
+            __JianJson::Str(text) => text.chars().count() as i64,
+            _ => 0,
+        }
+    }
+
+    fn __jian_has(&self, key: &str) -> bool {
+        match self {
+            __JianJson::Obj(fields) => fields.contains_key(key),
+            _ => false,
+        }
+    }
+
+    fn __jian_keys(&self) -> Vec<String> {
+        match self {
+            __JianJson::Obj(fields) => fields.keys().cloned().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn __jian_as_int(&self) -> i64 {
+        match self {
+            __JianJson::Int(value) => *value,
+            __JianJson::Float(value) => *value as i64,
+            _ => panic!("json value is not a number"),
+        }
+    }
+
+    fn __jian_as_float(&self) -> f64 {
+        match self {
+            __JianJson::Int(value) => *value as f64,
+            __JianJson::Float(value) => *value,
+            _ => panic!("json value is not a number"),
+        }
+    }
+
+    fn __jian_as_str(&self) -> String {
+        match self {
+            __JianJson::Str(value) => value.clone(),
+            _ => panic!("json value is not a string"),
+        }
+    }
+
+    fn __jian_as_bool(&self) -> bool {
+        match self {
+            __JianJson::Bool(value) => *value,
+            _ => panic!("json value is not a bool"),
+        }
+    }
+}
+
+struct __JianJsonParser<'a> {
+    text: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> __JianJsonParser<'a> {
+    fn fail<T>(&self, message: &str) -> Result<T, String> {
+        Err(format!("{message} at byte {}", self.pos))
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.text.len()
+            && matches!(self.text[self.pos], b' ' | b'\t' | b'\n' | b'\r')
+        {
+            self.pos += 1;
+        }
+    }
+
+    fn value(&mut self) -> Result<__JianJson, String> {
+        self.skip_ws();
+        let byte = match self.text.get(self.pos) {
+            Some(byte) => *byte,
+            None => return self.fail("unexpected end of JSON"),
+        };
+        match byte {
+            b'{' => self.object(),
+            b'[' => self.array(),
+            b'"' => self.string().map(__JianJson::Str),
+            b't' => self.literal("true", __JianJson::Bool(true)),
+            b'f' => self.literal("false", __JianJson::Bool(false)),
+            b'n' => self.literal("null", __JianJson::Null),
+            b'-' | b'0'..=b'9' => self.number(),
+            _ => self.fail("unexpected character"),
+        }
+    }
+
+    fn literal(&mut self, word: &str, value: __JianJson) -> Result<__JianJson, String> {
+        if self.text[self.pos..].starts_with(word.as_bytes()) {
+            self.pos += word.len();
+            Ok(value)
+        } else {
+            self.fail("invalid literal")
+        }
+    }
+
+    fn hex4(&mut self) -> Result<u32, String> {
+        if self.pos + 4 > self.text.len() {
+            return self.fail("incomplete unicode escape");
+        }
+        let text = std::str::from_utf8(&self.text[self.pos..self.pos + 4])
+            .map_err(|_| "invalid unicode escape".to_string())?;
+        let value = u32::from_str_radix(text, 16)
+            .map_err(|_| "invalid unicode escape".to_string())?;
+        self.pos += 4;
+        Ok(value)
+    }
+
+    fn string(&mut self) -> Result<String, String> {
+        self.pos += 1;
+        let mut out = String::new();
+        loop {
+            if self.pos >= self.text.len() {
+                return self.fail("unterminated string");
+            }
+            let byte = self.text[self.pos];
+            if byte == b'"' {
+                self.pos += 1;
+                return Ok(out);
+            }
+            if byte == b'\\' {
+                self.pos += 1;
+                let escape = match self.text.get(self.pos) {
+                    Some(escape) => *escape,
+                    None => return self.fail("unterminated escape"),
+                };
+                self.pos += 1;
+                match escape {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'b' => out.push('\u{0008}'),
+                    b'f' => out.push('\u{000c}'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' => {
+                        let high = self.hex4()?;
+                        let code = if (0xD800..=0xDBFF).contains(&high) {
+                            if self.pos + 1 >= self.text.len()
+                                || self.text[self.pos] != b'\\'
+                                || self.text[self.pos + 1] != b'u'
+                            {
+                                return self.fail("unpaired surrogate");
+                            }
+                            self.pos += 2;
+                            let low = self.hex4()?;
+                            if !(0xDC00..=0xDFFF).contains(&low) {
+                                return self.fail("invalid surrogate pair");
+                            }
+                            0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+                        } else {
+                            high
+                        };
+                        match char::from_u32(code) {
+                            Some(c) => out.push(c),
+                            None => return self.fail("invalid unicode escape"),
+                        }
+                    }
+                    _ => return self.fail("invalid escape"),
+                }
+                continue;
+            }
+            if byte < 0x20 {
+                return self.fail("control character in string");
+            }
+            let width = if byte < 0x80 {
+                1
+            } else if byte & 0xE0 == 0xC0 {
+                2
+            } else if byte & 0xF0 == 0xE0 {
+                3
+            } else if byte & 0xF8 == 0xF0 {
+                4
+            } else {
+                return self.fail("invalid UTF-8");
+            };
+            if self.pos + width > self.text.len() {
+                return self.fail("invalid UTF-8");
+            }
+            let chunk = std::str::from_utf8(&self.text[self.pos..self.pos + width])
+                .map_err(|_| "invalid UTF-8 in string".to_string())?;
+            out.push_str(chunk);
+            self.pos += width;
+        }
+    }
+
+    fn number(&mut self) -> Result<__JianJson, String> {
+        let start = self.pos;
+        if self.text[self.pos] == b'-' {
+            self.pos += 1;
+        }
+        while self.pos < self.text.len() && self.text[self.pos].is_ascii_digit() {
+            self.pos += 1;
+        }
+        if self.pos < self.text.len() && self.text[self.pos] == b'.' {
+            self.pos += 1;
+            while self.pos < self.text.len() && self.text[self.pos].is_ascii_digit() {
+                self.pos += 1;
+            }
+        }
+        if self.pos < self.text.len() && matches!(self.text[self.pos], b'e' | b'E') {
+            self.pos += 1;
+            if self.pos < self.text.len() && matches!(self.text[self.pos], b'+' | b'-') {
+                self.pos += 1;
+            }
+            while self.pos < self.text.len() && self.text[self.pos].is_ascii_digit() {
+                self.pos += 1;
+            }
+        }
+        let raw = std::str::from_utf8(&self.text[start..self.pos])
+            .map_err(|_| "invalid number".to_string())?;
+        if !raw.contains('.') && !raw.contains('e') && !raw.contains('E') {
+            if let Ok(value) = raw.parse::<i64>() {
+                return Ok(__JianJson::Int(value));
+            }
+        }
+        raw.parse::<f64>()
+            .map(__JianJson::Float)
+            .map_err(|_| "invalid number".to_string())
+    }
+
+    fn array(&mut self) -> Result<__JianJson, String> {
+        self.pos += 1;
+        let mut items = Vec::new();
+        self.skip_ws();
+        if self.text.get(self.pos) == Some(&b']') {
+            self.pos += 1;
+            return Ok(__JianJson::Arr(items));
+        }
+        loop {
+            items.push(self.value()?);
+            self.skip_ws();
+            match self.text.get(self.pos) {
+                Some(b',') => self.pos += 1,
+                Some(b']') => {
+                    self.pos += 1;
+                    return Ok(__JianJson::Arr(items));
+                }
+                _ => return self.fail("expected `,` or `]`"),
+            }
+        }
+    }
+
+    fn object(&mut self) -> Result<__JianJson, String> {
+        self.pos += 1;
+        let mut fields = std::collections::BTreeMap::new();
+        self.skip_ws();
+        if self.text.get(self.pos) == Some(&b'}') {
+            self.pos += 1;
+            return Ok(__JianJson::Obj(fields));
+        }
+        loop {
+            self.skip_ws();
+            if self.text.get(self.pos) != Some(&b'"') {
+                return self.fail("expected a string key");
+            }
+            let key = self.string()?;
+            self.skip_ws();
+            if self.text.get(self.pos) != Some(&b':') {
+                return self.fail("expected `:`");
+            }
+            self.pos += 1;
+            let value = self.value()?;
+            fields.insert(key, value);
+            self.skip_ws();
+            match self.text.get(self.pos) {
+                Some(b',') => self.pos += 1,
+                Some(b'}') => {
+                    self.pos += 1;
+                    return Ok(__JianJson::Obj(fields));
+                }
+                _ => return self.fail("expected `,` or `}`"),
+            }
+        }
+    }
+}
+
+fn __jian_json_parse(text: &str) -> Result<__JianJson, String> {
+    let mut parser = __JianJsonParser {
+        text: text.as_bytes(),
+        pos: 0,
+    };
+    parser.skip_ws();
+    let value = parser.value()?;
+    parser.skip_ws();
+    if parser.pos != parser.text.len() {
+        return Err(format!("trailing characters at byte {}", parser.pos));
+    }
+    Ok(value)
+}
+
+fn __jian_json_quote(value: &str, out: &mut String) {
+    out.push('"');
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn __jian_json_indent(out: &mut String, depth: usize) {
+    for _ in 0..depth {
+        out.push_str("  ");
+    }
+}
+
+fn __jian_json_write(value: &__JianJson, out: &mut String, pretty: bool, depth: usize) {
+    match value {
+        __JianJson::Null => out.push_str("null"),
+        __JianJson::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
+        __JianJson::Int(value) => out.push_str(&value.to_string()),
+        __JianJson::Float(value) => {
+            if value.is_finite() {
+                let mut text = value.to_string();
+                if !text.contains('.') && !text.contains('e') && !text.contains('E') {
+                    text.push_str(".0");
+                }
+                out.push_str(&text);
+            } else {
+                out.push_str("null");
+            }
+        }
+        __JianJson::Str(value) => __jian_json_quote(value, out),
+        __JianJson::Arr(items) => {
+            if items.is_empty() {
+                out.push_str("[]");
+                return;
+            }
+            out.push('[');
+            if pretty {
+                out.push('\n');
+            }
+            for (i, item) in items.iter().enumerate() {
+                if pretty {
+                    __jian_json_indent(out, depth + 1);
+                }
+                __jian_json_write(item, out, pretty, depth + 1);
+                if i + 1 < items.len() {
+                    out.push(',');
+                }
+                if pretty {
+                    out.push('\n');
+                }
+            }
+            if pretty {
+                __jian_json_indent(out, depth);
+            }
+            out.push(']');
+        }
+        __JianJson::Obj(fields) => {
+            if fields.is_empty() {
+                out.push_str("{}");
+                return;
+            }
+            out.push('{');
+            if pretty {
+                out.push('\n');
+            }
+            for (i, (key, item)) in fields.iter().enumerate() {
+                if pretty {
+                    __jian_json_indent(out, depth + 1);
+                }
+                __jian_json_quote(key, out);
+                out.push(':');
+                if pretty {
+                    out.push(' ');
+                }
+                __jian_json_write(item, out, pretty, depth + 1);
+                if i + 1 < fields.len() {
+                    out.push(',');
+                }
+                if pretty {
+                    out.push('\n');
+                }
+            }
+            if pretty {
+                __jian_json_indent(out, depth);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn __jian_json_stringify(value: &__JianJson, pretty: bool) -> String {
+    let mut out = String::new();
+    __jian_json_write(value, &mut out, pretty, 0);
+    out
+}
+
+"#;
+
+const TIME_RUNTIME: &str = r#"
+fn __jian_civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    (year, month, day)
+}
+
+fn __jian_time_parts(timestamp: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let days = timestamp.div_euclid(86400);
+    let seconds = timestamp.rem_euclid(86400);
+    let (year, month, day) = __jian_civil_from_days(days);
+    let hour = seconds / 3600;
+    let minute = (seconds % 3600) / 60;
+    let second = seconds % 60;
+    (year, month, day, hour, minute, second)
+}
+
+fn __jian_iso_time(timestamp: i64) -> String {
+    let (year, month, day, hour, minute, second) = __jian_time_parts(timestamp);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn __jian_iso_date(timestamp: i64) -> String {
+    let (year, month, day, _, _, _) = __jian_time_parts(timestamp);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn __jian_clock_time(timestamp: i64) -> String {
+    let (_, _, _, hour, minute, second) = __jian_time_parts(timestamp);
+    format!("{hour:02}:{minute:02}:{second:02}")
+}
+
+"#;
+
+fn type_uses_json(ty: &Type) -> bool {
+    match ty {
+        Type::Json => true,
+        Type::List(inner) | Type::Result(inner) => type_uses_json(inner),
+        Type::Map(key, value) => type_uses_json(key) || type_uses_json(value),
+        Type::Fn(params, ret) => params.iter().any(type_uses_json) || type_uses_json(ret),
+        Type::Generic(_, args) => args.iter().any(type_uses_json),
+        _ => false,
+    }
+}
+
+fn module_uses_json(checked: &Checked) -> bool {
+    if checked.expr_types.iter().any(type_uses_json) {
+        return true;
+    }
+    let fns = checked
+        .module
+        .fns
+        .iter()
+        .chain(checked.module.structs.iter().flat_map(|s| s.methods.iter()))
+        .chain(checked.module.enums.iter().flat_map(|e| e.methods.iter()))
+        .chain(checked.module.traits.iter().flat_map(|t| t.methods.iter()))
+        .chain(checked.module.impls.iter().flat_map(|i| i.methods.iter()));
+    for f in fns {
+        if f.params.iter().any(|p| type_uses_json(&p.ty)) || type_uses_json(&f.ret) {
+            return true;
+        }
+    }
+    if checked
+        .module
+        .structs
+        .iter()
+        .any(|s| s.fields.iter().any(|f| type_uses_json(&f.ty)))
+    {
+        return true;
+    }
+    if checked.module.enums.iter().any(|e| {
+        e.variants
+            .iter()
+            .flat_map(|v| v.payload.iter())
+            .any(type_uses_json)
+    }) {
+        return true;
+    }
+    checked.module.externs.iter().any(|e| {
+        e.params.iter().any(|p| type_uses_json(&p.ty)) || type_uses_json(&e.ret)
+    })
+}
+
+fn module_uses_time(checked: &Checked) -> bool {
+    checked.calls.values().any(|kind| match kind {
+        CallKind::Builtin(name) => matches!(
+            name.as_str(),
+            "now" | "now_ms" | "sleep" | "iso_time" | "iso_date" | "clock_time"
+        ),
+        _ => false,
+    })
+}
+
 fn rust_type(ty: &Type) -> String {
     match ty {
         Type::Int => "i64".to_string(),
@@ -2023,6 +2647,7 @@ fn rust_type(ty: &Type) -> String {
             rust_type(value)
         ),
         Type::Result(inner) => format!("Result<{}, String>", rust_type(inner)),
+        Type::Json => "__JianJson".to_string(),
         Type::Fn(params, ret) => {
             let params: Vec<String> = params.iter().map(rust_type).collect();
             format!("impl Fn({}) -> {}", params.join(", "), rust_type(ret))

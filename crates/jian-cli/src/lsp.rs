@@ -1,0 +1,779 @@
+//! A small stdio language server: diagnostics, formatting and hover.
+//!
+//! It speaks the subset of LSP needed by editors: full-text document sync,
+//! publishDiagnostics, textDocument/formatting and textDocument/hover.
+
+use std::collections::{HashMap, HashSet};
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+
+use jian_core::ast::{FnDecl, Module};
+use jian_core::diag::Diag;
+use jian_core::lang::{self, Keyword};
+use jian_core::{render as render_src, Variant};
+
+use crate::json::{self, Value};
+
+pub fn run(variant_id: &str) -> Result<(), u8> {
+    let Some(variant) = lang::variant(variant_id) else {
+        eprintln!("jian: unknown variant `{variant_id}` (expected en, zh or hy)");
+        return Err(2);
+    };
+    let stdin = io::stdin();
+    let mut reader = stdin.lock();
+    let stdout = io::stdout();
+    let mut writer = stdout.lock();
+    let mut documents: HashMap<String, String> = HashMap::new();
+
+    while let Some(body) = read_message(&mut reader)? {
+        let message = match json::parse(&body) {
+            Ok(message) => message,
+            Err(error) => {
+                eprintln!("jian lsp: bad JSON: {error}");
+                continue;
+            }
+        };
+        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+        let id = message.get("id").cloned();
+        let params = message.get("params").cloned().unwrap_or(Value::Null);
+
+        match method {
+            "initialize" => {
+                let result = json::obj(vec![
+                    (
+                        "capabilities",
+                        json::obj(vec![
+                            (
+                                "textDocumentSync",
+                                json::obj(vec![
+                                    ("openClose", json::bool(true)),
+                                    ("change", json::int(1)),
+                                    (
+                                        "save",
+                                        json::obj(vec![("includeText", json::bool(true))]),
+                                    ),
+                                ]),
+                            ),
+                            ("hoverProvider", json::bool(true)),
+                            ("documentFormattingProvider", json::bool(true)),
+                        ]),
+                    ),
+                    (
+                        "serverInfo",
+                        json::obj(vec![
+                            ("name", json::str("jian")),
+                            ("version", json::str(env!("CARGO_PKG_VERSION"))),
+                        ]),
+                    ),
+                ]);
+                reply(&mut writer, id, result);
+            }
+            "initialized" | "workspace/didChangeConfiguration" | "$/cancelRequest" => {}
+            "shutdown" => reply(&mut writer, id, Value::Null),
+            "exit" => break,
+            "textDocument/didOpen" => {
+                let Some(text_document) = params.get("textDocument") else {
+                    continue;
+                };
+                let (Some(uri), Some(text)) = (
+                    text_document.get("uri").and_then(Value::as_str),
+                    text_document.get("text").and_then(Value::as_str),
+                ) else {
+                    continue;
+                };
+                documents.insert(uri.to_string(), text.to_string());
+                publish(&mut writer, uri, text, &analysis(uri, text).0).map_err(|_| 1)?;
+            }
+            "textDocument/didChange" => {
+                let Some(uri) = params
+                    .get("textDocument")
+                    .and_then(|doc| doc.get("uri"))
+                    .and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                let Some(changes) = params.get("contentChanges").and_then(Value::as_array) else {
+                    continue;
+                };
+                let Some(text) = changes
+                    .last()
+                    .and_then(|change| change.get("text"))
+                    .and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                documents.insert(uri.to_string(), text.to_string());
+                publish(&mut writer, uri, text, &analysis(uri, text).0).map_err(|_| 1)?;
+            }
+            "textDocument/didSave" => {
+                let Some(uri) = params
+                    .get("textDocument")
+                    .and_then(|doc| doc.get("uri"))
+                    .and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                let text = params
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| documents.get(uri).cloned())
+                    .unwrap_or_default();
+                documents.insert(uri.to_string(), text.clone());
+                publish(&mut writer, uri, &text, &analysis(uri, &text).0).map_err(|_| 1)?;
+            }
+            "textDocument/didClose" => {
+                let Some(uri) = params
+                    .get("textDocument")
+                    .and_then(|doc| doc.get("uri"))
+                    .and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                documents.remove(uri);
+                publish(&mut writer, uri, "", &[]).map_err(|_| 1)?;
+            }
+            "textDocument/hover" => {
+                let result = hover(&params, &documents);
+                reply(&mut writer, id, result);
+            }
+            "textDocument/formatting" => {
+                let result = formatting(&params, &documents, variant);
+                reply(&mut writer, id, result);
+            }
+            _ => {
+                if id.is_some() {
+                    reply_error(&mut writer, id, -32601, "method not found");
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn read_message(reader: &mut impl BufRead) -> Result<Option<String>, u8> {
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        let read = reader.read_line(&mut line).map_err(|_| 1u8)?;
+        if read == 0 {
+            return Ok(None);
+        }
+        let line = line.trim_end_matches(['\r', '\n']);
+        if line.is_empty() {
+            break;
+        }
+        if let Some(value) = line.strip_prefix("Content-Length:") {
+            length = value.trim().parse::<usize>().ok();
+        }
+    }
+    let Some(length) = length else {
+        return Err(1);
+    };
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).map_err(|_| 1u8)?;
+    Ok(Some(String::from_utf8_lossy(&body).into_owned()))
+}
+
+fn send(writer: &mut impl Write, message: &Value) -> io::Result<()> {
+    let body = json::to_string(message);
+    write!(writer, "Content-Length: {}\r\n\r\n{}", body.len(), body)?;
+    writer.flush()
+}
+
+fn reply(writer: &mut impl Write, id: Option<Value>, result: Value) {
+    let message = json::obj(vec![
+        ("jsonrpc", json::str("2.0")),
+        ("id", id.unwrap_or(Value::Null)),
+        ("result", result),
+    ]);
+    let _ = send(writer, &message);
+}
+
+fn reply_error(writer: &mut impl Write, id: Option<Value>, code: i64, message: &str) {
+    let body = json::obj(vec![
+        ("jsonrpc", json::str("2.0")),
+        ("id", id.unwrap_or(Value::Null)),
+        (
+            "error",
+            json::obj(vec![
+                ("code", json::int(code)),
+                ("message", json::str(message)),
+            ]),
+        ),
+    ]);
+    let _ = send(writer, &body);
+}
+
+fn notify(writer: &mut impl Write, method: &str, params: Value) {
+    let message = json::obj(vec![
+        ("jsonrpc", json::str("2.0")),
+        ("method", json::str(method)),
+        ("params", params),
+    ]);
+    let _ = send(writer, &message);
+}
+
+fn publish(
+    writer: &mut impl Write,
+    uri: &str,
+    text: &str,
+    diags: &[Diag],
+) -> io::Result<()> {
+    let path = uri_to_path(uri);
+    let diagnostics: Vec<Value> = diags
+        .iter()
+        .filter(|diag| match (&diag.file, &path) {
+            (None, _) => true,
+            (Some(file), Some(path)) => same_file(file, path),
+            (Some(_), None) => true,
+        })
+        .map(|diag| {
+            let range = diag_range(text, diag);
+            let mut message = diag.message.clone();
+            if let Some(hint) = &diag.hint {
+                message.push_str("\n\nhint: ");
+                message.push_str(hint);
+            }
+            json::obj(vec![
+                ("range", range),
+                ("severity", json::int(1)),
+                ("source", json::str("jian")),
+                ("message", json::str(message)),
+            ])
+        })
+        .collect();
+    notify(
+        writer,
+        "textDocument/publishDiagnostics",
+        json::obj(vec![
+            ("uri", json::str(uri)),
+            ("diagnostics", json::arr(diagnostics)),
+        ]),
+    );
+    Ok(())
+}
+
+fn analysis(uri: &str, text: &str) -> (Vec<Diag>, Option<Module>) {
+    if let Some(path) = uri_to_path(uri) {
+        if path.exists() {
+            return match jian_core::compile_file_with_source(&path, text) {
+                Ok(compiled) => (Vec::new(), Some(compiled.compiled.module)),
+                Err(diags) => (diags, None),
+            };
+        }
+    }
+    match jian_core::compile_to_rust(text) {
+        Ok(compiled) => (Vec::new(), Some(compiled.compiled.module)),
+        Err(diags) => (diags, None),
+    }
+}
+
+fn formatting(params: &Value, documents: &HashMap<String, String>, variant: &Variant) -> Value {
+    let Some(uri) = params
+        .get("textDocument")
+        .and_then(|doc| doc.get("uri"))
+        .and_then(Value::as_str)
+    else {
+        return Value::Null;
+    };
+    let Some(text) = documents.get(uri) else {
+        return Value::Null;
+    };
+    let (_, module) = analysis(uri, text);
+    let Some(formatted) = format_source(text, variant, module.as_ref()) else {
+        return Value::Null;
+    };
+    if formatted == *text {
+        return json::arr(Vec::new());
+    }
+    json::arr(vec![json::obj(vec![
+        ("range", full_range(text)),
+        ("newText", json::str(formatted)),
+    ])])
+}
+
+fn format_source(text: &str, variant: &Variant, module: Option<&Module>) -> Option<String> {
+    let parsed;
+    let module = match module {
+        Some(module) => module,
+        None => {
+            parsed = parse_module(text)?;
+            &parsed
+        }
+    };
+    let names = project_names(module);
+    Some(render_src::render_source_with_names(module, variant, &names))
+}
+
+fn parse_module(text: &str) -> Option<Module> {
+    let tokens = jian_core::lexer::lex(text).ok()?;
+    jian_core::parser::parse(&tokens).ok()
+}
+
+fn project_names(module: &Module) -> HashSet<String> {
+    module
+        .fns
+        .iter()
+        .map(|f| f.name.clone())
+        .chain(module.externs.iter().map(|e| e.name.clone()))
+        .chain(
+            module
+                .structs
+                .iter()
+                .flat_map(|s| s.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            module
+                .enums
+                .iter()
+                .flat_map(|e| e.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            module
+                .traits
+                .iter()
+                .flat_map(|t| t.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            module
+                .impls
+                .iter()
+                .flat_map(|i| i.methods.iter().map(|m| m.name.clone())),
+        )
+        .collect()
+}
+
+fn hover(params: &Value, documents: &HashMap<String, String>) -> Value {
+    let Some(uri) = params
+        .get("textDocument")
+        .and_then(|doc| doc.get("uri"))
+        .and_then(Value::as_str)
+    else {
+        return Value::Null;
+    };
+    let Some(text) = documents.get(uri) else {
+        return Value::Null;
+    };
+    let Some(position) = params.get("position") else {
+        return Value::Null;
+    };
+    let (Some(line), Some(character)) = (
+        position.get("line").and_then(Value::as_i64),
+        position.get("character").and_then(Value::as_i64),
+    ) else {
+        return Value::Null;
+    };
+    let Some(line_text) = text.split('\n').nth(line.max(0) as usize) else {
+        return Value::Null;
+    };
+    let line_text = line_text.trim_end_matches('\r');
+    let char_index = utf16_to_char_index(line_text, character.max(0) as usize);
+    let Some((word, start, end)) = word_at(line_text, char_index) else {
+        return Value::Null;
+    };
+    let (_, mut module) = analysis(uri, text);
+    if module.is_none() {
+        module = parse_module(text);
+    }
+    let Some(contents) = hover_text(&word, module.as_ref()) else {
+        return Value::Null;
+    };
+    json::obj(vec![
+        (
+            "contents",
+            json::obj(vec![
+                ("kind", json::str("markdown")),
+                ("value", json::str(contents)),
+            ]),
+        ),
+        (
+            "range",
+            range(
+                line,
+                char_to_utf16(line_text, start) as i64,
+                line,
+                char_to_utf16(line_text, end) as i64,
+            ),
+        ),
+    ])
+}
+
+fn hover_text(word: &str, module: Option<&Module>) -> Option<String> {
+    if let Some(module) = module {
+        if let Some(f) = module.fns.iter().find(|f| f.name == word) {
+            return Some(format!("```jian\n{}\n```", fn_signature(f)));
+        }
+        if let Some(f) = module
+            .structs
+            .iter()
+            .flat_map(|s| s.methods.iter())
+            .chain(module.enums.iter().flat_map(|e| e.methods.iter()))
+            .chain(module.impls.iter().flat_map(|i| i.methods.iter()))
+            .find(|f| f.name == word)
+        {
+            return Some(format!("```jian\n{}\n```", fn_signature(f)));
+        }
+        if let Some(s) = module.structs.iter().find(|s| s.name == word) {
+            let fields: Vec<String> = s
+                .fields
+                .iter()
+                .map(|f| format!("{}: {}", f.name, f.ty))
+                .collect();
+            let params = if s.type_params.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", s.type_params.join(", "))
+            };
+            return Some(format!(
+                "```jian\nstruct {}{} {{ {} }}\n```",
+                s.name,
+                params,
+                fields.join(", ")
+            ));
+        }
+        if let Some(e) = module.enums.iter().find(|e| e.name == word) {
+            let variants: Vec<String> = e
+                .variants
+                .iter()
+                .map(|v| {
+                    if v.payload.is_empty() {
+                        v.name.clone()
+                    } else {
+                        format!(
+                            "{}({})",
+                            v.name,
+                            v.payload
+                                .iter()
+                                .map(|ty| ty.to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    }
+                })
+                .collect();
+            let params = if e.type_params.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", e.type_params.join(", "))
+            };
+            return Some(format!(
+                "```jian\nenum {}{} {{ {} }}\n```",
+                e.name,
+                params,
+                variants.join(", ")
+            ));
+        }
+        if let Some(t) = module.traits.iter().find(|t| t.name == word) {
+            return Some(format!("```jian\ntrait {} {{ ... }}\n```", t.name));
+        }
+    }
+    if let Some(canonical) = lang::canonical_builtin(word) {
+        return Some(builtin_hover(canonical));
+    }
+    if let Some(keyword) = lang::lookup(word) {
+        return Some(keyword_hover(keyword));
+    }
+    None
+}
+
+fn fn_signature(f: &FnDecl) -> String {
+    let params: Vec<String> = f
+        .params
+        .iter()
+        .map(|p| {
+            if p.name == "self" {
+                "self".to_string()
+            } else {
+                format!("{}: {}", p.name, p.ty)
+            }
+        })
+        .collect();
+    let ret = if f.ret.is_unit() {
+        String::new()
+    } else {
+        format!(" -> {}", f.ret)
+    };
+    format!("fn {}({}){}", f.name, params.join(", "), ret)
+}
+
+fn keyword_hover(keyword: Keyword) -> String {
+    let text = match keyword {
+        Keyword::Fn => "`fn` — define a function",
+        Keyword::Let => "`let` — declare or assign a local",
+        Keyword::If => "`if` — conditional branch",
+        Keyword::Else => "`else` — alternate branch",
+        Keyword::While => "`while` — loop while a condition is true",
+        Keyword::For => "`for ... in ...` — iterate a list, map or range",
+        Keyword::In => "`in` — iterate over a value",
+        Keyword::Return => "`return` — leave the function with a value",
+        Keyword::Break => "`break` — leave the nearest loop",
+        Keyword::Continue => "`continue` — next loop iteration",
+        Keyword::True => "`true` — boolean true",
+        Keyword::False => "`false` — boolean false",
+        Keyword::Print => "`print` — write a line to stdout",
+        Keyword::Struct => "`struct` — declare a product type",
+        Keyword::Enum => "`enum` — declare a tagged union",
+        Keyword::Trait => "`trait` — declare method signatures",
+        Keyword::Impl => "`impl` — implement a trait",
+        Keyword::Import => "`import \"file.ji\"` — include another file",
+        Keyword::Extern => "`extern fn` — declare a function from rust/shim.rs",
+        Keyword::Match => "`match` — branch on enum variants",
+        Keyword::TypeInt => "`int` — 64-bit signed integer",
+        Keyword::TypeBool => "`bool` — boolean",
+        Keyword::TypeString => "`string` — UTF-8 string",
+        Keyword::TypeFloat => "`float` — 64-bit float",
+        Keyword::Mut => "`mut` — mutable local (optional; locals are mutable)",
+    };
+    format!("**jian**\n\n{text}")
+}
+
+fn builtin_hover(canonical: &str) -> String {
+    let signature = match canonical {
+        "len" => "len(value) -> int",
+        "push" => "push(xs, value)",
+        "to_string" => "to_string(value) -> string",
+        "char_at" => "char_at(s, i) -> string / char_at(xs) -> int",
+        "range" => "range(n) -> [int]",
+        "split" => "split(s, sep) -> [string]",
+        "join" => "join(xs, sep) -> string",
+        "trim" => "trim(s[, chars]) -> string",
+        "contains" => "contains(s, part) -> bool",
+        "starts_with" => "starts_with(s, prefix) -> bool",
+        "ends_with" => "ends_with(s, suffix) -> bool",
+        "to_int" => "to_int(value) -> int",
+        "to_float" => "to_float(value) -> float",
+        "str_reverse" => "str_reverse(s) -> string",
+        "replace" => "replace(s, from, to) -> string",
+        "upper" => "upper(s) -> string",
+        "lower" => "lower(s) -> string",
+        "abs" => "abs(n) -> number",
+        "min" => "min(a, b) -> number",
+        "max" => "max(a, b) -> number",
+        "get" => "get(map, key[, default]) -> value",
+        "set" => "set(map, key, value)",
+        "has" => "has(map, key) -> bool",
+        "delete" => "delete(map, key)",
+        "keys" => "keys(map) -> [key]",
+        "values" => "values(map) -> [value]",
+        "ok" => "ok(value) -> Result[value]",
+        "err" => "err(message) -> Result[value]",
+        "is_ok" => "is_ok(result) -> bool",
+        "is_err" => "is_err(result) -> bool",
+        "unwrap" => "unwrap(result) -> value",
+        "unwrap_or" => "unwrap_or(result, default) -> value",
+        "error" => "error(result) -> string",
+        "args" => "args() -> [string]",
+        "read_file" => "read_file(path) -> Result[string]",
+        "write_file" => "write_file(path, text) -> Result[unit]",
+        "append_file" => "append_file(path, text) -> Result[unit]",
+        "file_exists" => "file_exists(path) -> bool",
+        "read_line" => "read_line() -> Result[string]",
+        "read_all" => "read_all() -> Result[string]",
+        "env" => "env(name[, default]) -> Result[string] / string",
+        "exit" => "exit(code)",
+        "eprint" => "eprint(value)",
+        "map" => "map(xs, fn(x) { ... }) -> [value]",
+        "filter" => "filter(xs, fn(x) { ... }) -> [value]",
+        "reduce" => "reduce(xs, initial, fn(acc, x) { ... }) -> value",
+        "assert" => "assert(condition)",
+        "assert_eq" => "assert_eq(a, b)",
+        "sort" => "sort(xs) -> [value]",
+        "sort_by" => "sort_by(xs, fn(a, b) { a < b }) -> [value]",
+        "find" => "find(xs, fn(x) { ... }) -> int",
+        "index_of" => "index_of(xs, value) -> int",
+        "lines" => "lines(s) -> [string]",
+        "repeat" => "repeat(s, n) -> string",
+        "sum" => "sum(xs) -> number",
+        "reverse" => "reverse(xs) -> [value]",
+        "json_parse" => "json_parse(s) -> Result[Json]",
+        "json_stringify" => "json_stringify(value) -> string",
+        "json_pretty" => "json_pretty(value) -> string",
+        "json_type" => "json_type(value) -> string",
+        "json_get" => "json_get(value, key) -> Json",
+        "json_at" => "json_at(value, index) -> Json",
+        "json_len" => "json_len(value) -> int",
+        "json_has" => "json_has(value, key) -> bool",
+        "json_keys" => "json_keys(value) -> [string]",
+        "json_as_int" => "json_as_int(value) -> int",
+        "json_as_float" => "json_as_float(value) -> float",
+        "json_as_str" => "json_as_str(value) -> string",
+        "json_as_bool" => "json_as_bool(value) -> bool",
+        "json_null" => "json_null() -> Json",
+        "json_bool" => "json_bool(value) -> Json",
+        "json_int" => "json_int(value) -> Json",
+        "json_float" => "json_float(value) -> Json",
+        "json_str" => "json_str(value) -> Json",
+        "json_array" => "json_array(values) -> Json",
+        "json_object" => "json_object(fields) -> Json",
+        "now" => "now() -> int (Unix seconds)",
+        "now_ms" => "now_ms() -> int (Unix milliseconds)",
+        "sleep" => "sleep(milliseconds)",
+        "iso_time" => "iso_time(timestamp) -> string",
+        "iso_date" => "iso_date(timestamp) -> string",
+        "clock_time" => "clock_time(timestamp) -> string",
+        _ => return format!("**jian builtin** `{canonical}`"),
+    };
+    format!("**jian builtin**\n\n```jian\n{signature}\n```")
+}
+
+fn diag_range(text: &str, diag: &Diag) -> Value {
+    let line = diag.span.line.saturating_sub(1) as usize;
+    let line_text = text.split('\n').nth(line).unwrap_or("").trim_end_matches('\r');
+    let line_len = line_text.chars().count();
+    let start = char_to_utf16(
+        line_text,
+        line_len.min(diag.span.col.saturating_sub(1) as usize),
+    );
+    let end = (start + 1).min(line_text.chars().map(char::len_utf16).sum::<usize>() as u32);
+    range(line as i64, start as i64, line as i64, end as i64)
+}
+
+fn range(start_line: i64, start_character: i64, end_line: i64, end_character: i64) -> Value {
+    json::obj(vec![
+        (
+            "start",
+            json::obj(vec![
+                ("line", json::int(start_line)),
+                ("character", json::int(start_character)),
+            ]),
+        ),
+        (
+            "end",
+            json::obj(vec![
+                ("line", json::int(end_line)),
+                ("character", json::int(end_character)),
+            ]),
+        ),
+    ])
+}
+
+fn full_range(text: &str) -> Value {
+    let mut line = 0i64;
+    let mut last = "";
+    for part in text.split('\n') {
+        line += 1;
+        last = part.trim_end_matches('\r');
+    }
+    range(0, 0, line - 1, char_to_utf16(last, last.chars().count()) as i64)
+}
+
+fn word_at(line: &str, char_index: usize) -> Option<(String, usize, usize)> {
+    let chars: Vec<char> = line.chars().collect();
+    if chars.is_empty() {
+        return None;
+    }
+    let mut index = char_index.min(chars.len() - 1);
+    if !is_word_char(chars[index]) && index > 0 && is_word_char(chars[index - 1]) {
+        index -= 1;
+    }
+    if !is_word_char(chars[index]) {
+        return None;
+    }
+    let mut start = index;
+    while start > 0 && is_word_char(chars[start - 1]) {
+        start -= 1;
+    }
+    let mut end = index + 1;
+    while end < chars.len() && is_word_char(chars[end]) {
+        end += 1;
+    }
+    Some((chars[start..end].iter().collect(), start, end))
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn utf16_to_char_index(line: &str, character: usize) -> usize {
+    let mut units = 0;
+    for (index, c) in line.chars().enumerate() {
+        if units >= character {
+            return index;
+        }
+        units += c.len_utf16();
+    }
+    line.chars().count()
+}
+
+fn char_to_utf16(line: &str, char_index: usize) -> u32 {
+    line.chars()
+        .take(char_index)
+        .map(char::len_utf16)
+        .sum::<usize>() as u32
+}
+
+fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let mut path = percent_decode(rest);
+    if cfg!(windows) {
+        if path.starts_with('/') && path.chars().nth(2) == Some(':') {
+            path.remove(0);
+        }
+        path = path.replace('/', "\\");
+    }
+    Some(PathBuf::from(path))
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(high * 16 + low);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn same_file(file: &str, path: &Path) -> bool {
+    let file = Path::new(file);
+    if file == path {
+        return true;
+    }
+    match (file.canonicalize(), path.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_words_and_utf16_offsets() {
+        assert_eq!(word_at("let name = 1", 5), Some(("name".to_string(), 4, 8)));
+        assert_eq!(utf16_to_char_index("a😀b", 3), 2);
+        assert_eq!(char_to_utf16("a😀b", 2), 3);
+        assert_eq!(
+            word_at("print(名字)", 7),
+            Some(("名字".to_string(), 6, 8))
+        );
+    }
+
+    #[test]
+    fn formats_a_source_string() {
+        let variant = lang::variant("en").unwrap();
+        let formatted = format_source("fn main(){print(1)}", variant, None).unwrap();
+        assert!(formatted.contains("fn main()"), "{formatted}");
+        assert!(formatted.contains("print(1)"), "{formatted}");
+    }
+}

@@ -10,6 +10,8 @@ pub enum Type {
     List(Box<Type>),
     Map(Box<Type>, Box<Type>),
     Result(Box<Type>),
+    /// A parsed JSON value. Kept opaque so the runtime can stay dependency-free.
+    Json,
     Fn(Vec<Type>, Box<Type>),
     /// A generic type parameter such as `T` inside a generic function.
     Param(String),
@@ -38,6 +40,7 @@ impl Type {
                 | Type::List(_)
                 | Type::Map(_, _)
                 | Type::Result(_)
+                | Type::Json
                 | Type::Param(_)
                 | Type::Generic(_, _)
                 | Type::Named(_)
@@ -66,6 +69,7 @@ impl fmt::Display for Type {
             Type::List(inner) => write!(f, "[{inner}]"),
             Type::Map(key, value) => write!(f, "{{{key}: {value}}}"),
             Type::Result(inner) => write!(f, "Result[{inner}]"),
+            Type::Json => f.write_str("Json"),
             Type::Fn(params, ret) => {
                 write!(f, "fn(")?;
                 for (i, p) in params.iter().enumerate() {

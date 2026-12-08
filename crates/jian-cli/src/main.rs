@@ -9,6 +9,9 @@ use jian_core::diag::render;
 use jian_core::lang;
 use jian_core::{render as render_src, CompiledRust};
 
+mod json;
+mod lsp;
+
 const HELP: &str = "\
 jian - AI-oriented programming language that compiles to Rust
 
@@ -21,6 +24,7 @@ Usage:
   jian fmt <file.ji> [--variant ID]    Canonical source (en, zh, hy)
   jian test <file.ji>                  Run functions named `test_*`
   jian build <file.ji> [--out DIR]     Emit a Rust crate
+  jian lsp [--variant ID]              Language server on stdin/stdout
   jian help
 
 Options:
@@ -56,6 +60,10 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
             Ok(())
         }
         "prompt" | "grammar" => cmd_prompt(args),
+        "lsp" => {
+            let variant = flag(args, "--variant").unwrap_or_else(|| "en".to_string());
+            lsp::run(&variant)
+        }
         "check" | "ir" | "fmt" | "build" | "run" | "rust" | "test" => {
             let Some(file) = args.get(1) else {
                 eprintln!("jian: `{cmd}` needs a .ji file\n\n{HELP}");

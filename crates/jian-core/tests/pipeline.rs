@@ -1909,3 +1909,109 @@ fn generic_method_errors_are_reported() {
         .iter()
         .any(|e| e.message.contains("needs two `int`")));
 }
+
+const JSON_AND_TIME: &str = r#"
+fn main() {
+  let data = unwrap(json_parse("{{\"name\":\"Jian\",\"ok\":true,\"n\":3,\"pi\":1.5,\"xs\":[1,2,\"x\"]}}"));
+  print(json_type(data));
+  print(json_as_str(json_get(data, "name")));
+  print(json_as_bool(json_get(data, "ok")));
+  print(json_as_int(json_get(data, "n")));
+  print(json_as_float(json_get(data, "pi")));
+  print(json_len(json_get(data, "xs")));
+  print(json_as_int(json_at(json_get(data, "xs"), 1)));
+  print(json_type(json_at(json_get(data, "xs"), 2)));
+  print(json_has(data, "name"));
+  print(json_keys(data));
+  print(json_type(json_get(data, "missing")));
+  print(json_stringify(data));
+  print(json_pretty(json_object({"a": json_int(1)})));
+  print(json_stringify(json_array([json_str("x"), json_null()])));
+  print(json_stringify(json_object({})));
+  print(json_stringify(json_array([])));
+  print(json_stringify(json_float(2.0)));
+  print(json_type(json_null()));
+  let bad = json_parse("{{oops");
+  print(is_err(bad));
+  print(iso_time(0));
+  print(iso_date(1700000000));
+  print(clock_time(1700000000));
+  print(now() > 0);
+  print(now_ms() > 0);
+  sleep(1);
+}
+"#;
+
+#[test]
+fn json_and_time_helpers_run() {
+    let out = compile_to_rust(JSON_AND_TIME).unwrap();
+    let run = run_generated("json-time", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "object\nJian\ntrue\n3\n1.5\n3\n2\nstring\ntrue\n[\"n\", \"name\", \"ok\", \"pi\", \"xs\"]\nnull\n\
+{\"n\":3,\"name\":\"Jian\",\"ok\":true,\"pi\":1.5,\"xs\":[1,2,\"x\"]}\n\
+{\n  \"a\": 1\n}\n[\"x\",null]\n{}\n[]\n2.0\nnull\ntrue\n\
+1970-01-01T00:00:00Z\n2023-11-14\n22:13:20\ntrue\ntrue\n"
+    );
+}
+
+#[test]
+fn json_and_time_round_trip() {
+    let compiled = compile(JSON_AND_TIME).unwrap();
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "JSON/time round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn json_and_time_type_errors_are_reported() {
+    let parse = compile("fn main() { let x = json_parse(1); print(1) }").unwrap_err();
+    assert!(parse.iter().any(|e| e.message.contains("needs a `string`")));
+
+    let stringify = compile("fn main() { print(json_stringify(1)) }").unwrap_err();
+    assert!(stringify
+        .iter()
+        .any(|e| e.message.contains("needs a `Json` value")));
+
+    let get = compile("fn main() { print(json_get(json_null(), 1)) }").unwrap_err();
+    assert!(get
+        .iter()
+        .any(|e| e.message.contains("needs a `Json` object")));
+
+    let array = compile("fn main() { print(json_array([1, 2])) }").unwrap_err();
+    assert!(array
+        .iter()
+        .any(|e| e.message.contains("list of `Json`")));
+
+    let sleep = compile("fn main() { sleep(\"x\") }").unwrap_err();
+    assert!(sleep.iter().any(|e| e.message.contains("milliseconds")));
+
+    let time = compile("fn main() { print(iso_time(\"x\")) }").unwrap_err();
+    assert!(time
+        .iter()
+        .any(|e| e.message.contains("Unix timestamp")));
+}
+
+#[test]
+fn compile_file_with_source_uses_an_unsaved_buffer() {
+    let dir = std::env::temp_dir().join(format!("jian-overlay-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib = dir.join("lib.ji");
+    let main = dir.join("main.ji");
+    std::fs::write(&lib, "fn add(a: int, b: int) -> int { a + b }\n").unwrap();
+    std::fs::write(&main, "fn main() { print(0) }\n").unwrap();
+    let source = "import \"lib.ji\"\n\nfn main() { print(add(20, 22)) }\n";
+    let out = jian_core::compile_file_with_source(&main, source).unwrap();
+    let run = run_generated("overlay", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}

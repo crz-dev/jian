@@ -21,6 +21,7 @@ AI-generated programs, evaluated against Rust on the same tasks.
 - Emits a deterministic S-expression IR with resolved types, so future backends
   do not need to parse the surface syntax.
 - Formats source between the English, Chinese and hybrid surfaces.
+- Serves diagnostics, document formatting and hover through `jian lsp`.
 - Runs compiled programs through `rustc` directly and caches binaries by source
   hash; `jian check` is front-end only and takes milliseconds.
 - Benchmarks each surface against a plain-Rust baseline with real compilation,
@@ -39,6 +40,7 @@ Jian is statically typed and has no implicit conversions or truthiness.
 | `[T]` | homogeneous list, including `[int]`, `[string]`, struct and nested lists |
 | `{K: V}` | sorted map with `int`, `bool` or `string` keys |
 | `Result[T]` | success value or a string error |
+| `Json` | parsed JSON value (null, bool, number, string, array or object) |
 | `fn(T, ...) -> R` | function value (parameters, returns, locals) |
 | struct | named product type with typed fields |
 | enum | named variants, optionally carrying values |
@@ -125,6 +127,22 @@ Generic types can have methods and static trait impls:
 
 Collections: `sort`, `sort_by`, `find`, `index_of`, `reverse`, `sum`;
 strings: `lines`, `repeat`, `split`, `join`, `trim`, `replace`, `contains`.
+
+JSON and time are small dependency-free helpers:
+
+```jian
+let data = unwrap(json_parse("{{\"name\":\"Jian\",\"tags\":[\"lang\"]}}"));
+print(json_as_str(json_get(data, "name")));  // Jian
+print(json_type(json_at(json_get(data, "tags"), 0)));  // string
+print(json_stringify(data));
+print(now());            // Unix seconds
+print(iso_time(0));      // 1970-01-01T00:00:00Z
+```
+
+`Json` is opaque: use `json_get`, `json_at`, `json_len`, `json_has` and
+`json_keys` accessors plus `json_as_int/float/str/bool`, or build values with
+`json_null`, `json_bool`, `json_int`, `json_float`, `json_str`, `json_array`
+and `json_object`.
 
 Functions are values: `fn(int) -> int` is a type, `double` names a function
 value, and `fn(x: int) { ... }` is a closure. `"hi {name}"` interpolates a
@@ -237,7 +255,12 @@ jian ir prog.ji              # canonical IR
 jian test prog.ji            # run functions named test_*
 jian build prog.ji           # emit a Rust crate (with jian.toml deps)
 jian fmt prog.ji --variant en --write
+jian lsp                     # language server on stdin/stdout
 ```
+
+`jian lsp` speaks the Language Server Protocol over stdio: it publishes
+diagnostics for unsaved buffers, formats the whole document, and hovers
+functions, methods, structs, enums, traits, builtins and keywords.
 
 `jian run` is ~0.3-0.4 s for a fresh program and ~0.1-0.2 s for an unchanged
 rerun on the benchmark machine; the earlier Cargo-based runner took 1.8-4.7 s.
@@ -312,7 +335,7 @@ tokens to both languages.
 
 ```
 crates/jian-core/    lexer, parser, checker, IR, Rust codegen, formatter, diagnostics
-crates/jian-cli/     jian check|prompt|run|rust|ir|fmt|build
+crates/jian-cli/     jian check|prompt|run|rust|ir|fmt|test|build|lsp
 crates/jian-bench/   mock/api/agent providers, task runner, reports, HTML dashboard
 tasks/<id>/          task.json, .ji/.rs fixtures, compact Chinese skeletons
 examples/            runnable .ji programs
@@ -329,16 +352,18 @@ of Rust that compiles and prints expected output.
 Working: lists, maps and structs, generic structs/enums with methods and trait
 impls, enums with `match`, floats, string operations, interpolation and slicing,
 struct/enum methods and equality, traits and generic functions with bounds,
-`sort`/`find`/`sum` and other collection helpers, `assert`/`assert_eq` with
-`jian test`, first-class functions and closures, functions and recursion,
-`if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
-multi-file imports, file/stdin/env/args I/O, `extern fn` interop through
-`rust/shim.rs` with Cargo dependencies, static checking, canonical IR,
-formatter, all three surfaces, cached Rust runner and the benchmark harness.
+`sort`/`find`/`sum` and other collection helpers, dependency-free JSON and UTC
+time helpers, `assert`/`assert_eq` with `jian test`, first-class functions and
+closures, functions and recursion, `if`/`while`/ranges, `break`/`continue`,
+`Result` values with `?` propagation, multi-file imports, file/stdin/env/args
+I/O, `extern fn` interop through `rust/shim.rs` with Cargo dependencies, static
+checking, canonical IR, formatter, all three surfaces, the `jian lsp` language
+server, cached Rust runner and the benchmark harness.
 
 Not yet: method-level type parameters, trait objects, static/associated
 methods, function values in containers, direct crate calls, generics in extern
-signatures, and pattern matching beyond enums.
+signatures, pattern matching beyond enums, and local timezones/calendar
+formatting.
 
 ## Docs
 

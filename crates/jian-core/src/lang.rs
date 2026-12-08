@@ -166,9 +166,9 @@ Jian(zh) cheat sheet
 fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 enum=枚举 match=匹配 int=整 bool=布 string=串 float=浮
 Types 整 布 串 浮 [整] {串:整} 结果[串] fn(整)->整; 设/令 mutable; newline/; ends stmt; last expr returns.
 若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 逐 k,v 于 m { }; 于 0..n / 0..=n.
-构 P { x: 整 }; P { x: 1 }; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs a type; 枚 E{A,B(浮)}; E::A.
+构 P{x:整}; P{x:1}; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs type; 枚 E{A,B(浮)}; E::A.
 Calls: 长 推 字 分 合 转串 修 含 转整; 置 有 取值 删 键 值; 好 错 解包 解包或; 映射 过滤 归约 fn(x){x}; \"a{x}\"; s[1..3].
-匹配 e { E::A => {} _ => {} }. IO: 参数 读文件 写文件 有文件 读行 环境 退出 误印; fallible (结果); 导入 \"x.ji\". // comment.
+匹配 e { E::A => {} _ => {} }. IO: 参数 读文件 写文件 读行 环境 退出 误印; 导入 \"x.ji\". JSON 解JSON 串JSON 取 长; 现在 ISO时间.
 ";
 
 pub const CHEATSHEET_EN: &str = "\
@@ -177,9 +177,9 @@ fn f(xs: [int]) -> int { let mut t = 0
   for x in xs { t = t + x }
   t }
 let/if/else/while; 0..n / 0..=n; print/return; locals mutable.
-Types int bool string float [int] {string: int} Result[int] fn(int)->int; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(float) }; E::A.
+Types int bool string float [int] {string: int} Result[int] fn(int)->int; struct P{x:int}; P{x:1}; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; enum E{A,B(float)}; E::A.
 get/has/set/delete; ok/err/unwrap/unwrap_or; map/filter/reduce fn(x){x}; r?; main may return Result; newline/; ends stmts.
-match e {E::A=>{} _=>{}}; \"hi {name}\"; s[a..b]. I/O: args read_file write_file read_line env exit eprint (Result); import \"x.ji\".
+match e {E::A=>{} _=>{}}; \"hi {name}\"; s[a..b]. I/O: args read_file write_file read_line env exit eprint; import \"x.ji\". JSON parse/stringify; now/iso_time.
 ";
 
 pub const CHEATSHEET_HY: &str = "\
@@ -190,7 +190,7 @@ fn f(xs: [整]) -> 整 { let mut t = 0
 let/let mut, if/else, while; 0..n / 0..=n; print e; return e; locals mutable.
 Types 整 bool 串 浮 [整] {串: 整} Result[整] fn(整)->整; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; enum E { A, B(浮) }; E::A.
 get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/error, 映射 过滤 归约 fn(x){x}, r?; main may return Result; newline/; ends stmts.
-match e { E::A => {} _ => {} }; \"a{x}\"; s[1..3]. I/O: 参数 读文件 写文件 有文件 读行 环境 退出 误印 (Result); 导入 \"x.ji\".
+match e { E::A => {} _ => {} }; \"a{x}\"; s[1..3]. I/O: 参数 读文件 写文件 有文件 读行 环境 退出 误印 (Result); 导入 \"x.ji\". JSON 解JSON 串JSON; 现在 ISO时间.
 ";
 
 pub fn variant(id: &str) -> Option<&'static Variant> {
@@ -258,6 +258,32 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "repeat" | "重复" => Some("repeat"),
         "sum" | "求和" => Some("sum"),
         "reverse" | "倒序" => Some("reverse"),
+        "json_parse" | "解JSON" | "解析JSON" => Some("json_parse"),
+        "json_stringify" | "串JSON" | "编码JSON" => Some("json_stringify"),
+        "json_pretty" | "JSON美" | "美化JSON" => Some("json_pretty"),
+        "json_type" | "JSON类" | "JSON类型" => Some("json_type"),
+        "json_get" | "JSON取" | "JSON取值" => Some("json_get"),
+        "json_at" | "JSON项" | "JSON索引" => Some("json_at"),
+        "json_len" | "JSON长" | "JSON长度" => Some("json_len"),
+        "json_has" | "JSON有" => Some("json_has"),
+        "json_keys" | "JSON键" => Some("json_keys"),
+        "json_int" | "JSON整数" => Some("json_int"),
+        "json_float" | "JSON小数" => Some("json_float"),
+        "json_str" | "JSON文本" => Some("json_str"),
+        "json_bool" | "JSON布尔" => Some("json_bool"),
+        "json_as_int" | "JSON转整" => Some("json_as_int"),
+        "json_as_float" | "JSON转浮" => Some("json_as_float"),
+        "json_as_str" | "JSON转串" => Some("json_as_str"),
+        "json_as_bool" | "JSON转真假" => Some("json_as_bool"),
+        "json_null" | "JSON空" => Some("json_null"),
+        "json_array" | "JSON列" => Some("json_array"),
+        "json_object" | "JSON表" => Some("json_object"),
+        "now" | "现在" => Some("now"),
+        "now_ms" | "现在毫秒" => Some("now_ms"),
+        "sleep" | "等待" => Some("sleep"),
+        "iso_time" | "ISO时间" => Some("iso_time"),
+        "iso_date" | "ISO日期" => Some("iso_date"),
+        "clock_time" | "时钟" => Some("clock_time"),
         _ => None,
     }
 }
@@ -334,6 +360,32 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "repeat" => return "重复".to_string(),
             "sum" => return "求和".to_string(),
             "reverse" => return "倒序".to_string(),
+            "json_parse" => return "解JSON".to_string(),
+            "json_stringify" => return "串JSON".to_string(),
+            "json_pretty" => return "JSON美".to_string(),
+            "json_type" => return "JSON类".to_string(),
+            "json_get" => return "JSON取".to_string(),
+            "json_at" => return "JSON项".to_string(),
+            "json_len" => return "JSON长".to_string(),
+            "json_has" => return "JSON有".to_string(),
+            "json_keys" => return "JSON键".to_string(),
+            "json_int" => return "JSON整数".to_string(),
+            "json_float" => return "JSON小数".to_string(),
+            "json_str" => return "JSON文本".to_string(),
+            "json_bool" => return "JSON布尔".to_string(),
+            "json_as_int" => return "JSON转整".to_string(),
+            "json_as_float" => return "JSON转浮".to_string(),
+            "json_as_str" => return "JSON转串".to_string(),
+            "json_as_bool" => return "JSON转真假".to_string(),
+            "json_null" => return "JSON空".to_string(),
+            "json_array" => return "JSON列".to_string(),
+            "json_object" => return "JSON表".to_string(),
+            "now" => return "现在".to_string(),
+            "now_ms" => return "现在毫秒".to_string(),
+            "sleep" => return "等待".to_string(),
+            "iso_time" => return "ISO时间".to_string(),
+            "iso_date" => return "ISO日期".to_string(),
+            "clock_time" => return "时钟".to_string(),
             _ => {}
         }
     }

@@ -694,6 +694,7 @@ impl<'a> Parser<'a> {
                 "布尔" | "真假" | "真" | "假" => Type::Bool,
                 "字符串" => Type::Str,
                 "浮点" | "小数" | "浮点数" => Type::Float,
+                "Json" | "json" | "JSON" => Type::Json,
                 "Result" | "result" | "结果" if matches!(self.peek_n(1), Tok::Punct(Punct::LBracket)) => {
                     self.bump(); // Result
                     self.expect(Punct::LBracket)?;

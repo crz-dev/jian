@@ -1,0 +1,8 @@
+fn main() {
+  print(iso_time(0));
+  print(iso_date(1700000000));
+  print(clock_time(1700000000));
+  print(now() > 0);
+  print(now_ms() > 0);
+  sleep(1);
+}

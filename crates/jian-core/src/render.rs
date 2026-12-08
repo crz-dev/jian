@@ -151,6 +151,7 @@ impl Renderer<'_> {
                 let name = crate::lang::result_type_spell(self.variant);
                 format!("{name}[{}]", self.ty(inner))
             }
+            Type::Json => "Json".to_string(),
             Type::Fn(params, ret) => {
                 let mut s = format!("{}(", self.kw(Keyword::Fn));
                 for (i, p) in params.iter().enumerate() {

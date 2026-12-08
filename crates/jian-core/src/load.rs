@@ -32,15 +32,33 @@ struct Loader {
     next_line: u32,
     next_expr_id: u32,
     diags: Vec<Diag>,
+    /// The entry file's in-memory text, used by the language server so
+    /// diagnostics match an unsaved buffer.
+    entry_source: Option<(PathBuf, String)>,
 }
 
 pub fn load(entry: &Path) -> Result<Project, Vec<Diag>> {
+    load_inner(entry, None)
+}
+
+/// Load a project while taking the entry file's contents from memory.
+pub fn load_with_source(entry: &Path, source: &str) -> Result<Project, Vec<Diag>> {
+    load_inner(entry, Some(source))
+}
+
+fn load_inner(entry: &Path, source: Option<&str>) -> Result<Project, Vec<Diag>> {
     let mut loader = Loader {
         files: Vec::new(),
         loaded: HashSet::new(),
         next_line: 1,
         next_expr_id: 0,
         diags: Vec::new(),
+        entry_source: source.map(|text| {
+            (
+                fs::canonicalize(entry).unwrap_or_else(|_| entry.to_path_buf()),
+                text.to_string(),
+            )
+        }),
     };
     match loader.file(entry) {
         Ok(module) => Ok(Project {
@@ -54,7 +72,7 @@ pub fn load(entry: &Path) -> Result<Project, Vec<Diag>> {
 impl Loader {
     fn file(&mut self, path: &Path) -> Result<Module, ()> {
         let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        if !self.loaded.insert(key) {
+        if !self.loaded.insert(key.clone()) {
             // Already included (also breaks import cycles).
             return Ok(Module {
                 imports: Vec::new(),
@@ -67,18 +85,21 @@ impl Loader {
             });
         }
         let display = path.display().to_string();
-        let source = match fs::read_to_string(path) {
-            Ok(source) => source,
-            Err(e) => {
-                self.diags.push(
-                    Diag::new(
-                        Span::new(1, 1),
-                        format!("cannot read `{}`: {e}", path.display()),
-                    )
-                    .with_file(display),
-                );
-                return Err(());
-            }
+        let source = match &self.entry_source {
+            Some((entry, text)) if *entry == key => text.clone(),
+            _ => match fs::read_to_string(path) {
+                Ok(source) => source,
+                Err(e) => {
+                    self.diags.push(
+                        Diag::new(
+                            Span::new(1, 1),
+                            format!("cannot read `{}`: {e}", path.display()),
+                        )
+                        .with_file(display),
+                    );
+                    return Err(());
+                }
+            },
         };
 
         let start = self.next_line;

@@ -77,8 +77,8 @@ struct EnumInfo {
 
 /// Names that would collide with Rust types emitted by codegen.
 const RESERVED_TYPE_NAMES: &[&str] = &[
-    "String", "Vec", "Box", "Result", "Clone", "Debug", "i32", "i64", "u32", "u64", "usize",
-    "f64", "str", "char",
+    "String", "Vec", "Box", "Result", "Json", "Clone", "Debug", "i32", "i64", "u32", "u64",
+    "usize", "f64", "str", "char",
 ];
 
 impl StructInfo {
@@ -693,7 +693,9 @@ impl Checker {
 
     fn resolve_type(&mut self, ty: &Type, span: Span) -> Option<Type> {
         match ty {
-            Type::Int | Type::Bool | Type::Str | Type::Float | Type::Unit => Some(ty.clone()),
+            Type::Int | Type::Bool | Type::Str | Type::Float | Type::Json | Type::Unit => {
+                Some(ty.clone())
+            }
             Type::Param(name) => Some(Type::Param(name.clone())),
             Type::List(inner) => {
                 let inner = self.resolve_type(inner, span)?;
@@ -1944,6 +1946,7 @@ impl Checker {
                             );
                         } else {
                             let comparable = lt.is_scalar()
+                                || lt == Type::Json
                                 || matches!(&lt, Type::Named(name) if self.structs.contains_key(name) || self.enums.contains_key(name))
                                 || matches!(&lt, Type::Generic(name, _) if self.structs.contains_key(name) || self.enums.contains_key(name))
                                 || matches!((&lt, &rt), (Type::Param(a), Type::Param(b)) if a == b);
@@ -2110,6 +2113,20 @@ impl Checker {
         // higher-order builtins need its element type.
         let first_ty = if args.is_empty() {
             None
+        } else if !self.fns.contains_key(name)
+            && crate::lang::canonical_builtin(name) == Some("json_array")
+            && is_empty_list(&args[0])
+        {
+            let ty = Type::List(Box::new(Type::Json));
+            self.set_type(&args[0], ty.clone());
+            Some(ty)
+        } else if !self.fns.contains_key(name)
+            && crate::lang::canonical_builtin(name) == Some("json_object")
+            && is_empty_map(&args[0])
+        {
+            let ty = Type::Map(Box::new(Type::Str), Box::new(Type::Json));
+            self.set_type(&args[0], ty.clone());
+            Some(ty)
         } else {
             Some(self.check_expr(&args[0]))
         };
@@ -2759,6 +2776,182 @@ impl Checker {
                     }
                 }
                 arg_types.first().cloned().unwrap_or(Type::Int)
+            }
+            "json_parse" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(args[0].span, "`json_parse` needs a `string`");
+                }
+                Type::Result(Box::new(Type::Json))
+            }
+            "json_stringify" | "json_pretty" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(
+                        args[0].span,
+                        format!("`{name}` needs a `Json` value, found `{}`", arg_types[0]),
+                    );
+                }
+                Type::Str
+            }
+            "json_type" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(args[0].span, "`json_type` needs a `Json` value");
+                }
+                Type::Str
+            }
+            "json_get" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Json || arg_types[1] != Type::Str)
+                {
+                    self.error(
+                        args[0].span,
+                        "`json_get` needs a `Json` object and a `string` key",
+                    );
+                }
+                Type::Json
+            }
+            "json_at" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Json || arg_types[1] != Type::Int)
+                {
+                    self.error(
+                        args[0].span,
+                        "`json_at` needs a `Json` array and an `int` index",
+                    );
+                }
+                Type::Json
+            }
+            "json_len" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(args[0].span, "`json_len` needs a `Json` value");
+                }
+                Type::Int
+            }
+            "json_has" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Json || arg_types[1] != Type::Str)
+                {
+                    self.error(
+                        args[0].span,
+                        "`json_has` needs a `Json` object and a `string` key",
+                    );
+                }
+                Type::Bool
+            }
+            "json_keys" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(args[0].span, "`json_keys` needs a `Json` value");
+                }
+                Type::List(Box::new(Type::Str))
+            }
+            "json_as_int" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(args[0].span, "`json_as_int` needs a `Json` number");
+                }
+                Type::Int
+            }
+            "json_as_float" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(args[0].span, "`json_as_float` needs a `Json` number");
+                }
+                Type::Float
+            }
+            "json_as_str" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(args[0].span, "`json_as_str` needs a `Json` string");
+                }
+                Type::Str
+            }
+            "json_as_bool" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Json {
+                    self.error(args[0].span, "`json_as_bool` needs a `Json` bool");
+                }
+                Type::Bool
+            }
+            "json_null" => {
+                self.expect_args(expr, name, &arg_types, 0);
+                Type::Json
+            }
+            "json_bool" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Bool {
+                    self.error(args[0].span, "`json_bool` needs a `bool`");
+                }
+                Type::Json
+            }
+            "json_int" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Int {
+                    self.error(args[0].span, "`json_int` needs an `int`");
+                }
+                Type::Json
+            }
+            "json_float" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Float {
+                    self.error(args[0].span, "`json_float` needs a `float`");
+                }
+                Type::Json
+            }
+            "json_str" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(args[0].span, "`json_str` needs a `string`");
+                }
+                Type::Json
+            }
+            "json_array" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1
+                    && arg_types[0] != Type::List(Box::new(Type::Json))
+                {
+                    self.error(args[0].span, "`json_array` needs a list of `Json` values");
+                }
+                Type::Json
+            }
+            "json_object" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1
+                    && arg_types[0] != Type::Map(Box::new(Type::Str), Box::new(Type::Json))
+                {
+                    self.error(
+                        args[0].span,
+                        "`json_object` needs a `{string: Json}` map",
+                    );
+                }
+                Type::Json
+            }
+            "now" | "now_ms" => {
+                self.expect_args(expr, name, &arg_types, 0);
+                Type::Int
+            }
+            "sleep" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Int {
+                    self.error(args[0].span, "`sleep` needs an `int` number of milliseconds");
+                }
+                Type::Unit
+            }
+            "iso_time" | "iso_date" | "clock_time" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Int {
+                    self.error(
+                        args[0].span,
+                        format!("`{name}` needs an `int` Unix timestamp"),
+                    );
+                }
+                Type::Str
             }
             _ => {
                 self.error(expr.span, format!("unknown function `{name}`"));

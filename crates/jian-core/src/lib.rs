@@ -82,6 +82,30 @@ pub fn compile_file(path: &Path) -> Result<CompiledRust, Vec<Diag>> {
     })
 }
 
+/// Like `compile_file`, but the entry file's text comes from a buffer instead
+/// of disk. The language server uses this so diagnostics match unsaved edits.
+pub fn compile_file_with_source(path: &Path, source: &str) -> Result<CompiledRust, Vec<Diag>> {
+    let project = load::load_with_source(path, source)?;
+    let checked = match check::check(project.module) {
+        Ok(checked) => checked,
+        Err(mut diags) => {
+            load::remap(&mut diags, &project.files);
+            return Err(diags);
+        }
+    };
+    let ir = ir::emit(&checked);
+    let rust = codegen::emit(&checked);
+    let module = checked.module.clone();
+    Ok(CompiledRust {
+        compiled: Compiled {
+            module,
+            checked,
+            ir,
+        },
+        rust,
+    })
+}
+
 /// Every function name reachable from `path`, used by the formatter so a call
 /// to an imported user function is not re-spelled as a builtin alias.
 pub fn project_names(
