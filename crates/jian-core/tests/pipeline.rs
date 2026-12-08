@@ -1924,6 +1924,10 @@ fn main() {
   print(json_has(data, "name"));
   print(json_keys(data));
   print(json_type(json_get(data, "missing")));
+  print(json_as_int(json_path(data, "xs[1]")));
+  print(json_path_has(data, "xs[1]"));
+  print(json_type(json_path(data, "xs[9]")));
+  print(json_type(json_path(data, "['name']")));
   print(json_stringify(data));
   print(json_pretty(json_object({"a": json_int(1)})));
   print(json_stringify(json_array([json_str("x"), json_null()])));
@@ -1949,7 +1953,7 @@ fn json_and_time_helpers_run() {
     assert!(run.status.success(), "{}", out.rust);
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
-        "object\nJian\ntrue\n3\n1.5\n3\n2\nstring\ntrue\n[\"n\", \"name\", \"ok\", \"pi\", \"xs\"]\nnull\n\
+        "object\nJian\ntrue\n3\n1.5\n3\n2\nstring\ntrue\n[\"n\", \"name\", \"ok\", \"pi\", \"xs\"]\nnull\n2\ntrue\nnull\nstring\n\
 {\"n\":3,\"name\":\"Jian\",\"ok\":true,\"pi\":1.5,\"xs\":[1,2,\"x\"]}\n\
 {\n  \"a\": 1\n}\n[\"x\",null]\n{}\n[]\n2.0\nnull\ntrue\n\
 1970-01-01T00:00:00Z\n2023-11-14\n22:13:20\ntrue\ntrue\n"
@@ -1997,6 +2001,16 @@ fn json_and_time_type_errors_are_reported() {
     assert!(time
         .iter()
         .any(|e| e.message.contains("Unix timestamp")));
+
+    let path = compile("fn main() { print(json_path(1, \"a\")) }").unwrap_err();
+    assert!(path
+        .iter()
+        .any(|e| e.message.contains("needs a `Json` value and a `string` path")));
+
+    let path_has = compile("fn main() { print(json_path_has(json_null(), 1)) }").unwrap_err();
+    assert!(path_has
+        .iter()
+        .any(|e| e.message.contains("needs a `Json` value and a `string` path")));
 }
 
 #[test]

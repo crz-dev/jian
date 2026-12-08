@@ -1892,6 +1892,16 @@ __jian_v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); 
                 expr(checked, &args[1])
             ),
             "json_keys" => format!("({}).__jian_keys()", expr(checked, &args[0])),
+            "json_path" => format!(
+                "({}).__jian_path(&({}))",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
+            "json_path_has" => format!(
+                "({}).__jian_path_has(&({}))",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
             "json_as_int" => format!("({}).__jian_as_int()", expr(checked, &args[0])),
             "json_as_float" => format!("({}).__jian_as_float()", expr(checked, &args[0])),
             "json_as_str" => format!("({}).__jian_as_str()", expr(checked, &args[0])),
@@ -2150,6 +2160,14 @@ impl __JianJson {
             __JianJson::Obj(fields) => fields.keys().cloned().collect(),
             _ => Vec::new(),
         }
+    }
+
+    fn __jian_path(&self, path: &str) -> __JianJson {
+        __jian_json_path_opt(self, path).unwrap_or(__JianJson::Null)
+    }
+
+    fn __jian_path_has(&self, path: &str) -> bool {
+        __jian_json_path_opt(self, path).is_some()
     }
 
     fn __jian_as_int(&self) -> i64 {
@@ -2422,6 +2440,123 @@ fn __jian_json_parse(text: &str) -> Result<__JianJson, String> {
         return Err(format!("trailing characters at byte {}", parser.pos));
     }
     Ok(value)
+}
+
+enum __JianJsonStep {
+    Key(String),
+    Index(i64),
+}
+
+fn __jian_json_steps(path: &str) -> Option<Vec<__JianJsonStep>> {
+    let chars: Vec<char> = path.chars().collect();
+    let mut index = 0;
+    let mut steps = Vec::new();
+    if chars.get(index) == Some(&'$') {
+        index += 1;
+    }
+    while index < chars.len() {
+        match chars[index] {
+            '.' => {
+                index += 1;
+                if index == chars.len() {
+                    return None;
+                }
+            }
+            '[' => {
+                index += 1;
+                while index < chars.len() && chars[index].is_whitespace() {
+                    index += 1;
+                }
+                if index >= chars.len() {
+                    return None;
+                }
+                if chars[index] == '"' || chars[index] == '\'' {
+                    let quote = chars[index];
+                    index += 1;
+                    let mut key = String::new();
+                    let mut closed = false;
+                    while index < chars.len() {
+                        let c = chars[index];
+                        if c == '\\' {
+                            index += 1;
+                            if index >= chars.len() {
+                                return None;
+                            }
+                            key.push(chars[index]);
+                            index += 1;
+                        } else if c == quote {
+                            index += 1;
+                            closed = true;
+                            break;
+                        } else {
+                            key.push(c);
+                            index += 1;
+                        }
+                    }
+                    if !closed {
+                        return None;
+                    }
+                    while index < chars.len() && chars[index].is_whitespace() {
+                        index += 1;
+                    }
+                    if chars.get(index) != Some(&']') {
+                        return None;
+                    }
+                    index += 1;
+                    steps.push(__JianJsonStep::Key(key));
+                } else {
+                    let start = index;
+                    if chars[index] == '-' {
+                        index += 1;
+                    }
+                    let digits = index;
+                    while index < chars.len() && chars[index].is_ascii_digit() {
+                        index += 1;
+                    }
+                    if index == digits {
+                        return None;
+                    }
+                    let text: String = chars[start..index].iter().collect();
+                    let value = text.parse::<i64>().ok()?;
+                    while index < chars.len() && chars[index].is_whitespace() {
+                        index += 1;
+                    }
+                    if chars.get(index) != Some(&']') {
+                        return None;
+                    }
+                    index += 1;
+                    steps.push(__JianJsonStep::Index(value));
+                }
+            }
+            _ => {
+                let start = index;
+                while index < chars.len() && chars[index] != '.' && chars[index] != '[' {
+                    index += 1;
+                }
+                let key: String = chars[start..index].iter().collect();
+                if key.is_empty() {
+                    return None;
+                }
+                steps.push(__JianJsonStep::Key(key));
+            }
+        }
+    }
+    Some(steps)
+}
+
+fn __jian_json_path_opt(root: &__JianJson, path: &str) -> Option<__JianJson> {
+    let steps = __jian_json_steps(path)?;
+    let mut current = root.clone();
+    for step in steps {
+        current = match (step, current) {
+            (__JianJsonStep::Key(key), __JianJson::Obj(fields)) => fields.get(&key).cloned()?,
+            (__JianJsonStep::Index(index), __JianJson::Arr(items)) if index >= 0 => {
+                items.get(index as usize).cloned()?
+            }
+            _ => return None,
+        };
+    }
+    Some(current)
 }
 
 fn __jian_json_quote(value: &str, out: &mut String) {

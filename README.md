@@ -21,7 +21,8 @@ AI-generated programs, evaluated against Rust on the same tasks.
 - Emits a deterministic S-expression IR with resolved types, so future backends
   do not need to parse the surface syntax.
 - Formats source between the English, Chinese and hybrid surfaces.
-- Serves diagnostics, document formatting and hover through `jian lsp`.
+- Serves diagnostics, completion, formatting, hover and go-to-definition through
+  `jian lsp`.
 - Runs compiled programs through `rustc` directly and caches binaries by source
   hash; `jian check` is front-end only and takes milliseconds.
 - Benchmarks each surface against a plain-Rust baseline with real compilation,
@@ -139,10 +140,11 @@ print(now());            // Unix seconds
 print(iso_time(0));      // 1970-01-01T00:00:00Z
 ```
 
-`Json` is opaque: use `json_get`, `json_at`, `json_len`, `json_has` and
-`json_keys` accessors plus `json_as_int/float/str/bool`, or build values with
-`json_null`, `json_bool`, `json_int`, `json_float`, `json_str`, `json_array`
-and `json_object`.
+`Json` is opaque: use `json_get`, `json_at`, `json_path`/`json_path_has`,
+`json_len`, `json_has` and `json_keys` accessors plus `json_as_int/float/str/bool`,
+or build values with `json_null`, `json_bool`, `json_int`, `json_float`,
+`json_str`, `json_array` and `json_object`. Paths use dots and brackets:
+`user.tags[0]`, `["key.with.dots"].name`.
 
 Functions are values: `fn(int) -> int` is a type, `double` names a function
 value, and `fn(x: int) { ... }` is a closure. `"hi {name}"` interpolates a
@@ -259,7 +261,8 @@ jian lsp                     # language server on stdin/stdout
 ```
 
 `jian lsp` speaks the Language Server Protocol over stdio: it publishes
-diagnostics for unsaved buffers, formats the whole document, and hovers
+diagnostics for unsaved buffers, formats the whole document, completes
+keywords/builtins/symbols, and supports hover plus go-to-definition for
 functions, methods, structs, enums, traits, builtins and keywords.
 
 `jian run` is ~0.3-0.4 s for a fresh program and ~0.1-0.2 s for an unchanged

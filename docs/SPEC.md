@@ -19,8 +19,8 @@ deliberate: benchmarks compare surface syntax, not compiler implementations.
 The lexer accepts the union of all variants' keywords, so a single file may mix
 them. The formatter (`jian fmt`) renders a canonical program in any variant.
 `jian lsp` exposes the same front end over stdio: unsaved buffers get
-diagnostics, full-document formatting and hover for functions, types, builtins
-and keywords.
+diagnostics, completion, full-document formatting, hover and go-to-definition
+for functions, types, builtins and keywords. Definitions follow imports.
 
 ## Files and entry point
 
@@ -312,6 +312,8 @@ must be `bool`.
 | `json_len(v)` | `JSON长(v)` | `Json -> int` | array/object/string size; `0` otherwise |
 | `json_has(v, k)` | `JSON有(v, k)` | `Json, string -> bool` | object field test |
 | `json_keys(v)` | `JSON键(v)` | `Json -> [string]` | sorted object keys |
+| `json_path(v, p)` | `JSON路径(v, p)` | `Json, string -> Json` | dotted/bracket path, or `null` |
+| `json_path_has(v, p)` | `JSON有路(v, p)` | `Json, string -> bool` | true when the path exists, even for `null` |
 | `json_as_int(v)` | `JSON转整(v)` | `Json -> int` | number as int (panics on another type) |
 | `json_as_float(v)` | `JSON转浮(v)` | `Json -> float` | number as float |
 | `json_as_str(v)` | `JSON转串(v)` | `Json -> string` | string payload |
@@ -426,6 +428,10 @@ must be `bool`.
   field or index; check `json_type` when `null` is a valid value. `json_as_int`,
   `json_as_float`, `json_as_str` and `json_as_bool` panic when the value has a
   different kind.
+- `json_path(v, "a.b[0]")` walks object fields and array indexes; a leading
+  `$` or `.` is allowed. Bracket keys may be quoted (`["a.b"]` or `['a.b']`).
+  A missing path yields `null`; `json_path_has` distinguishes a missing path
+  from a path whose value is `null`.
 - Time helpers use UTC Unix timestamps. There is no local timezone database,
   calendar parsing or formatted duration yet.
 
@@ -632,6 +638,9 @@ fn main() -> Result[int] {
   keys, and operator use is limited to `==` and printing.
 - `Json` values are opaque: no pattern matching, indexing or map keys. JSON
   object member order is always sorted. Time helpers are UTC only.
+- LSP diagnostics cover the active document only. There is no rename, code
+  action, references or incremental sync, and completion does not filter
+  members by receiver type.
 - Generated Rust scopes a binding to the block that introduced it. Reading a
   loop or `if` local after its block (instead of redeclaring it) is not
   supported.

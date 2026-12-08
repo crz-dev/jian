@@ -4,12 +4,15 @@
 //! publishDiagnostics, textDocument/formatting and textDocument/hover.
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use jian_core::ast::{FnDecl, Module};
+use jian_core::Span;
 use jian_core::diag::Diag;
 use jian_core::lang::{self, Keyword};
+use jian_core::load::FileRange;
 use jian_core::{render as render_src, Variant};
 
 use crate::json::{self, Value};
@@ -55,6 +58,17 @@ pub fn run(variant_id: &str) -> Result<(), u8> {
                                 ]),
                             ),
                             ("hoverProvider", json::bool(true)),
+                            ("definitionProvider", json::bool(true)),
+                            (
+                                "completionProvider",
+                                json::obj(vec![
+                                    (
+                                        "triggerCharacters",
+                                        json::arr(vec![json::str("."), json::str(":")]),
+                                    ),
+                                    ("resolveProvider", json::bool(false)),
+                                ]),
+                            ),
                             ("documentFormattingProvider", json::bool(true)),
                         ]),
                     ),
@@ -82,7 +96,8 @@ pub fn run(variant_id: &str) -> Result<(), u8> {
                     continue;
                 };
                 documents.insert(uri.to_string(), text.to_string());
-                publish(&mut writer, uri, text, &analysis(uri, text).0).map_err(|_| 1)?;
+                let analysis = analysis(uri, text);
+                publish(&mut writer, uri, text, &analysis.diags).map_err(|_| 1)?;
             }
             "textDocument/didChange" => {
                 let Some(uri) = params
@@ -103,7 +118,8 @@ pub fn run(variant_id: &str) -> Result<(), u8> {
                     continue;
                 };
                 documents.insert(uri.to_string(), text.to_string());
-                publish(&mut writer, uri, text, &analysis(uri, text).0).map_err(|_| 1)?;
+                let analysis = analysis(uri, text);
+                publish(&mut writer, uri, text, &analysis.diags).map_err(|_| 1)?;
             }
             "textDocument/didSave" => {
                 let Some(uri) = params
@@ -120,7 +136,8 @@ pub fn run(variant_id: &str) -> Result<(), u8> {
                     .or_else(|| documents.get(uri).cloned())
                     .unwrap_or_default();
                 documents.insert(uri.to_string(), text.clone());
-                publish(&mut writer, uri, &text, &analysis(uri, &text).0).map_err(|_| 1)?;
+                let analysis = analysis(uri, &text);
+                publish(&mut writer, uri, &text, &analysis.diags).map_err(|_| 1)?;
             }
             "textDocument/didClose" => {
                 let Some(uri) = params
@@ -135,6 +152,14 @@ pub fn run(variant_id: &str) -> Result<(), u8> {
             }
             "textDocument/hover" => {
                 let result = hover(&params, &documents);
+                reply(&mut writer, id, result);
+            }
+            "textDocument/completion" => {
+                let result = completion(&params, &documents, variant);
+                reply(&mut writer, id, result);
+            }
+            "textDocument/definition" => {
+                let result = definition(&params, &documents);
                 reply(&mut writer, id, result);
             }
             "textDocument/formatting" => {
@@ -255,18 +280,53 @@ fn publish(
     Ok(())
 }
 
-fn analysis(uri: &str, text: &str) -> (Vec<Diag>, Option<Module>) {
+struct Analysis {
+    diags: Vec<Diag>,
+    module: Option<Module>,
+    files: Vec<FileRange>,
+}
+
+fn analysis(uri: &str, text: &str) -> Analysis {
     if let Some(path) = uri_to_path(uri) {
         if path.exists() {
-            return match jian_core::compile_file_with_source(&path, text) {
-                Ok(compiled) => (Vec::new(), Some(compiled.compiled.module)),
-                Err(diags) => (diags, None),
+            return match jian_core::load::load_with_source(&path, text) {
+                Ok(project) => {
+                    let files = project.files.clone();
+                    match jian_core::check::check(project.module) {
+                        Ok(checked) => Analysis {
+                            diags: Vec::new(),
+                            module: Some(checked.module),
+                            files,
+                        },
+                        Err(mut diags) => {
+                            jian_core::load::remap(&mut diags, &files);
+                            Analysis {
+                                diags,
+                                module: None,
+                                files,
+                            }
+                        }
+                    }
+                }
+                Err(diags) => Analysis {
+                    diags,
+                    module: None,
+                    files: Vec::new(),
+                },
             };
         }
     }
     match jian_core::compile_to_rust(text) {
-        Ok(compiled) => (Vec::new(), Some(compiled.compiled.module)),
-        Err(diags) => (diags, None),
+        Ok(compiled) => Analysis {
+            diags: Vec::new(),
+            module: Some(compiled.compiled.module),
+            files: Vec::new(),
+        },
+        Err(diags) => Analysis {
+            diags,
+            module: None,
+            files: Vec::new(),
+        },
     }
 }
 
@@ -281,8 +341,8 @@ fn formatting(params: &Value, documents: &HashMap<String, String>, variant: &Var
     let Some(text) = documents.get(uri) else {
         return Value::Null;
     };
-    let (_, module) = analysis(uri, text);
-    let Some(formatted) = format_source(text, variant, module.as_ref()) else {
+    let analysis = analysis(uri, text);
+    let Some(formatted) = format_source(text, variant, analysis.module.as_ref()) else {
         return Value::Null;
     };
     if formatted == *text {
@@ -373,7 +433,7 @@ fn hover(params: &Value, documents: &HashMap<String, String>) -> Value {
     let Some((word, start, end)) = word_at(line_text, char_index) else {
         return Value::Null;
     };
-    let (_, mut module) = analysis(uri, text);
+    let mut module = analysis(uri, text).module;
     if module.is_none() {
         module = parse_module(text);
     }
@@ -398,6 +458,457 @@ fn hover(params: &Value, documents: &HashMap<String, String>) -> Value {
             ),
         ),
     ])
+}
+
+const BUILTIN_NAMES: &[&str] = &[
+    "push",
+    "len",
+    "char_at",
+    "range",
+    "to_string",
+    "split",
+    "join",
+    "trim",
+    "contains",
+    "starts_with",
+    "ends_with",
+    "to_int",
+    "to_float",
+    "str_reverse",
+    "replace",
+    "upper",
+    "lower",
+    "abs",
+    "min",
+    "max",
+    "get",
+    "set",
+    "has",
+    "delete",
+    "keys",
+    "values",
+    "ok",
+    "err",
+    "is_ok",
+    "is_err",
+    "unwrap",
+    "unwrap_or",
+    "error",
+    "args",
+    "read_file",
+    "write_file",
+    "append_file",
+    "file_exists",
+    "read_line",
+    "read_all",
+    "env",
+    "exit",
+    "eprint",
+    "map",
+    "filter",
+    "reduce",
+    "assert",
+    "assert_eq",
+    "sort",
+    "sort_by",
+    "find",
+    "index_of",
+    "lines",
+    "repeat",
+    "sum",
+    "reverse",
+    "json_parse",
+    "json_stringify",
+    "json_pretty",
+    "json_type",
+    "json_get",
+    "json_at",
+    "json_len",
+    "json_has",
+    "json_keys",
+    "json_path",
+    "json_path_has",
+    "json_as_int",
+    "json_as_float",
+    "json_as_str",
+    "json_as_bool",
+    "json_null",
+    "json_bool",
+    "json_int",
+    "json_float",
+    "json_str",
+    "json_array",
+    "json_object",
+    "now",
+    "now_ms",
+    "sleep",
+    "iso_time",
+    "iso_date",
+    "clock_time",
+];
+
+fn completion(params: &Value, documents: &HashMap<String, String>, variant: &Variant) -> Value {
+    let Some(uri) = params
+        .get("textDocument")
+        .and_then(|doc| doc.get("uri"))
+        .and_then(Value::as_str)
+    else {
+        return json::arr(Vec::new());
+    };
+    let Some(text) = documents.get(uri) else {
+        return json::arr(Vec::new());
+    };
+    let mut module = analysis(uri, text).module;
+    if module.is_none() {
+        module = parse_module(text);
+    }
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+
+    if let Some(module) = &module {
+        for f in &module.fns {
+            push_completion(
+                &mut items,
+                &mut seen,
+                &f.name,
+                3,
+                fn_signature(f),
+                &f.name,
+            );
+        }
+        for s in &module.structs {
+            push_completion(
+                &mut items,
+                &mut seen,
+                &s.name,
+                22,
+                format!("struct {}", s.name),
+                &s.name,
+            );
+            for field in &s.fields {
+                push_completion(
+                    &mut items,
+                    &mut seen,
+                    &field.name,
+                    5,
+                    format!("{}: {}", field.name, field.ty),
+                    &field.name,
+                );
+            }
+            for method in &s.methods {
+                push_completion(
+                    &mut items,
+                    &mut seen,
+                    &method.name,
+                    2,
+                    fn_signature(method),
+                    &method.name,
+                );
+            }
+        }
+        for e in &module.enums {
+            push_completion(
+                &mut items,
+                &mut seen,
+                &e.name,
+                13,
+                format!("enum {}", e.name),
+                &e.name,
+            );
+            for variant in &e.variants {
+                let detail = if variant.payload.is_empty() {
+                    variant.name.clone()
+                } else {
+                    format!(
+                        "{}({})",
+                        variant.name,
+                        variant
+                            .payload
+                            .iter()
+                            .map(|ty| ty.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                push_completion(
+                    &mut items,
+                    &mut seen,
+                    &variant.name,
+                    20,
+                    detail,
+                    &variant.name,
+                );
+            }
+            for method in &e.methods {
+                push_completion(
+                    &mut items,
+                    &mut seen,
+                    &method.name,
+                    2,
+                    fn_signature(method),
+                    &method.name,
+                );
+            }
+        }
+        for t in &module.traits {
+            push_completion(
+                &mut items,
+                &mut seen,
+                &t.name,
+                8,
+                format!("trait {}", t.name),
+                &t.name,
+            );
+            for method in &t.methods {
+                push_completion(
+                    &mut items,
+                    &mut seen,
+                    &method.name,
+                    2,
+                    fn_signature(method),
+                    &method.name,
+                );
+            }
+        }
+        for imp in &module.impls {
+            for method in &imp.methods {
+                push_completion(
+                    &mut items,
+                    &mut seen,
+                    &method.name,
+                    2,
+                    fn_signature(method),
+                    &method.name,
+                );
+            }
+        }
+    }
+
+    for canonical in BUILTIN_NAMES {
+        let label = lang::builtin_spell(variant, canonical);
+        push_completion(
+            &mut items,
+            &mut seen,
+            &label,
+            3,
+            "builtin function",
+            &label,
+        );
+    }
+    for (_, spelling) in variant.keywords {
+        push_completion(
+            &mut items,
+            &mut seen,
+            spelling,
+            14,
+            "keyword",
+            spelling,
+        );
+    }
+    for name in ["int", "float", "bool", "string", "Json", "Result"] {
+        push_completion(&mut items, &mut seen, name, 25, "type", name);
+    }
+
+    json::arr(items)
+}
+
+fn push_completion(
+    items: &mut Vec<Value>,
+    seen: &mut HashSet<String>,
+    label: &str,
+    kind: i64,
+    detail: impl Into<String>,
+    insert: &str,
+) {
+    if !seen.insert(label.to_string()) {
+        return;
+    }
+    items.push(json::obj(vec![
+        ("label", json::str(label)),
+        ("kind", json::int(kind)),
+        ("detail", json::str(detail)),
+        ("insertText", json::str(insert)),
+    ]));
+}
+
+fn definition(params: &Value, documents: &HashMap<String, String>) -> Value {
+    let Some(uri) = params
+        .get("textDocument")
+        .and_then(|doc| doc.get("uri"))
+        .and_then(Value::as_str)
+    else {
+        return Value::Null;
+    };
+    let Some(text) = documents.get(uri) else {
+        return Value::Null;
+    };
+    let Some(position) = params.get("position") else {
+        return Value::Null;
+    };
+    let (Some(line), Some(character)) = (
+        position.get("line").and_then(Value::as_i64),
+        position.get("character").and_then(Value::as_i64),
+    ) else {
+        return Value::Null;
+    };
+    let Some(line_text) = text.split('\n').nth(line.max(0) as usize) else {
+        return Value::Null;
+    };
+    let line_text = line_text.trim_end_matches('\r');
+    let char_index = utf16_to_char_index(line_text, character.max(0) as usize);
+    let Some((word, _, _)) = word_at(line_text, char_index) else {
+        return Value::Null;
+    };
+    let analysis = analysis(uri, text);
+    let parsed;
+    let module = match &analysis.module {
+        Some(module) => module,
+        None => match parse_module(text) {
+            Some(module) => {
+                parsed = module;
+                &parsed
+            }
+            None => return Value::Null,
+        },
+    };
+    let Some(span) = declaration_span(module, &word) else {
+        return Value::Null;
+    };
+    let Some(location) = declaration_location(
+        &analysis,
+        uri,
+        text,
+        span,
+        word.chars().count(),
+    ) else {
+        return Value::Null;
+    };
+    json::arr(vec![location])
+}
+
+fn declaration_span(module: &Module, word: &str) -> Option<Span> {
+    if let Some(f) = module.fns.iter().find(|f| f.name == word) {
+        return Some(f.span);
+    }
+    if let Some(s) = module.structs.iter().find(|s| s.name == word) {
+        return Some(s.span);
+    }
+    if let Some(e) = module.enums.iter().find(|e| e.name == word) {
+        return Some(e.span);
+    }
+    if let Some(t) = module.traits.iter().find(|t| t.name == word) {
+        return Some(t.span);
+    }
+    if let Some(f) = module
+        .structs
+        .iter()
+        .flat_map(|s| s.methods.iter())
+        .chain(module.enums.iter().flat_map(|e| e.methods.iter()))
+        .chain(module.impls.iter().flat_map(|i| i.methods.iter()))
+        .find(|f| f.name == word)
+    {
+        return Some(f.span);
+    }
+    if let Some(field) = module
+        .structs
+        .iter()
+        .flat_map(|s| s.fields.iter())
+        .find(|f| f.name == word)
+    {
+        return Some(field.span);
+    }
+    module
+        .enums
+        .iter()
+        .flat_map(|e| e.variants.iter())
+        .find(|v| v.name == word)
+        .map(|v| v.span)
+}
+
+fn declaration_location(
+    analysis: &Analysis,
+    active_uri: &str,
+    active_text: &str,
+    span: Span,
+    name_chars: usize,
+) -> Option<Value> {
+    let active_path = uri_to_path(active_uri);
+    let (target_uri, target_path, local_line) = if let Some(file) = analysis
+        .files
+        .iter()
+        .find(|file| span.line >= file.start && span.line <= file.end)
+    {
+        (
+            path_to_uri(&file.path),
+            Some(file.path.clone()),
+            span.line - file.start + 1,
+        )
+    } else if analysis.files.is_empty() {
+        (
+            active_uri.to_string(),
+            active_path.clone(),
+            span.line,
+        )
+    } else {
+        return None;
+    };
+    let target_text = match (&target_path, &active_path) {
+        (Some(path), Some(active)) if same_file(&path.display().to_string(), active) => {
+            active_text.to_string()
+        }
+        (Some(path), _) => fs::read_to_string(path).ok()?,
+        _ => active_text.to_string(),
+    };
+    let line_text = target_text
+        .split('\n')
+        .nth(local_line.saturating_sub(1) as usize)
+        .unwrap_or("")
+        .trim_end_matches('\r');
+    let one_based_col = span.col.saturating_sub(1) as usize;
+    let start = one_based_col.min(line_text.chars().count());
+    let end = (start + name_chars).min(line_text.chars().count());
+    Some(json::obj(vec![
+        ("uri", json::str(target_uri)),
+        (
+            "range",
+            range(
+                local_line.saturating_sub(1) as i64,
+                char_to_utf16(line_text, start) as i64,
+                local_line.saturating_sub(1) as i64,
+                char_to_utf16(line_text, end) as i64,
+            ),
+        ),
+    ]))
+}
+
+fn path_to_uri(path: &Path) -> String {
+    let text = path
+        .canonicalize()
+        .unwrap_or_else(|_| path.to_path_buf())
+        .display()
+        .to_string();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    let mut normalized = text.replace('\\', "/");
+    if cfg!(windows) && !normalized.starts_with('/') {
+        normalized.insert(0, '/');
+    }
+    let mut encoded = String::from("file://");
+    encoded.push_str(&percent_encode_path(&normalized));
+    encoded
+}
+
+fn percent_encode_path(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.as_bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(*byte, b'-' | b'_' | b'.' | b'~' | b'/' | b':')
+        {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 fn hover_text(word: &str, module: Option<&Module>) -> Option<String> {

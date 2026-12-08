@@ -5,6 +5,9 @@ fn main() {
   print(json_type(json_at(json_get(data, "tags"), 0)));
   print(json_len(json_get(data, "tags")));
   print(json_has(data, "version"));
+  print(json_as_str(json_path(data, "tags[0]")));
+  print(json_path_has(data, "tags[1]"));
+  print(json_type(json_path(data, "tags[9]")));
   print(json_stringify(data));
   print(json_pretty(data));
   let built = json_object({"ok": json_bool(true), "n": json_float(1.5)});

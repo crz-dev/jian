@@ -2851,6 +2851,30 @@ impl Checker {
                 }
                 Type::List(Box::new(Type::Str))
             }
+            "json_path" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Json || arg_types[1] != Type::Str)
+                {
+                    self.error(
+                        args[0].span,
+                        "`json_path` needs a `Json` value and a `string` path",
+                    );
+                }
+                Type::Json
+            }
+            "json_path_has" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Json || arg_types[1] != Type::Str)
+                {
+                    self.error(
+                        args[0].span,
+                        "`json_path_has` needs a `Json` value and a `string` path",
+                    );
+                }
+                Type::Bool
+            }
             "json_as_int" => {
                 self.expect_args(expr, name, &arg_types, 1);
                 if arg_types.len() == 1 && arg_types[0] != Type::Json {
