@@ -164,10 +164,19 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
         }
         StmtKind::ForEach {
             var,
+            var2,
             iterable,
             body,
         } => {
-            out.push_str(&format!("(foreach {} {}\n", var, expr(iterable)));
+            let mut head = format!("(foreach {}", var);
+            if let Some(second) = var2 {
+                head.push(' ');
+                head.push_str(second);
+            }
+            head.push(' ');
+            head.push_str(&expr(iterable));
+            out.push_str(&head);
+            out.push('\n');
             for s in body {
                 emit_stmt(out, checked, s, depth + 1);
             }
@@ -200,6 +209,14 @@ fn expr(e: &Expr) -> String {
             for item in items {
                 s.push(' ');
                 s.push_str(&expr(item));
+            }
+            s.push(')');
+            s
+        }
+        ExprKind::MapLit(pairs) => {
+            let mut s = String::from("(map");
+            for (key, value) in pairs {
+                s.push_str(&format!(" (pair {} {})", expr(key), expr(value)));
             }
             s.push(')');
             s
@@ -247,6 +264,7 @@ fn expr(e: &Expr) -> String {
             s.push(')');
             s
         }
+        ExprKind::Propagate(inner) => format!("(propagate {})", expr(inner)),
     }
 }
 

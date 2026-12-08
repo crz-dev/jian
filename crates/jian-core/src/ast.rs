@@ -7,6 +7,8 @@ pub enum Type {
     Bool,
     Str,
     List(Box<Type>),
+    Map(Box<Type>, Box<Type>),
+    Result(Box<Type>),
     Named(String),
     Unit,
 }
@@ -24,7 +26,10 @@ impl Type {
     /// Types that own heap data and need cloning when moved out of a variable
     /// or field in generated Rust.
     pub fn is_owned(&self) -> bool {
-        matches!(self, Type::Str | Type::List(_) | Type::Named(_))
+        matches!(
+            self,
+            Type::Str | Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_)
+        )
     }
 }
 
@@ -35,6 +40,8 @@ impl fmt::Display for Type {
             Type::Bool => f.write_str("bool"),
             Type::Str => f.write_str("string"),
             Type::List(inner) => write!(f, "[{inner}]"),
+            Type::Map(key, value) => write!(f, "{{{key}: {value}}}"),
+            Type::Result(inner) => write!(f, "Result[{inner}]"),
             Type::Named(name) => f.write_str(name),
             Type::Unit => f.write_str("unit"),
         }
@@ -115,6 +122,9 @@ pub enum StmtKind {
     },
     ForEach {
         var: String,
+        /// Second binding for `for k, v in map { }`; `None` iterates list or
+        /// string values (and map keys).
+        var2: Option<String>,
         iterable: Expr,
         body: Vec<Stmt>,
     },
@@ -146,6 +156,7 @@ pub enum ExprKind {
     Str(String),
     Var(String),
     List(Vec<Expr>),
+    MapLit(Vec<(Expr, Expr)>),
     Index(Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String),
     StructLit {
@@ -155,6 +166,8 @@ pub enum ExprKind {
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
+    /// Postfix `?`: unwrap an `Ok` value or propagate an `Err`.
+    Propagate(Box<Expr>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

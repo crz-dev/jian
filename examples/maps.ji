@@ -1,0 +1,17 @@
+fn count(words: [string]) -> {string: int} {
+  let mut counts: {string: int} = {};
+  for w in words {
+    counts[w] = get(counts, w, 0) + 1;
+  }
+  counts
+}
+
+fn main() -> Result[int] {
+  let counts = count(split("a b a", " "));
+  print(get(counts, "a")?);
+  for w, n in counts {
+    print(w + ":" + to_string(n));
+  }
+  print(has(counts, "z"));
+  ok(0)
+}

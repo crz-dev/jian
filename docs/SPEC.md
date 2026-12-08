@@ -46,7 +46,8 @@ The entry point is always literally `main`, even in the Chinese variant.
   `不然` (else), `打印`/`输出` (print), `是`/`否` (true/false). `或`/`或者`,
   `且`/`并且` and `非` are `||`, `&&` and `!`. The formatter emits the canonical
   short spellings.
-- Type aliases `整数`, `布尔`, `字符串` mean `int`, `bool`, `string`. A single
+- Type aliases `整数`, `布尔`, `字符串` mean `int`, `bool`, `string`. The result
+  type is `Result[T]`, spelled `结果[T]` by the Chinese formatter. A single
   `=` in an `if`/`while` condition is accepted as `==`.
 - The last expression of a value-returning function is the return value:
   `函 f() -> 整 { 1 }` is `return 1;`. An explicit `返 e` is equivalent.
@@ -107,17 +108,19 @@ field    := IDENT ":" type
 fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
 params   := param ("," param)*
 param    := IDENT ":" type
-type     := "int" | "bool" | "string" | "[" type "]" | IDENT
+type     := "int" | "bool" | "string" | "[" type "]" | "{" type ":" type "}"
+          | ("Result" | "结果") "[" type "]" | IDENT
 
 block    := "{" stmt* "}"
 stmt     := let_stmt | assign | if_stmt | while_stmt | for_stmt
           | return_stmt | break_stmt | continue_stmt | print_stmt
           | expr ";" | expr
 let_stmt := ("let" "mut"? | "设") IDENT (":" type)? "=" expr ";"?
-assign   := expr ("=" expr)   // target: variable, field or list element
+assign   := expr ("=" expr)   // target: variable, field or element
 if_stmt  := "if" expr block ("else" if_stmt | "else" block)?
 while_stmt := "while" expr block
-for_stmt := "for" IDENT "in" expr (".." | "..=") expr block
+for_stmt := "for" IDENT "," IDENT "in" expr block
+          | "for" IDENT "in" expr (".." | "..=") expr block
           | "for" IDENT "in" expr block
 return_stmt := "return" expr? ";"
 break_stmt := "break" ";"
@@ -135,7 +138,7 @@ Precedence, tightest first:
 | Level | Operators | Types |
 |---|---|---|
 | primary | literals, variables, calls, `( expr )`, `[ ... ]` | |
-| postfix | `expr [ index ]`, `expr . field` | |
+| postfix | `expr [ index ]`, `expr . field`, `expr ?` | |
 | unary | `!` (bool), `-` (int) | |
 | multiplicative | `* / %` | int |
 | additive | `+ -` | int; `+` also concatenates two strings |
@@ -150,9 +153,14 @@ identifier is only a struct literal when the first token inside is
 
 ```
 list_lit   := "[" (expr ("," expr)* ","?)? "]"
+map_lit    := "{" (expr ":" expr ("," expr ":" expr)* ","?)? "}"
 struct_lit := IDENT "{" IDENT ":" expr ("," IDENT ":" expr)* ","? "}"
-postfix    := primary ("[" expr "]" | "." IDENT)*
+postfix    := primary ("[" expr "]" | "." IDENT | "?")*
 ```
+
+A `{` at the start of an expression is a map literal. Inside a struct literal
+only a bare identifier before `:` names a field, so `P { m: {"a": 1} }` parses
+as a struct with a map field.
 
 Comparisons do not chain. Assignment is a statement, not an expression. There is
 no operator overloading, no implicit conversions, and no truthiness: conditions
@@ -165,6 +173,7 @@ must be `bool`.
 | `print(x);` (statement) | `印(x);` / `印 x;` | any non-unit | `println!`; lists/structs use debug formatting |
 | `len(s)` | `长(s)` | `string -> int` | Unicode scalar count |
 | `len(xs)` | `长(xs)` | `[int] -> int` | list length |
+| `len(m)` | `长(m)` | `{K: V} -> int` | map entry count |
 | `to_string(x)` | `转串(x)` | int/bool/string -> string | `format!` |
 | `char_at(s, i)` | `字(s, i)` / `取(s, i)` | `string -> string`; `[T], int -> T` | one character, or a list element; `字(s)` / `取(xs)` returns the length |
 | `range(n)` | `列(n)` | `int -> [int]` | `0..n`; `for i in 列(n)` lowers to a lazy range |
@@ -178,6 +187,18 @@ must be `bool`.
 | `to_int(s)` | `转整(s)` | `string -> int` | parse after trimming; `0` on failure |
 | `replace(s, a, b)` | `换(s, a, b)` | `string, string, string -> string` | replace all |
 | `abs(n)` / `min(a, b)` / `max(a, b)` | `绝` / `小` / `大` | `int -> int` / `int, int -> int` | numeric helpers |
+| `get(m, k)` | `取值(m, k)` | `{K: V}, K -> Result[V]` | missing key is an error |
+| `get(m, k, d)` | `取值(m, k, d)` | `{K: V}, K, V -> V` | missing key yields `d` |
+| `set(m, k, v);` | `置(m, k, v);` | `{K: V}, K, V -> unit` | insert or overwrite |
+| `has(m, k)` | `有(m, k)` | `{K: V}, K -> bool` | key test |
+| `delete(m, k);` | `删(m, k);` | `{K: V}, K -> unit` | remove if present |
+| `keys(m)` / `values(m)` | `键` / `值` | `{K: V} -> [K]` / `[V]` | sorted snapshots |
+| `ok(x)` | `好(x)` | `T -> Result[T]` | success value |
+| `err(msg)` | `错(msg)` | `string -> Result[unit]` | error value; fits any `Result[T]` |
+| `unwrap(r)` | `解包(r)` | `Result[T] -> T` | panics with the error message |
+| `unwrap_or(r, d)` | `解包或(r, d)` | `Result[T], T -> T` | error yields `d` |
+| `is_ok(r)` / `is_err(r)` | `成功` / `失败` | `Result[T] -> bool` | outcome test |
+| `error(r)` | `错误(r)` | `Result[T] -> string` | error message, `""` on success |
 
 ## Semantics
 
@@ -207,6 +228,15 @@ must be `bool`.
   element type. Iteration uses a snapshot when the body mutates the list, so
   pushing to a list inside its own loop does not change the values already being
   iterated; read-only loops borrow the list and do not copy it.
+- Maps are `{K: V}` with `int`, `bool` or `string` keys. Backed by a sorted map,
+  so `for k in m` walks keys in order and `keys(m)` / `values(m)` are sorted;
+  output is deterministic. `m[k]` reads a value and panics when the key is
+  missing; `get(m, k)` returns `Result[V]` instead. `m[k] = v`, `set` and
+  `delete` mutate the map in place. `for k, v in m` walks pairs. Iteration takes
+  a snapshot, so mutating the map inside its own loop is safe. An empty map
+  literal `{}` takes its type from the annotation. Assigning into a nested entry
+  through a temporary (`m["a"]["b"] = 1`) is rejected: read, change and write
+  back the inner map instead.
 - Structs are value types. A struct literal must name every field exactly once.
   Fields can be assigned with `p.x = e`. Lists can be assigned with
   `xs[i] = e`. Struct equality is not supported. A struct cannot contain itself
@@ -214,10 +244,18 @@ must be `bool`.
 - Functions must return a value of their declared type on every path; `return;`
   is only valid in unit functions. (Path completeness is currently enforced by
   rustc, not by the Jian checker.)
-- Strings, lists and structs are owned values. The backend clones them when
-  needed so Jian behaves value-like even though generated Rust moves by default.
-- `print` uses debug formatting for lists and structs, and normal display for
-  ints, bools and strings.
+- `Result[T]` holds an `Ok` value or an error string: `ok(x)` and `err(msg)`,
+  with `is_ok`, `is_err`, `unwrap`, `unwrap_or` and `error`. `e?` unwraps `e` or
+  returns its error from the enclosing function, which must be declared with a
+  `Result` return type. `err(...)` is typed `Result[unit]` and fits any
+  `Result[T]` from context (annotation, return type, argument, list or map
+  element). A `main` declared `-> Result[...]` runs its body in a wrapper: a
+  propagated error prints to stderr and the process exits with status 1.
+- Strings, lists, maps, results and structs are owned values. The backend clones
+  them when needed so Jian behaves value-like even though generated Rust moves by
+  default.
+- `print` uses debug formatting for lists, maps, results and structs, and normal
+  display for ints, bools and strings.
 
 ## Canonical IR
 
@@ -288,9 +326,26 @@ fn main() {
 }
 ```
 
+Maps and results:
+
+```jian
+fn count(words: [string]) -> {string: int} {
+  let mut counts: {string: int} = {};
+  for w in words { counts[w] = get(counts, w, 0) + 1; }
+  counts
+}
+
+fn main() -> Result[int] {
+  let counts = count(split("a b a", " "));
+  print(get(counts, "a")?);
+  for w, n in counts { print(w + ":" + to_string(n)); }
+  ok(0)
+}
+```
+
 ## Known limitations (v0.1)
 
-- No maps, enums, generics beyond homogeneous lists, closures, or contracts.
+- No enums/match, generics beyond lists/maps, closures, or contracts.
 - No methods or struct equality.
 - No standard input, file I/O, or command-line arguments (the CLI passes no
   program arguments yet).

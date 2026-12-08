@@ -47,6 +47,33 @@ fn is_empty_list(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::List(items) if items.is_empty())
 }
 
+fn is_empty_map(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::MapLit(pairs) if pairs.is_empty())
+}
+
+/// Map keys must have a total order in the BTreeMap backend.
+fn map_key_ok(t: &Type) -> bool {
+    matches!(t, Type::Int | Type::Bool | Type::Str)
+}
+
+/// `err(...)` produces `Result[unit]` until context supplies the payload type;
+/// that bottom value fits any `Result[T]`.
+fn fits(expected: &Type, actual: &Type) -> bool {
+    if expected == actual {
+        return true;
+    }
+    match (expected, actual) {
+        // `err(...)` produces `Result[unit]` until context supplies the
+        // payload type.
+        (Type::Result(e), Type::Result(a)) => {
+            (**e != Type::Unit && **a == Type::Unit) || fits(e, a)
+        }
+        (Type::List(e), Type::List(a)) => fits(e, a),
+        (Type::Map(ek, ev), Type::Map(ak, av)) => fits(ek, ak) && fits(ev, av),
+        _ => false,
+    }
+}
+
 /// The variable at the root of an assignment target (`p.x.y[i]` -> `p`).
 fn root_var(e: &Expr) -> Option<&str> {
     match &e.kind {
@@ -191,6 +218,26 @@ impl Checker {
                 }
                 Some(Type::List(Box::new(inner)))
             }
+            Type::Map(key, value) => {
+                let key = self.resolve_type(key, span)?;
+                let value = self.resolve_type(value, span)?;
+                if !map_key_ok(&key) {
+                    self.error(
+                        span,
+                        format!("map keys must be `int`, `bool` or `string`, found `{key}`"),
+                    );
+                    return None;
+                }
+                if value.is_unit() {
+                    self.error(span, "a map cannot contain unit values");
+                    return None;
+                }
+                Some(Type::Map(Box::new(key), Box::new(value)))
+            }
+            Type::Result(inner) => {
+                let inner = self.resolve_type(inner, span)?;
+                Some(Type::Result(Box::new(inner)))
+            }
             Type::Named(name) => {
                 if self.structs.contains_key(name) {
                     Some(Type::Named(name.clone()))
@@ -223,14 +270,22 @@ impl Checker {
             return false;
         };
         for (_, ty) in &info.fields {
-            if let Type::Named(field) = ty {
-                if self.struct_has_cycle(field, visiting) {
-                    return true;
-                }
+            if self.type_has_cycle(ty, visiting) {
+                return true;
             }
         }
         visiting.remove(name);
         false
+    }
+
+    /// Lists and maps store their elements on the heap, but `Result[T]` is an
+    /// inline enum, so a struct can contain itself through a result payload.
+    fn type_has_cycle(&self, ty: &Type, visiting: &mut HashSet<String>) -> bool {
+        match ty {
+            Type::Named(name) => self.struct_has_cycle(name, visiting),
+            Type::Result(inner) => self.type_has_cycle(inner, visiting),
+            _ => false,
+        }
     }
 
     fn check_fn(&mut self, f: &FnDecl) {
@@ -286,13 +341,16 @@ impl Checker {
                 let final_ty = match ty {
                     Some(ann) => match self.resolve_type(ann, stmt.span) {
                         Some(ann_ty) => {
-                            // `设 xs: [串] = []` is unambiguous from the
-                            // annotation; an empty literal otherwise defaults
-                            // to [int].
+                            // `设 xs: [串] = []` and `设 m: {串: 整} = {}` are
+                            // unambiguous from the annotation; an empty literal
+                            // otherwise defaults to `[int]` / `{string: int}`.
                             let empty_list_ok = is_empty_list(init)
                                 && matches!(ann_ty, Type::List(_))
                                 && init_ty == Type::List(Box::new(Type::Int));
-                            if ann_ty != init_ty && !empty_list_ok {
+                            let empty_map_ok = is_empty_map(init)
+                                && matches!(ann_ty, Type::Map(_, _))
+                                && matches!(init_ty, Type::Map(_, _));
+                            if !fits(&ann_ty, &init_ty) && !empty_list_ok && !empty_map_ok {
                                 self.error(
                                     init.span,
                                     format!(
@@ -300,7 +358,7 @@ impl Checker {
                                     ),
                                 );
                             }
-                            if empty_list_ok {
+                            if empty_list_ok || empty_map_ok {
                                 self.set_type(init, ann_ty.clone());
                             }
                             ann_ty
@@ -343,7 +401,7 @@ impl Checker {
                 ) {
                     self.error(
                         target.span,
-                        "assignment target must be a variable, field or list element",
+                        "assignment target must be a variable, field or element",
                     );
                 }
                 if let Some(name) = root_var(target) {
@@ -354,14 +412,29 @@ impl Checker {
                 let empty_list_ok = is_empty_list(value)
                     && matches!(target_ty, Type::List(_))
                     && value_ty == Type::List(Box::new(Type::Int));
-                if target_ty != value_ty && !empty_list_ok {
+                let empty_map_ok = is_empty_map(value)
+                    && matches!(target_ty, Type::Map(_, _))
+                    && matches!(value_ty, Type::Map(_, _));
+                if !fits(&target_ty, &value_ty) && !empty_list_ok && !empty_map_ok {
                     self.error(
                         value.span,
                         format!("cannot assign `{value_ty}` to `{target_ty}`"),
                     );
                 }
-                if empty_list_ok {
+                if empty_list_ok || empty_map_ok {
                     self.set_type(value, target_ty);
+                }
+                // `m["a"]["b"] = 1` would insert into a temporary clone; the
+                // read of a map entry yields a value. Require a real place.
+                if let ExprKind::Index(base, _) = &target.kind {
+                    if matches!(self.expr_type(base), Type::Map(_, _))
+                        && !matches!(base.kind, ExprKind::Var(_) | ExprKind::Field(_, _))
+                    {
+                        self.error(
+                            base.span,
+                            "assign a map through a variable or field, not a temporary copy",
+                        );
+                    }
                 }
             }
             StmtKind::If {
@@ -417,27 +490,54 @@ impl Checker {
             }
             StmtKind::ForEach {
                 var,
+                var2,
                 iterable,
                 body,
             } => {
                 let iter_ty = self.check_expr(iterable);
-                let item_ty = match &iter_ty {
-                    Type::List(inner) => (**inner).clone(),
-                    Type::Str => Type::Str,
+                let (first_ty, second_ty) = match &iter_ty {
+                    Type::Map(key, value) => ((**key).clone(), Some((**value).clone())),
+                    Type::List(inner) => ((**inner).clone(), None),
+                    Type::Str => (Type::Str, None),
                     _ => {
                         self.error(
                             iterable.span,
-                            format!("cannot iterate `{iter_ty}`; expected a list or `string`"),
+                            format!(
+                                "cannot iterate `{iter_ty}`; expected a list, `string` or map"
+                            ),
                         );
-                        Type::Int
+                        (Type::Int, None)
                     }
                 };
-                self.scopes.last_mut().unwrap().insert(
-                    var.clone(),
-                    Var {
-                        ty: item_ty,
-                    },
-                );
+                self.scopes
+                    .last_mut()
+                    .unwrap()
+                    .insert(var.clone(), Var { ty: first_ty });
+                if let Some(v2) = var2 {
+                    if v2 == var {
+                        self.error(stmt.span, "loop variables must have different names");
+                    }
+                    match second_ty {
+                        Some(value_ty) => {
+                            self.scopes
+                                .last_mut()
+                                .unwrap()
+                                .insert(v2.clone(), Var { ty: value_ty });
+                        }
+                        None => {
+                            self.error(
+                                stmt.span,
+                                "a second loop variable is only valid over a map",
+                            );
+                            self.scopes.last_mut().unwrap().insert(
+                                v2.clone(),
+                                Var {
+                                    ty: Type::Int,
+                                },
+                            );
+                        }
+                    }
+                }
                 self.loop_depth += 1;
                 self.check_stmts(body);
                 self.loop_depth -= 1;
@@ -461,7 +561,7 @@ impl Checker {
                                 stmt.span,
                                 "this function returns no value, but `return` has one",
                             );
-                        } else if ty != *ret {
+                        } else if !fits(ret, &ty) {
                             self.error(
                                 e.span,
                                 format!("returning `{ty}` from a function declared `{ret}`"),
@@ -507,6 +607,44 @@ impl Checker {
         }
     }
 
+    fn map_parts(&mut self, ty: &Type, span: Span, name: &str) -> (Type, Type) {
+        match ty {
+            Type::Map(key, value) => ((**key).clone(), (**value).clone()),
+            _ => {
+                self.error(span, format!("`{name}` needs a map, found `{ty}`"));
+                (Type::Str, Type::Int)
+            }
+        }
+    }
+
+    fn result_inner(&mut self, ty: &Type, span: Span, name: &str) -> Type {
+        match ty {
+            Type::Result(inner) => (**inner).clone(),
+            _ => {
+                self.error(span, format!("`{name}` needs a `Result`, found `{ty}`"));
+                Type::Int
+            }
+        }
+    }
+
+    fn unify_part(&mut self, slot: &mut Option<Type>, ty: Type, span: Span, what: &str) {
+        if let Some(prev) = slot.clone() {
+            if prev == ty || fits(&prev, &ty) {
+                return;
+            }
+            if fits(&ty, &prev) {
+                *slot = Some(ty);
+                return;
+            }
+            self.error(
+                span,
+                format!("map {what} must share one type, found `{prev}` and `{ty}`"),
+            );
+        } else {
+            *slot = Some(ty);
+        }
+    }
+
     fn expect_bool(&mut self, expr: &Expr, what: &str) {
         let ty = self.check_expr(expr);
         if ty != Type::Bool {
@@ -516,6 +654,13 @@ impl Checker {
 
     fn lookup(&self, name: &str) -> Option<Var> {
         self.scopes.iter().rev().find_map(|s| s.get(name).cloned())
+    }
+
+    fn expr_type(&self, expr: &Expr) -> Type {
+        self.types
+            .get(expr.id as usize)
+            .cloned()
+            .unwrap_or(Type::Unit)
     }
 
     fn set_type(&mut self, expr: &Expr, ty: Type) -> Type {
@@ -547,33 +692,87 @@ impl Checker {
                         self.error(item.span, "a list element cannot be a unit value");
                         continue;
                     }
-                    match &elem {
-                        Some(prev) if *prev != item_ty => self.error(
-                            item.span,
-                            format!("list elements must share one type, found `{prev}` and `{item_ty}`"),
-                        ),
-                        Some(_) => {}
-                        None => elem = Some(item_ty),
+                    if let Some(prev) = elem.clone() {
+                        if prev != item_ty {
+                            if fits(&prev, &item_ty) {
+                                // `err(...)` joins a list of `Result[T]`.
+                            } else if fits(&item_ty, &prev) {
+                                elem = Some(item_ty);
+                            } else {
+                                self.error(
+                                    item.span,
+                                    format!(
+                                        "list elements must share one type, found `{prev}` and `{item_ty}`"
+                                    ),
+                                );
+                            }
+                        }
+                    } else {
+                        elem = Some(item_ty);
                     }
                 }
                 Type::List(Box::new(elem.unwrap_or(Type::Int)))
             }
+            ExprKind::MapLit(pairs) => {
+                let mut key_ty: Option<Type> = None;
+                let mut value_ty: Option<Type> = None;
+                for (key, value) in pairs {
+                    let kty = self.check_expr(key);
+                    let vty = self.check_expr(value);
+                    if !map_key_ok(&kty) {
+                        self.error(
+                            key.span,
+                            format!(
+                                "map keys must be `int`, `bool` or `string`, found `{kty}`"
+                            ),
+                        );
+                    }
+                    if vty.is_unit() {
+                        self.error(value.span, "a map value cannot be a unit value");
+                    }
+                    self.unify_part(&mut key_ty, kty, key.span, "keys");
+                    self.unify_part(&mut value_ty, vty, value.span, "values");
+                }
+                Type::Map(
+                    Box::new(key_ty.unwrap_or(Type::Str)),
+                    Box::new(value_ty.unwrap_or(Type::Int)),
+                )
+            }
             ExprKind::Index(list, index) => {
                 let list_ty = self.check_expr(list);
                 let index_ty = self.check_expr(index);
-                if index_ty != Type::Int {
-                    self.error(
-                        index.span,
-                        format!("list index must be `int`, found `{index_ty}`"),
-                    );
-                }
                 match &list_ty {
-                    Type::List(inner) => (**inner).clone(),
-                    Type::Str => Type::Str,
+                    Type::List(inner) => {
+                        if index_ty != Type::Int {
+                            self.error(
+                                index.span,
+                                format!("list index must be `int`, found `{index_ty}`"),
+                            );
+                        }
+                        (**inner).clone()
+                    }
+                    Type::Str => {
+                        if index_ty != Type::Int {
+                            self.error(
+                                index.span,
+                                format!("string index must be `int`, found `{index_ty}`"),
+                            );
+                        }
+                        Type::Str
+                    }
+                    Type::Map(key, value) => {
+                        if !fits(key, &index_ty) {
+                            self.error(
+                                index.span,
+                                format!("map key must be `{key}`, found `{index_ty}`"),
+                            );
+                        }
+                        (**value).clone()
+                    }
                     _ => {
                         self.error(
                             list.span,
-                            format!("cannot index `{list_ty}`; expected a list or string"),
+                            format!("cannot index `{list_ty}`; expected a list, map or string"),
                         );
                         Type::Int
                     }
@@ -625,7 +824,7 @@ impl Checker {
                     let value_ty = self.check_expr(value);
                     match info.field(field) {
                         Some(expected) => {
-                            if *expected != value_ty {
+                            if !fits(expected, &value_ty) {
                                 self.error(
                                     value.span,
                                     format!(
@@ -745,6 +944,42 @@ impl Checker {
                 }
             }
             ExprKind::Call(name, args) => self.check_call(expr, name, args),
+            ExprKind::Propagate(inner) => {
+                let inner_ty = self.check_expr(inner);
+                match inner_ty {
+                    Type::Result(ok) => {
+                        if self.main_fn {
+                            if !matches!(self.ret, Type::Result(_)) {
+                                self.errors.push(
+                                    Diag::new(
+                                        expr.span,
+                                        "`?` in `main` needs `fn main() -> Result[...]`",
+                                    )
+                                    .with_hint(
+                                        "declare the return type, or use `unwrap`/`unwrap_or`",
+                                    ),
+                                );
+                            }
+                        } else if !matches!(self.ret, Type::Result(_)) {
+                            self.errors.push(
+                                Diag::new(
+                                    expr.span,
+                                    "the `?` operator needs a function returning `Result[...]`",
+                                )
+                                .with_hint("change the return type or use `unwrap_or`"),
+                            );
+                        }
+                        *ok
+                    }
+                    other => {
+                        self.error(
+                            expr.span,
+                            format!("`?` needs a `Result`, found `{other}`"),
+                        );
+                        Type::Int
+                    }
+                }
+            }
         };
         self.set_type(expr, ty)
     }
@@ -755,11 +990,14 @@ impl Checker {
             "len" => {
                 if arg_types.len() != 1 {
                     self.error(expr.span, "`len` takes exactly one argument");
-                } else if !matches!(arg_types[0], Type::Str | Type::List(_)) {
+                } else if !matches!(
+                    arg_types[0],
+                    Type::Str | Type::List(_) | Type::Map(_, _)
+                ) {
                     self.error(
                         args[0].span,
                         format!(
-                            "`len` needs a `string` or `[int]`, found `{}`",
+                            "`len` needs a `string`, list or map, found `{}`",
                             arg_types[0]
                         ),
                     );
@@ -934,6 +1172,168 @@ impl Checker {
                 }
                 Type::Int
             }
+            "get" => {
+                if arg_types.len() != 2 && arg_types.len() != 3 {
+                    self.error(
+                        expr.span,
+                        "`get` takes a map, a key and an optional default",
+                    );
+                    return Type::Int;
+                }
+                let (key, value) = self.map_parts(&arg_types[0], args[0].span, "get");
+                if !fits(&key, &arg_types[1]) {
+                    self.error(
+                        args[1].span,
+                        format!("`get` key must be `{key}`, found `{}`", arg_types[1]),
+                    );
+                }
+                if arg_types.len() == 3 {
+                    if !fits(&value, &arg_types[2]) {
+                        self.error(
+                            args[2].span,
+                            format!(
+                                "`get` default must be `{value}`, found `{}`",
+                                arg_types[2]
+                            ),
+                        );
+                    }
+                    value
+                } else {
+                    Type::Result(Box::new(value))
+                }
+            }
+            "has" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2 {
+                    let (key, _) = self.map_parts(&arg_types[0], args[0].span, "has");
+                    if !fits(&key, &arg_types[1]) {
+                        self.error(
+                            args[1].span,
+                            format!("`has` key must be `{key}`, found `{}`", arg_types[1]),
+                        );
+                    }
+                }
+                Type::Bool
+            }
+            "set" | "delete" => {
+                let wanted = if name == "set" { 3 } else { 2 };
+                self.expect_args(expr, name, &arg_types, wanted);
+                if arg_types.len() == wanted {
+                    let (key, value) = self.map_parts(&arg_types[0], args[0].span, name);
+                    if !fits(&key, &arg_types[1]) {
+                        self.error(
+                            args[1].span,
+                            format!("`{name}` key must be `{key}`, found `{}`", arg_types[1]),
+                        );
+                    }
+                    if wanted == 3 && !fits(&value, &arg_types[2]) {
+                        self.error(
+                            args[2].span,
+                            format!(
+                                "`{name}` value must be `{value}`, found `{}`",
+                                arg_types[2]
+                            ),
+                        );
+                    }
+                    match &args[0].kind {
+                        ExprKind::Var(var) => {
+                            if self.lookup(var).is_none() {
+                                self.error(args[0].span, format!("unknown variable `{var}`"));
+                            }
+                        }
+                        ExprKind::Field(_, _) => {
+                            if let Some(root) = root_var(&args[0]) {
+                                if self.lookup(root).is_none() {
+                                    self.error(
+                                        args[0].span,
+                                        format!("unknown variable `{root}`"),
+                                    );
+                                }
+                            }
+                        }
+                        _ => self.error(
+                            args[0].span,
+                            format!("`{name}` needs a map variable or field as its first argument"),
+                        ),
+                    }
+                }
+                Type::Unit
+            }
+            "keys" | "values" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                let (key, value) = if arg_types.len() == 1 {
+                    self.map_parts(&arg_types[0], args[0].span, name)
+                } else {
+                    (Type::Str, Type::Int)
+                };
+                Type::List(Box::new(if name == "keys" { key } else { value }))
+            }
+            "ok" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                let ty = arg_types.first().cloned().unwrap_or(Type::Int);
+                if ty.is_unit() {
+                    self.error(args[0].span, "`ok` cannot wrap a unit value");
+                }
+                Type::Result(Box::new(ty))
+            }
+            "err" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(
+                        args[0].span,
+                        format!("`err` needs a `string` message, found `{}`", arg_types[0]),
+                    );
+                }
+                Type::Result(Box::new(Type::Unit))
+            }
+            "is_ok" | "is_err" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 {
+                    self.result_inner(&arg_types[0], args[0].span, name);
+                }
+                Type::Bool
+            }
+            "unwrap" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                let ty = if arg_types.len() == 1 {
+                    self.result_inner(&arg_types[0], args[0].span, name)
+                } else {
+                    Type::Int
+                };
+                if ty.is_unit() {
+                    self.error(expr.span, "`unwrap` needs a `Result` that carries a value");
+                }
+                ty
+            }
+            "unwrap_or" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2 {
+                    let mut ty = self.result_inner(&arg_types[0], args[0].span, name);
+                    if ty.is_unit() {
+                        // `err(...)` is `Result[unit]`; the default supplies
+                        // the payload type.
+                        ty = arg_types[1].clone();
+                    } else if !fits(&ty, &arg_types[1]) {
+                        self.error(
+                            args[1].span,
+                            format!(
+                                "`unwrap_or` default must be `{ty}`, found `{}`",
+                                arg_types[1]
+                            ),
+                        );
+                    }
+                    ty
+                } else {
+                    Type::Int
+                }
+            }
+            "error" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 {
+                    self.result_inner(&arg_types[0], args[0].span, name);
+                }
+                Type::Str
+            }
             _ => {
                 let Some(sig) = self.fns.get(name).cloned() else {
                     self.error(expr.span, format!("unknown function `{name}`"));
@@ -951,7 +1351,7 @@ impl Checker {
                 } else {
                     for (i, (expected, got)) in sig.params.iter().zip(arg_types.iter()).enumerate()
                     {
-                        if expected != got {
+                        if !fits(expected, got) {
                             self.error(
                                 args[i].span,
                                 format!(

@@ -136,6 +136,7 @@ fn cmd_prompt(args: &[String]) -> Result<(), u8> {
     match variant_id.as_str() {
         "zh" => print!("{}", lang::CHEATSHEET_ZH),
         "en" => print!("{}", lang::CHEATSHEET_EN),
+        "hy" => print!("{}", lang::CHEATSHEET_HY),
         other => {
             eprintln!("jian: unknown variant `{other}` (expected en, zh or hy)");
             return Err(2);

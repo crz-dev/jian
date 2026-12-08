@@ -31,6 +31,7 @@ pub enum Punct {
     AndAnd,
     OrOr,
     Bang,
+    Question,
 }
 
 impl Punct {
@@ -64,6 +65,7 @@ impl Punct {
             Punct::AndAnd => "&&",
             Punct::OrOr => "||",
             Punct::Bang => "!",
+            Punct::Question => "?",
         }
     }
 }
@@ -142,6 +144,7 @@ fn normalize(c: char) -> char {
         '＜' => '<',
         '＞' => '>',
         '！' => '!',
+        '？' => '?',
         '＆' => '&',
         '｜' => '|',
         '→' => '-',
@@ -414,6 +417,7 @@ impl Lexer {
                         Punct::Bang
                     }
                 }
+                '?' => Punct::Question,
                 '<' => {
                     if self.peek(0) == Some('=') {
                         self.bump();

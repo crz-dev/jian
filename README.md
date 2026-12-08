@@ -35,13 +35,22 @@ Jian is statically typed and has no implicit conversions or truthiness.
 | `bool` | boolean |
 | `string` | owned UTF-8 string |
 | `[T]` | homogeneous list, including `[int]`, `[string]`, struct and nested lists |
+| `{K: V}` | sorted map with `int`, `bool` or `string` keys |
+| `Result[T]` | success value or a string error |
 | struct | named product type with typed fields |
 
 Programs are built from functions, structs, `let` locals, assignment to
-variables/fields/list elements, `if`/`else`, `while`, range and collection
-`for` loops, `break`/`continue`, `return` and `print`. Functions may recurse.
-Locals are mutable and function-scoped; redeclaring a name assigns it instead of
-shadowing. Conditions must be `bool`.
+variables/fields/list elements/map entries, `if`/`else`, `while`, range and
+collection `for` loops, `break`/`continue`, `return` and `print`. Functions may
+recurse. Locals are mutable and function-scoped; redeclaring a name assigns it
+instead of shadowing. Conditions must be `bool`.
+
+Maps use `{K: V}` and `{key: value}` literals; `get`, `set`, `has`, `delete`,
+`keys` and `values` cover lookups, and `for k, v in m` walks entries in key
+order. Errors use `Result[T]`: `ok`, `err`, `is_ok`, `is_err`, `unwrap`,
+`unwrap_or`, `error`, and `f()?` propagates to a `Result`-returning function.
+`main` may declare `-> Result[T]`; an unhandled error prints to stderr and exits
+with status 1.
 
 Builtins cover the common agent tasks: `len`, `push`, `char_at`, `range`,
 `to_string`, `split`, `join`, `trim`, `contains`, `starts_with`, `ends_with`,
@@ -204,11 +213,12 @@ of Rust that compiles and prints expected output.
 
 ## Status
 
-Working: lists and structs, string operations, functions and recursion,
-`if`/`while`/ranges, `break`/`continue`, static checking, canonical IR,
-formatter, all three surfaces, cached Rust runner and the benchmark harness.
+Working: lists, maps and structs, string operations, functions and recursion,
+`if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
+static checking, canonical IR, formatter, all three surfaces, cached Rust runner
+and the benchmark harness.
 
-Not yet: maps, enums/match, floats, modules, struct methods/equality, stdin, file
+Not yet: enums/match, floats, modules, struct methods/equality, stdin, file
 I/O, and argv passed to programs.
 
 ## Docs

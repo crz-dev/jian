@@ -43,6 +43,9 @@ fn emit_struct(out: &mut String, s: &StructDecl) {
 
 fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
     let discard_return = f.name == "main";
+    // `main` may declare `-> Result[...]`; the body runs in a closure so `?`
+    // propagates, and a final `Err` prints to stderr and exits with status 1.
+    let main_result = discard_return && matches!(f.ret, Type::Result(_));
     out.push_str("fn ");
     out.push_str(&ident(&f.name));
     out.push('(');
@@ -61,9 +64,22 @@ fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
         out.push_str(&rust_type(&f.ret));
     }
     out.push_str(" {\n");
+    if main_result {
+        out.push_str(
+            "    let __jian_main: Result<(), String> = (|| -> Result<(), String> {\n",
+        );
+    }
+    let depth = if main_result { 2 } else { 1 };
     let mut declared: HashSet<String> = f.params.iter().map(|p| p.name.clone()).collect();
     for s in &f.body {
-        emit_stmt(out, checked, s, 1, discard_return, &mut declared);
+        emit_stmt(out, checked, s, depth, discard_return, &mut declared);
+    }
+    if main_result {
+        out.push_str("        Ok(())\n    })();\n");
+        out.push_str("    if let Err(__jian_e) = __jian_main {\n");
+        out.push_str("        eprintln!(\"{}\", __jian_e);\n");
+        out.push_str("        std::process::exit(1);\n");
+        out.push_str("    }\n");
     }
     out.push_str("}\n");
 }
@@ -151,14 +167,24 @@ fn emit_stmt(
                         owned_expr(checked, value)
                     ));
                 }
-                ExprKind::Index(list, index) => {
-                    out.push_str(&format!(
-                        "({})[({}) as usize] = {};\n",
-                        expr(checked, list),
-                        expr(checked, index),
-                        owned_expr(checked, value)
-                    ));
-                }
+                ExprKind::Index(list, index) => match checked.expr_type(list) {
+                    Type::Map(_, _) => {
+                        out.push_str(&format!(
+                            "({}).insert({}, {});\n",
+                            expr(checked, list),
+                            owned_expr(checked, index),
+                            owned_expr(checked, value)
+                        ));
+                    }
+                    _ => {
+                        out.push_str(&format!(
+                            "({})[({}) as usize] = {};\n",
+                            expr(checked, list),
+                            expr(checked, index),
+                            owned_expr(checked, value)
+                        ));
+                    }
+                },
                 _ => out.push_str("/* invalid assignment target */\n"),
             }
         }
@@ -233,12 +259,56 @@ fn emit_stmt(
         }
         StmtKind::ForEach {
             var,
+            var2,
             iterable,
             body,
         } => {
+            if matches!(checked.expr_type(iterable), Type::Map(_, _)) {
+                // Snapshot the map (Jian's value semantics) and iterate in key
+                // order so output is deterministic.
+                out.push_str(&pad);
+                out.push_str("{\n");
+                out.push_str(&format!(
+                    "{}    let __jian_map = ({}).clone();\n",
+                    pad,
+                    expr(checked, iterable)
+                ));
+                match var2 {
+                    Some(second) => {
+                        out.push_str(&format!(
+                            "{}    for (mut {}, mut {}) in __jian_map {{\n",
+                            pad,
+                            ident(var),
+                            ident(second)
+                        ));
+                        declared.insert(second.clone());
+                    }
+                    None => {
+                        out.push_str(&format!(
+                            "{}    for mut {} in __jian_map.keys().cloned() {{\n",
+                            pad,
+                            ident(var)
+                        ));
+                    }
+                }
+                declared.insert(var.clone());
+                for s in body {
+                    emit_stmt(out, checked, s, depth + 2, discard_return, &mut *declared);
+                }
+                out.push_str(&pad);
+                out.push_str("    }\n");
+                out.push_str(&pad);
+                out.push_str("}\n");
+                return;
+            }
             out.push_str(&pad);
-            out.push_str("for mut ");
-            out.push_str(&ident(var));
+            out.push_str("for ");
+            if let Some(second) = var2 {
+                out.push_str(&format!("(mut {}, mut {})", ident(var), ident(second)));
+                declared.insert(second.clone());
+            } else {
+                out.push_str(&format!("mut {}", ident(var)));
+            }
             out.push_str(" in ");
             out.push_str(&for_each_iterable(checked, iterable, body));
             out.push_str(" {\n");
@@ -253,7 +323,9 @@ fn emit_stmt(
             out.push_str(&pad);
             match value {
                 Some(e) if discard_return => {
-                    out.push_str("let _ = ");
+                    out.push_str("let _: ");
+                    out.push_str(&rust_type(&checked.expr_type(e)));
+                    out.push_str(" = ");
                     out.push_str(&expr(checked, e));
                     out.push_str(";\n");
                 }
@@ -278,12 +350,15 @@ fn emit_stmt(
         StmtKind::Print(value) => {
             out.push_str(&pad);
             match checked.expr_type(value) {
-                Type::List(_) | Type::Named(_) => {
+                Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) => {
                     out.push_str("println!(\"{:?}\", ");
                 }
                 _ => out.push_str("println!(\"{}\", "),
             }
-            out.push_str(&expr(checked, value));
+            match typed_result_expr(checked, value) {
+                Some(text) => out.push_str(&text),
+                None => out.push_str(&expr(checked, value)),
+            }
             out.push_str(");\n");
         }
         StmtKind::ExprStmt(e) => {
@@ -336,6 +411,18 @@ fn owned_expr(checked: &Checked, e: &Expr) -> String {
         return format!("{}.clone()", expr(checked, e));
     }
     expr(checked, e)
+}
+
+/// `err(...)` is `Result[unit]` and carries no payload type for Rust to infer.
+/// Bind it with an explicit annotation when it is used without context.
+fn typed_result_expr(checked: &Checked, e: &Expr) -> Option<String> {
+    match checked.expr_type(e) {
+        Type::Result(inner) if inner.is_unit() => Some(format!(
+            "{{ let __jian_r: Result<(), String> = {}; __jian_r }}",
+            owned_expr(checked, e)
+        )),
+        _ => None,
+    }
 }
 
 /// Iterating a binding takes a snapshot when the body may mutate it (Jian's
@@ -416,15 +503,20 @@ fn stmt_mutates(stmt: &Stmt, name: &str) -> bool {
 fn expr_mutates(e: &Expr, name: &str) -> bool {
     match &e.kind {
         ExprKind::Call(f, args) => {
-            (f == "push" && matches!(&args[0].kind, ExprKind::Var(v) if v == name))
-                || args.iter().any(|a| expr_mutates(a, name))
+            let mutates_first = matches!(f.as_str(), "push" | "set" | "delete")
+                && matches!(args.first().map(|a| &a.kind), Some(ExprKind::Var(v)) if v == name);
+            mutates_first || args.iter().any(|a| expr_mutates(a, name))
         }
         ExprKind::List(items) => items.iter().any(|i| expr_mutates(i, name)),
+        ExprKind::MapLit(pairs) => pairs
+            .iter()
+            .any(|(k, v)| expr_mutates(k, name) || expr_mutates(v, name)),
         ExprKind::Index(list, index) => expr_mutates(list, name) || expr_mutates(index, name),
         ExprKind::Field(object, _) => expr_mutates(object, name),
         ExprKind::StructLit { fields, .. } => fields.iter().any(|(_, v)| expr_mutates(v, name)),
         ExprKind::Unary(_, inner) => expr_mutates(inner, name),
         ExprKind::Binary(_, l, r) => expr_mutates(l, name) || expr_mutates(r, name),
+        ExprKind::Propagate(inner) => expr_mutates(inner, name),
         ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => false,
     }
 }
@@ -518,6 +610,10 @@ fn expr_has_char_at(e: &Expr, source: &str, index: &str) -> bool {
                 || args.iter().any(|a| expr_has_char_at(a, source, index))
         }
         ExprKind::List(items) => items.iter().any(|i| expr_has_char_at(i, source, index)),
+        ExprKind::MapLit(pairs) => pairs.iter().any(|(k, v)| {
+            expr_has_char_at(k, source, index) || expr_has_char_at(v, source, index)
+        }),
+        ExprKind::Propagate(inner) => expr_has_char_at(inner, source, index),
         ExprKind::Index(list, idx) => {
             expr_has_char_at(list, source, index) || expr_has_char_at(idx, source, index)
         }
@@ -587,10 +683,12 @@ fn subst_stmt(stmt: &Stmt, source: &str, index: &str) -> Stmt {
         },
         StmtKind::ForEach {
             var,
+            var2,
             iterable,
             body,
         } => StmtKind::ForEach {
             var: var.clone(),
+            var2: var2.clone(),
             iterable: subst_expr(iterable, source, index),
             body: subst_body(body, source, index),
         },
@@ -628,6 +726,17 @@ fn subst_expr(e: &Expr, source: &str, index: &str) -> Expr {
         ExprKind::List(items) => {
             ExprKind::List(items.iter().map(|i| subst_expr(i, source, index)).collect())
         }
+        ExprKind::MapLit(pairs) => ExprKind::MapLit(
+            pairs
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        subst_expr(k, source, index),
+                        subst_expr(v, source, index),
+                    )
+                })
+                .collect(),
+        ),
         ExprKind::Index(list, idx) => ExprKind::Index(
             Box::new(subst_expr(list, source, index)),
             Box::new(subst_expr(idx, source, index)),
@@ -655,6 +764,9 @@ fn subst_expr(e: &Expr, source: &str, index: &str) -> Expr {
             name.clone(),
             args.iter().map(|a| subst_expr(a, source, index)).collect(),
         ),
+        ExprKind::Propagate(inner) => {
+            ExprKind::Propagate(Box::new(subst_expr(inner, source, index)))
+        }
     };
     Expr {
         kind,
@@ -667,12 +779,16 @@ fn contains_var(e: &Expr, name: &str) -> bool {
     match &e.kind {
         ExprKind::Var(n) => n == name,
         ExprKind::List(items) => items.iter().any(|i| contains_var(i, name)),
+        ExprKind::MapLit(pairs) => pairs
+            .iter()
+            .any(|(k, v)| contains_var(k, name) || contains_var(v, name)),
         ExprKind::Index(list, index) => contains_var(list, name) || contains_var(index, name),
         ExprKind::Field(object, _) => contains_var(object, name),
         ExprKind::StructLit { fields, .. } => fields.iter().any(|(_, v)| contains_var(v, name)),
         ExprKind::Unary(_, inner) => contains_var(inner, name),
         ExprKind::Binary(_, l, r) => contains_var(l, name) || contains_var(r, name),
         ExprKind::Call(_, args) => args.iter().any(|a| contains_var(a, name)),
+        ExprKind::Propagate(inner) => contains_var(inner, name),
         ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => false,
     }
 }
@@ -760,9 +876,39 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             s.push(']');
             s
         }
+        ExprKind::MapLit(pairs) => {
+            if pairs.is_empty() {
+                if let Type::Map(key, value) = checked.expr_type(e) {
+                    return format!(
+                        "std::collections::BTreeMap::<{}, {}>::new()",
+                        rust_type(&key),
+                        rust_type(&value)
+                    );
+                }
+                return "std::collections::BTreeMap::<String, i64>::new()".to_string();
+            }
+            let mut s = String::from("std::collections::BTreeMap::from([");
+            for (i, (key, value)) in pairs.iter().enumerate() {
+                if i > 0 {
+                    s.push_str(", ");
+                }
+                s.push_str(&format!(
+                    "({}, {})",
+                    owned_expr(checked, key),
+                    owned_expr(checked, value)
+                ));
+            }
+            s.push_str("])");
+            s
+        }
         ExprKind::Index(list, index) => match checked.expr_type(list) {
             Type::Str => format!(
                 "__jian_char_at(&{}, {})",
+                expr(checked, list),
+                expr(checked, index)
+            ),
+            Type::Map(_, _) => format!(
+                "({}).get(&({})).expect(\"map key not found\").clone()",
                 expr(checked, list),
                 expr(checked, index)
             ),
@@ -825,7 +971,9 @@ fn expr(checked: &Checked, e: &Expr) -> String {
         }
         ExprKind::Call(name, args) => match name.as_str() {
             "len" => match checked.expr_type(&args[0]) {
-                Type::List(_) => format!("({}).len() as i64", expr(checked, &args[0])),
+                Type::List(_) | Type::Map(_, _) => {
+                    format!("({}).len() as i64", expr(checked, &args[0]))
+                }
                 _ => format!("({}.chars().count() as i64)", expr(checked, &args[0])),
             },
             "to_string" => match checked.expr_type(&args[0]) {
@@ -917,6 +1065,96 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 };
                 format!("{}.push({})", list, owned_expr(checked, &args[1]))
             }
+            "get" => {
+                let map = expr(checked, &args[0]);
+                let key = expr(checked, &args[1]);
+                if args.len() == 3 {
+                    format!(
+                        "({}).get(&({})).cloned().unwrap_or({})",
+                        map,
+                        key,
+                        owned_expr(checked, &args[2])
+                    )
+                } else {
+                    format!(
+                        "({}).get(&({})).cloned().ok_or(String::from(\"missing key\"))",
+                        map, key
+                    )
+                }
+            }
+            "has" => format!(
+                "({}).contains_key(&({}))",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
+            "set" => format!(
+                "{{ ({m}).insert({k}, {v}); }}",
+                m = expr(checked, &args[0]),
+                k = owned_expr(checked, &args[1]),
+                v = owned_expr(checked, &args[2])
+            ),
+            "delete" => format!(
+                "{{ ({m}).remove(&({k})); }}",
+                m = expr(checked, &args[0]),
+                k = owned_expr(checked, &args[1])
+            ),            "keys" | "values" => {
+                let inner = match checked.expr_type(&args[0]) {
+                    Type::Map(key, value) => {
+                        if name == "keys" {
+                            *key
+                        } else {
+                            *value
+                        }
+                    }
+                    _ => Type::Int,
+                };
+                format!(
+                    "({}).{}().cloned().collect::<Vec<{}>>()",
+                    expr(checked, &args[0]),
+                    if name == "keys" { "keys" } else { "values" },
+                    rust_type(&inner)
+                )
+            }
+            "ok" => format!("Ok({})", owned_expr(checked, &args[0])),
+            "err" => format!("Err({})", owned_expr(checked, &args[0])),
+            "is_ok" => match typed_result_expr(checked, &args[0]) {
+                Some(text) => format!("({text}).is_ok()"),
+                None => format!("({}).is_ok()", expr(checked, &args[0])),
+            },
+            "is_err" => match typed_result_expr(checked, &args[0]) {
+                Some(text) => format!("({text}).is_err()"),
+                None => format!("({}).is_err()", expr(checked, &args[0])),
+            },
+            "unwrap" => format!(
+                "match ({}) {{ Ok(__jian_v) => __jian_v, Err(__jian_e) => panic!(\"{{}}\", __jian_e) }}",
+                owned_expr(checked, &args[0])
+            ),
+            "unwrap_or" => {
+                if matches!(checked.expr_type(&args[0]), Type::Result(inner) if inner.is_unit()) {
+                    // A `Result[unit]` can only be an error; the default is the
+                    // only value with a usable payload type.
+                    format!(
+                        "{{ let _: Result<(), String> = {}; {} }}",
+                        owned_expr(checked, &args[0]),
+                        owned_expr(checked, &args[1])
+                    )
+                } else {
+                    format!(
+                        "match ({}) {{ Ok(__jian_v) => __jian_v, Err(_) => {} }}",
+                        owned_expr(checked, &args[0]),
+                        owned_expr(checked, &args[1])
+                    )
+                }
+            }
+            "error" => match typed_result_expr(checked, &args[0]) {
+                Some(text) => format!(
+                    "match ({text}) {{ Ok(_) => String::new(), Err(__jian_e) => __jian_e }}"
+                ),
+                None => format!(
+                    "match ({}) {{ Ok(_) => String::new(), Err(__jian_e) => __jian_e }}",
+                    owned_expr(checked, &args[0])
+                ),
+            },
             _ => {
                 let mut s = String::new();
                 s.push_str(&ident(name));
@@ -931,6 +1169,7 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 s
             }
         },
+        ExprKind::Propagate(inner) => format!("({})?", owned_expr(checked, inner)),
     }
 }
 
@@ -940,6 +1179,12 @@ fn rust_type(ty: &Type) -> String {
         Type::Bool => "bool".to_string(),
         Type::Str => "String".to_string(),
         Type::List(inner) => format!("Vec<{}>", rust_type(inner)),
+        Type::Map(key, value) => format!(
+            "std::collections::BTreeMap<{}, {}>",
+            rust_type(key),
+            rust_type(value)
+        ),
+        Type::Result(inner) => format!("Result<{}, String>", rust_type(inner)),
         Type::Named(name) => ident(name),
         Type::Unit => "()".to_string(),
     }

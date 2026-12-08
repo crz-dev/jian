@@ -240,6 +240,14 @@ impl<'a> Parser<'a> {
             self.expect(Punct::RBracket)?;
             return Ok(Type::List(Box::new(inner)));
         }
+        // `{string: int}` is a map type; the literal uses the same shape.
+        if self.eat(Punct::LBrace) {
+            let key = self.parse_type()?;
+            self.expect(Punct::Colon)?;
+            let value = self.parse_type()?;
+            self.expect(Punct::RBrace)?;
+            return Ok(Type::Map(Box::new(key), Box::new(value)));
+        }
         let ty = match self.peek() {
             Tok::Kw(Keyword::TypeInt) => Type::Int,
             Tok::Kw(Keyword::TypeBool) => Type::Bool,
@@ -250,6 +258,13 @@ impl<'a> Parser<'a> {
                 "整数" => Type::Int,
                 "布尔" | "真假" | "真" | "假" => Type::Bool,
                 "字符串" => Type::Str,
+                "Result" | "result" | "结果" if matches!(self.peek_n(1), Tok::Punct(Punct::LBracket)) => {
+                    self.bump(); // Result
+                    self.expect(Punct::LBracket)?;
+                    let inner = self.parse_type()?;
+                    self.expect(Punct::RBracket)?;
+                    return Ok(Type::Result(Box::new(inner)));
+                }
                 _ => Type::Named(name.clone()),
             },
             other => {
@@ -257,7 +272,9 @@ impl<'a> Parser<'a> {
                     self.span(),
                     format!("expected a type, found {}", other.describe()),
                 )
-                .with_hint("types are int, bool, string, [int] or a struct name"));
+                .with_hint(
+                    "types are int, bool, string, [int], {string: int}, Result[int] or a struct name",
+                ));
             }
         };
         self.bump();
@@ -334,6 +351,11 @@ impl<'a> Parser<'a> {
             Tok::Kw(Keyword::For) => {
                 self.bump();
                 let (var, _) = self.expect_ident()?;
+                let var2 = if self.eat(Punct::Comma) {
+                    Some(self.expect_ident()?.0)
+                } else {
+                    None
+                };
                 if !self.at_kw(Keyword::In) {
                     return Err(Diag::new(
                         self.span(),
@@ -364,6 +386,7 @@ impl<'a> Parser<'a> {
                     Ok(Stmt {
                         kind: StmtKind::ForEach {
                             var,
+                            var2,
                             iterable: first,
                             body,
                         },
@@ -422,7 +445,7 @@ impl<'a> Parser<'a> {
                     ) {
                         return Err(Diag::new(
                             span,
-                            "the left side of `=` must be a variable, field or list element",
+                            "the left side of `=` must be a variable, field or element",
                         ));
                     }
                     self.bump();
@@ -578,6 +601,8 @@ impl<'a> Parser<'a> {
                 } else {
                     expr = self.new_expr(ExprKind::Field(Box::new(expr), field), span);
                 }
+            } else if self.eat(Punct::Question) {
+                expr = self.new_expr(ExprKind::Propagate(Box::new(expr)), span);
             } else {
                 break;
             }
@@ -659,6 +684,28 @@ impl<'a> Parser<'a> {
                 }
                 self.expect(Punct::RBracket)?;
                 Ok(self.new_expr(ExprKind::List(items), span))
+            }
+            Tok::Punct(Punct::LBrace) => {
+                // `{k: v, ...}` is a map literal. A `{` never starts a block
+                // in expression position, so this is unambiguous.
+                self.bump();
+                let mut pairs = Vec::new();
+                if !self.at(Punct::RBrace) {
+                    loop {
+                        let key = self.parse_expr()?;
+                        self.expect(Punct::Colon)?;
+                        let value = self.parse_expr()?;
+                        pairs.push((key, value));
+                        if !self.eat(Punct::Comma) {
+                            break;
+                        }
+                        if self.at(Punct::RBrace) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Punct::RBrace)?;
+                Ok(self.new_expr(ExprKind::MapLit(pairs), span))
             }
             other => Err(Diag::new(
                 span,

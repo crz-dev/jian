@@ -156,6 +156,11 @@ fn recursive_structs_are_rejected_and_generic_lists_work() {
         compile("struct A { b: B }\nstruct B { a: A }\nfn main() { print(1); }").unwrap_err();
     assert!(cycle.iter().any(|e| e.message.contains("contains itself")));
 
+    let result_cycle = compile("struct A { r: Result[A] }\nfn main() { print(1); }").unwrap_err();
+    assert!(result_cycle
+        .iter()
+        .any(|e| e.message.contains("contains itself")));
+
     let strings = compile(
         "fn main() { let xs: [string] = [\"a\", \"b\"]; print(xs[0]); print(len(xs)); }",
     )
@@ -381,7 +386,7 @@ fn user_functions_shadow_builtins() {
 fn main_may_declare_a_return_value_which_is_discarded() {
     let out = compile_to_rust("fn main() -> int { print(1); return 0; }").unwrap();
     assert!(out.rust.contains("fn main() {"), "{}", out.rust);
-    assert!(out.rust.contains("let _ = 0;"), "{}", out.rust);
+    assert!(out.rust.contains("let _: i64 = 0;"), "{}", out.rust);
 }
 
 #[test]
@@ -481,8 +486,7 @@ fn assignment_targets_are_checked() {
 }
 
 #[test]
-fn generated_rust_compiles_and_runs() {
-    let out = compile_to_rust(FIZZBUZZ).unwrap();
+fn generated_rust_compiles_and_runs() {    let out = compile_to_rust(FIZZBUZZ).unwrap();
     let dir = std::env::temp_dir().join(format!("jian-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("main.rs");
@@ -502,4 +506,187 @@ fn generated_rust_compiles_and_runs() {
     let stdout = String::from_utf8_lossy(&run.stdout);
     let expected = "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n";
     assert_eq!(stdout, expected);
+}
+
+const MAPS_AND_RESULTS: &str = r#"
+fn parse(n: int) -> Result[int] {
+  if n < 0 { return err("negative"); }
+  ok(n * 2)
+}
+
+fn main() -> Result[int] {
+  let mut counts: {string: int} = {"b": 2, "a": 1};
+  counts["c"] = 3;
+  set(counts, "d", 4);
+  delete(counts, "b");
+  print(len(counts));
+  print(counts["a"]);
+  print(has(counts, "b"));
+  for k, v in counts { print(k + ":" + to_string(v)); }
+  for k in counts { print(k); }
+  print(keys(counts));
+  print(values(counts));
+  print(unwrap_or(get(counts, "z"), -1));
+  print(get(counts, "a", 0));
+  print(is_err(get(counts, "z")));
+  let x = parse(21)?;
+  print(x);
+  print(unwrap(parse(5)));
+  let r: Result[int] = err("boom");
+  print(is_err(r));
+  print(error(r));
+  let xs: [Result[int]] = [ok(1), err("x")];
+  print(is_err(xs[1]));
+  let m2: {string: Result[int]} = {"a": err("y")};
+  print(is_err(m2["a"]));
+  let lower: result[int] = ok(4);
+  print(unwrap(lower));
+  ok(0)
+}
+"#;
+
+#[test]
+fn prompt_cards_stay_within_budget() {
+    for card in [
+        lang::CHEATSHEET_ZH,
+        lang::CHEATSHEET_EN,
+        lang::CHEATSHEET_HY,
+    ] {
+        let len = card.chars().count();
+        assert!(len < 600, "prompt card is {len} chars:\n{card}");
+    }
+}
+
+#[test]
+fn maps_and_results_round_trip_in_every_variant() {
+    let compiled = compile(MAPS_AND_RESULTS).unwrap();
+    assert!(compiled.ir.contains("(map (pair"), "{}", compiled.ir);
+    assert!(compiled.ir.contains("(propagate"), "{}", compiled.ir);
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "map/result round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+    let zh = render::render_module(&compiled.checked, &lang::ZH);
+    assert!(zh.contains("结果["), "{zh}");
+    assert!(zh.contains("{串: 整}"), "{zh}");
+    assert!(zh.contains("取值("), "{zh}");
+}
+
+#[test]
+fn maps_and_results_run_with_deterministic_output() {
+    let out = compile_to_rust(MAPS_AND_RESULTS).unwrap();
+    let dir = std::env::temp_dir().join(format!("jian-maps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.rs");
+    let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
+    std::fs::write(&src, &out.rust).unwrap();
+    let status = Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(status.success(), "rustc failed\n{}", out.rust);
+    let run = Command::new(&exe).output().unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let expected = "3\n1\nfalse\na:1\nc:3\nd:4\na\nc\nd\n[\"a\", \"c\", \"d\"]\n[1, 3, 4]\n-1\n1\ntrue\n42\n10\ntrue\nboom\ntrue\ntrue\n4\n";
+    assert_eq!(stdout, expected);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn empty_map_type_comes_from_the_annotation() {
+    let out = compile_to_rust(
+        "fn main() { let m: {string: [int]} = {}; print(len(m)); print(has(m, \"a\")); }",
+    )
+    .unwrap();
+    assert!(
+        out.rust
+            .contains("BTreeMap::<String, Vec<i64>>::new()"),
+        "{}",
+        out.rust
+    );
+}
+
+#[test]
+fn map_key_and_propagation_errors_are_reported() {
+    let key = compile("fn main() { let m = {[1]: 2}; print(m); }").unwrap_err();
+    assert!(key
+        .iter()
+        .any(|e| e.message.contains("map keys must be")));
+
+    let wrong = compile(
+        "fn main() { let m: {string: int} = {\"a\": 1}; print(has(m, 1)); }",
+    )
+    .unwrap_err();
+    assert!(wrong.iter().any(|e| e.message.contains("`has` key must be")));
+
+    let prop = compile("fn main() { let x = get({\"a\": 1}, \"a\")?; print(x); }").unwrap_err();
+    assert!(prop
+        .iter()
+        .any(|e| e.message.contains("`?` in `main` needs")));
+
+    let prop_plain = compile("fn f() -> int { ok(1)? }\nfn main() { print(f()); }").unwrap_err();
+    assert!(prop_plain
+        .iter()
+        .any(|e| e.message.contains("needs a function returning")));
+
+    let two_vars = compile("fn main() { for a, b in [1, 2] { print(a); } }").unwrap_err();
+    assert!(two_vars
+        .iter()
+        .any(|e| e.message.contains("second loop variable")));
+}
+
+#[test]
+fn chinese_map_and_result_aliases_share_english_ir() {
+    let zh = compile(
+        "函 main() { 设 m: {串: 整} = {\"a\": 1}; 置(m, \"b\", 2); 印 取值(m, \"b\", 0); 印 有(m, \"a\"); 设 okr = 好(3); 印 解包(okr); 印 解包或(错(\"x\"), 7); }",
+    )
+    .unwrap();
+    let en = compile(
+        "fn main() { let mut m: {string: int} = {\"a\": 1}; set(m, \"b\", 2); print(get(m, \"b\", 0)); print(has(m, \"a\")); let mut okr = ok(3); print(unwrap(okr)); print(unwrap_or(err(\"x\"), 7)); }",
+    )
+    .unwrap();
+    assert_eq!(zh.ir, en.ir);
+
+    let rendered = render::render_module(&zh.checked, &lang::ZH);
+    assert!(rendered.contains("设 m: {串: 整}"), "{rendered}");
+    assert!(rendered.contains("置("), "{rendered}");
+    assert!(rendered.contains("好(3)"), "{rendered}");
+    assert!(!rendered.contains("unwrap("), "{rendered}");
+    assert_eq!(compile(&rendered).unwrap().ir, zh.ir);
+}
+
+#[test]
+fn main_result_exits_nonzero_on_failure() {
+    let out = compile_to_rust(
+        "fn fail() -> Result[int] { err(\"nope\") }\nfn main() -> Result[int] { let x = fail()?; print(x); ok(0) }",
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("jian-exit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.rs");
+    let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
+    std::fs::write(&src, &out.rust).unwrap();
+    let status = Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(status.success(), "rustc failed\n{}", out.rust);
+    let run = Command::new(&exe).output().unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("nope"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

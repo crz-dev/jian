@@ -136,10 +136,10 @@ pub fn variants() -> &'static [&'static Variant] {
 pub const CHEATSHEET_ZH: &str = "\
 Jian(zh) cheat sheet
 fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 int=整 bool=布 string=串 break=停 continue=续 true=真/是 false=假/否
-Types 整 布 串 [整] [串]. `设`/`令`/`let` declare mutable locals; a newline or `;` ends a statement; the last expression returns; `main()` has no return type.
-若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 于 0..n (excludes n) / 0..=n.
-构 P { x: 整 }; P { x: 1 }; p.x; p.x=2; xs[0]=9; empty list `[]` or `设 xs: [整] = []`.
-Calls use parentheses: 长(xs) 推(xs,v) 字(s,i) 分(s,sep) 合(xs,sep). Builtins 转串 修 含 转整 倒串 换 升 降 绝 小 大. `+` joins strings. // comment.
+Types 整 布 串 [整] [串] {串:整} 结果[整]. 设/令/let declare mutable locals; newline or ; ends a statement; last expression returns.
+若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 逐 k,v 于 m { }; 于 0..n / 0..=n.
+构 P { x: 整 }; P { x: 1 }; p.x; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs a type.
+长 推 字 分 合 转串 修 含 转整 倒串 换 升 降 绝 小 大; 置 有 取值 删 键 值; 好 错 解包 解包或 成功 失败 错误; f()? propagates; // comment.
 ";
 
 pub const CHEATSHEET_EN: &str = "\
@@ -147,10 +147,9 @@ Jian(en) grammar card
 fn f(xs: [int]) -> int { let mut t = 0
   for x in xs { t = t + x }
   t }
-let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n includes n; print e; return e. Locals are mutable.
-Types int bool string [int] [string]; struct P { x: int }; P { x: 1 }; p.x; p.x = 2; xs[0] = 9.
-Builtins len push char_at to_string split join trim contains to_int replace upper lower abs min max; + concatenates strings; // comments.
-Statements end at newline or ;. The last expression of a function is returned.
+let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n; print e; return e. Locals are mutable.
+Types int bool string [int] {string: int} Result[int]; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
+get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/is_ok/is_err/error; r? propagates; main may return Result. Statements end at newline or ;. The last expression is returned.
 ";
 
 pub const CHEATSHEET_HY: &str = "\
@@ -158,10 +157,9 @@ Jian(hy) grammar card
 fn f(xs: [整]) -> 整 { let mut t = 0
   for x 于 xs { t = t + x }
   t }
-let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n includes n; print e; return e. Locals are mutable.
-Types 整 bool 串 [整] [串]; struct P { x: 整 }; P { x: 1 }; p.x; p.x = 2; xs[0] = 9.
-Builtins 长 推 字 转串 分 合 修 含 转整 倒串 (English names also work); + concatenates strings; // comments.
-Statements end at newline or ;. The last expression of a function is returned.
+let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n; print e; return e. Locals are mutable.
+Types 整 bool 串 [整] {串: 整} Result[整]; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
+get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/is_ok/is_err/error, r? propagates; main may return Result. Statements end at newline or ;. The last expression is returned.
 ";
 
 pub fn variant(id: &str) -> Option<&'static Variant> {
@@ -192,12 +190,34 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "abs" | "绝" | "绝对值" => Some("abs"),
         "min" | "小" | "最小" => Some("min"),
         "max" | "大" | "最大" => Some("max"),
+        "get" | "取值" | "取键" | "读取" => Some("get"),
+        "set" | "置" | "设键" | "置入" => Some("set"),
+        "has" | "有" | "含键" | "存在" => Some("has"),
+        "delete" | "remove" | "删" | "删除" => Some("delete"),
+        "keys" | "键" => Some("keys"),
+        "values" | "值" => Some("values"),
+        "ok" | "好" => Some("ok"),
+        "err" | "错" => Some("err"),
+        "is_ok" | "成功" => Some("is_ok"),
+        "is_err" | "失败" => Some("is_err"),
+        "unwrap" | "解包" => Some("unwrap"),
+        "unwrap_or" | "解包或" => Some("unwrap_or"),
+        "error" | "错误" => Some("error"),
         _ => None,
     }
 }
 
 pub fn is_builtin(word: &str) -> bool {
     canonical_builtin(word).is_some()
+}
+
+/// The Chinese formatter spells the result type `结果`.
+pub fn result_type_spell(variant: &Variant) -> &'static str {
+    if variant.id == "zh" {
+        "结果"
+    } else {
+        "Result"
+    }
 }
 
 /// Spelling the formatter and prompt should use for a canonical builtin name.
@@ -222,6 +242,19 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "abs" => return "绝".to_string(),
             "min" => return "小".to_string(),
             "max" => return "大".to_string(),
+            "get" => return "取值".to_string(),
+            "set" => return "置".to_string(),
+            "has" => return "有".to_string(),
+            "delete" => return "删".to_string(),
+            "keys" => return "键".to_string(),
+            "values" => return "值".to_string(),
+            "ok" => return "好".to_string(),
+            "err" => return "错".to_string(),
+            "is_ok" => return "成功".to_string(),
+            "is_err" => return "失败".to_string(),
+            "unwrap" => return "解包".to_string(),
+            "unwrap_or" => return "解包或".to_string(),
+            "error" => return "错误".to_string(),
             _ => {}
         }
     }

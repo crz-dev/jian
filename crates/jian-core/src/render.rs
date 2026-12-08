@@ -48,6 +48,15 @@ fn ty(variant: &Variant, t: &Type) -> String {
         Type::Bool => kw(variant, Keyword::TypeBool).to_string(),
         Type::Str => kw(variant, Keyword::TypeString).to_string(),
         Type::List(inner) => format!("[{}]", ty(variant, inner)),
+        Type::Map(key, value) => format!(
+            "{{{}: {}}}",
+            ty(variant, key),
+            ty(variant, value)
+        ),
+        Type::Result(inner) => {
+            let name = crate::lang::result_type_spell(variant);
+            format!("{name}[{}]", ty(variant, inner))
+        }
         Type::Named(name) => name.clone(),
         Type::Unit => "unit".to_string(),
     }
@@ -173,6 +182,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
         }
         StmtKind::ForEach {
             var,
+            var2,
             iterable,
             body,
         } => {
@@ -180,6 +190,10 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
             out.push_str(kw(variant, Keyword::For));
             out.push(' ');
             out.push_str(var);
+            if let Some(second) = var2 {
+                out.push_str(", ");
+                out.push_str(second);
+            }
             out.push(' ');
             out.push_str(kw(variant, Keyword::In));
             out.push(' ');
@@ -290,6 +304,19 @@ fn expr(variant: &Variant, e: &Expr) -> String {
             s.push(']');
             s
         }
+        ExprKind::MapLit(pairs) => {
+            let mut s = String::from("{");
+            for (i, (key, value)) in pairs.iter().enumerate() {
+                if i > 0 {
+                    s.push_str(", ");
+                }
+                s.push_str(&expr(variant, key));
+                s.push_str(": ");
+                s.push_str(&expr(variant, value));
+            }
+            s.push('}');
+            s
+        }
         ExprKind::Index(list, index) => {
             format!("{}[{}]", expr(variant, list), expr(variant, index))
         }
@@ -329,6 +356,7 @@ fn expr(variant: &Variant, e: &Expr) -> String {
             s.push(')');
             s
         }
+        ExprKind::Propagate(inner) => format!("{}?", expr(variant, inner)),
     }
 }
 
