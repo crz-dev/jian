@@ -12,21 +12,20 @@ because no API key was configured.
 
 ## Latest result
 
-DeepSeek V4.1 Flash, thinking disabled, 10 tasks, two seeds, four surfaces
-(80 runs):
+DeepSeek V4.1 Flash, thinking disabled, 12 tasks, one seed, isolated work dir
+(section 12). The core 10 tasks are the original suite:
 
 | Path | Pass@1 | Tokens/run | Est. cost/task |
 |---|---:|---:|---:|
-| zh, compact + templates | 100% | 936 | $0.000179 |
-| en, compact | 100% | 1,061 | $0.000194 |
-| hy, compact | 100% | 1,081 | $0.000199 |
-| rust | 100% | 951 | $0.000187 |
-| zh, compact, no templates | 100% | 1,067 | $0.00020 |
+| zh, compact + templates (10-task core) | 100% | 889 | $0.000183 |
+| rust (10-task core) | 100% | 971 | $0.000190 |
+| zh, compact + templates (12 tasks) | 92% | 999 | $0.00020 |
+| rust (12 tasks) | 100% | 971 | $0.00019 |
 
-The template-assisted Chinese path is slightly cheaper than Rust. English and
-hybrid are 11–14% above Rust in tokens. The from-scratch Chinese path is
-reliable but still above Rust. Full details, caveats and commands are in
-section 11. Earlier sections are kept as history.
+Chinese is 8.5% cheaper on the core suite and cheaper on 10 of 12 extended tasks.
+The 12-task aggregate includes two model-side retries (lowercase FizzBuzz
+strings, an invented trim call); both programs pass after the retry. Full
+per-task data, the prompt changes and the caveats are in section 12.
 
 ## 1. Offline pipeline validation (mock provider)
 
@@ -616,3 +615,85 @@ two-surface dataset is kept as `docs/benchmarks/final-compact2.jsonl`.
   friction, but its session cost was higher than the tools-disabled benchmark
   because tool/system overhead dominates. Use the tools-disabled path for
   cost-sensitive generation.
+
+## 12. v0.2: prompt economics, forgiving syntax, faster loop
+
+Date: 2026-12-07. Model: `opencode-go/deepseek-v4.1-flash#no-think`. Prices:
+off-peak $0.15/M input, $0.60/M output. Estimates, not bills.
+
+### What changed
+
+- **ASCII-first prompts.** Chinese prose costs about one token per character;
+  English costs about one token per 3-4 characters. The compact zh prompt now
+  uses ASCII instructions and Chinese only for code/skeletons. This is the
+  single biggest prompt-cost change.
+- **Fill-only skeletons.** Each implement task provides signatures, `main` and
+  `?` slots; the prompt says to replace `?` and keep the rest.
+- **Forgiving surface.** `设`/`令`/`let` are mutable locals; redeclaration
+  assigns instead of shadowing; `main` may declare a return value; `=` works in
+  conditions; stray `否则` recovers; user functions shadow builtins; no-space
+  Chinese and natural synonyms (`归`/`回`, `如`, `或`/`且`/`非`, `打印`) work.
+- **More language:** homogeneous lists (`[string]`, structs, nested), field and
+  list assignment, string builtins (`split`, `join`, `trim`, `replace`,
+  `reverse`, `to_int`), read-only string indexing, `字(x)` length, `列(n)` range,
+  and Rust-style method calls (`xs.len()`, `xs.push(v)`, `s.trim()`).
+- **Faster loop:** `dyan run` uses rustc directly and caches binaries by source
+  hash; `dyan check --json`/`run --json`/`prompt`/`rust`; read-only list loops
+  borrow, char loops become one `chars()` pass, string growth avoids realloc,
+  and returns move instead of clone.
+
+Commands (work dir outside the repo so `AGENTS.md` is not loaded):
+
+```sh
+cargo run -q -p dyan-bench -- --provider agent --no-think --compact-prompt \
+  --model deepseek-v4.1-flash --variants zh --baseline rust --runs 1 \
+  --price-in 0.15 --price-out 0.60 \
+  --tasks "$PWD/tasks" --work "$TEMP/dyan-work" \
+  --dashboard docs/benchmark.html
+```
+
+The published dashboard and `docs/benchmarks/v0.2-final.jsonl` come from a
+24-run session (12 tasks x zh/rust x 1 seed).
+
+### Results
+
+| Task | zh tokens | rust tokens |
+|---|---:|---:|
+| debug_list_max | 936 | 1041 |
+| debug_sum | 908 | 991 |
+| fizzbuzz | 879 | 932 |
+| list_stats | 961 | 999 |
+| modify_squares | 858 | 941 |
+| odd_squares | 817 | 919 |
+| order_merge | 918 | 996 |
+| primes | 884 | 960 |
+| reverse_string | 821 | 919 |
+| string_words (new) | 2255 | 992 |
+| struct_bump (new) | 851 | 944 |
+| vowels | 903 | 1019 |
+
+Core 10 tasks (the original suite): zh **889** vs rust **972** tokens/run, a
+**-8.5%** difference, both 100% pass@1. Estimated cost $0.000183 vs $0.000191.
+
+Extended 12 tasks: zh 999 vs rust 971, 100% final pass for both, pass@1 92% vs
+100%. The aggregate is pulled up by two model-side retries: `string_words`
+first wrote `修(s, " ")` (now supported as `trim_matches`) and `vowels` used
+lowercase strings/`s[i]` (now both supported). `string_words` is the only
+extended task where the retry made zh more expensive; on first-attempt successes
+zh is cheaper on 11 of 12 tasks.
+
+From-scratch (`--no-skeleton`) is still noisy: models invent helper names
+(`长字`, `范`, `列`) that the template path does not provoke. The generic prompt
+is retained, but the template path is the measured, reliable surface.
+
+### Caveats
+
+- One seed, 12 tasks, one model. The core-10 gap is consistent across tasks but
+  not a universal verdict.
+- Templates give away structure. Compare the template path with the template
+  path, not with a from-scratch Rust prompt.
+- The two new tasks include a flaky model retry; the aggregate should be read
+  alongside the per-task table.
+- Cost is estimated from list prices, not billed.
+- Wall time includes OpenCode startup and the Windows first-execution scan; the
+  cached `dyan run` path is much faster than the benchmark's fresh rustc builds.

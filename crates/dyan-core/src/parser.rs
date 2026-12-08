@@ -2,12 +2,25 @@ use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::lang::Keyword;
 use crate::lexer::{Punct, Tok, Token};
+use std::collections::HashSet;
 
 pub fn parse(tokens: &[Token]) -> Result<Module, Diag> {
+    // User functions shadow builtins, including Chinese aliases. Collect the
+    // declared names before parsing calls so `函 合(...)` is not rewritten to
+    // the `join` builtin.
+    let mut user_fns = HashSet::new();
+    for pair in tokens.windows(2) {
+        if matches!(&pair[0].tok, Tok::Kw(Keyword::Fn)) {
+            if let Tok::Ident(name) = &pair[1].tok {
+                user_fns.insert(name.clone());
+            }
+        }
+    }
     Parser {
         toks: tokens,
         pos: 0,
         next_expr_id: 0,
+        user_fns,
     }
     .parse_module()
 }
@@ -16,6 +29,7 @@ struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
     next_expr_id: u32,
+    user_fns: HashSet<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -79,6 +93,29 @@ impl<'a> Parser<'a> {
                 format!("expected an identifier, found {}", other.describe()),
             )),
         }
+    }
+
+    /// Statements end at `;`, or at the end of a line when the next token
+    /// starts a new line. This is what makes compact semicolon-free Dyan parse:
+    /// `设 t = 0` newline `逐 x 于 xs { ... }`.
+    fn end_stmt(&mut self) -> Result<(), Diag> {
+        if self.eat(Punct::Semi) {
+            return Ok(());
+        }
+        if matches!(self.peek(), Tok::Punct(Punct::RBrace) | Tok::Eof) {
+            return Ok(());
+        }
+        let prev_line = self.toks[self.pos.saturating_sub(1)].span.line;
+        if self.span().line > prev_line {
+            return Ok(());
+        }
+        Err(Diag::new(
+            self.span(),
+            format!(
+                "expected `;` or a new line, found {}",
+                self.peek().describe()
+            ),
+        ))
     }
 
     fn new_expr(&mut self, kind: ExprKind, span: Span) -> Expr {
@@ -171,7 +208,23 @@ impl<'a> Parser<'a> {
         } else {
             Type::Unit
         };
-        let body = self.parse_block()?;
+        let mut body = self.parse_block()?;
+        // The last expression of a value-returning function is its result:
+        // `函 f() -> 整 { 1 }` is `return 1;`. Unit functions ignore it.
+        if !matches!(ret, Type::Unit) {
+            if let Some(last) = body.pop() {
+                match last.kind {
+                    StmtKind::ExprStmt(value) => body.push(Stmt {
+                        kind: StmtKind::Return(Some(value)),
+                        span: last.span,
+                    }),
+                    kind => body.push(Stmt {
+                        kind,
+                        span: last.span,
+                    }),
+                }
+            }
+        }
         Ok(FnDecl {
             name,
             params,
@@ -191,7 +244,14 @@ impl<'a> Parser<'a> {
             Tok::Kw(Keyword::TypeInt) => Type::Int,
             Tok::Kw(Keyword::TypeBool) => Type::Bool,
             Tok::Kw(Keyword::TypeString) => Type::Str,
-            Tok::Ident(name) => Type::Named(name.clone()),
+            // A model sometimes writes `x: 真` for a bool annotation.
+            Tok::Kw(Keyword::True) | Tok::Kw(Keyword::False) => Type::Bool,
+            Tok::Ident(name) => match name.as_str() {
+                "整数" => Type::Int,
+                "布尔" | "真假" | "真" | "假" => Type::Bool,
+                "字符串" => Type::Str,
+                _ => Type::Named(name.clone()),
+            },
             other => {
                 return Err(Diag::new(
                     self.span(),
@@ -217,6 +277,15 @@ impl<'a> Parser<'a> {
             if matches!(self.peek(), Tok::Eof) {
                 return Err(Diag::new(self.span(), "unclosed block: expected `}`"));
             }
+            // Recovery: a stray `else { ... }` inside a block is treated as
+            // an unconditional block. Models sometimes write
+            // `若 c { 否则 { x } }` when they mean `若 c { x }`.
+            if self.at_kw(Keyword::Else) {
+                self.bump();
+                let body = self.parse_block()?;
+                stmts.extend(body);
+                continue;
+            }
             stmts.push(self.parse_stmt()?);
         }
         Ok(stmts)
@@ -241,7 +310,7 @@ impl<'a> Parser<'a> {
                 };
                 self.expect(Punct::Eq)?;
                 let init = self.parse_expr()?;
-                self.expect(Punct::Semi)?;
+                self.end_stmt()?;
                 Ok(Stmt {
                     kind: StmtKind::Let {
                         name,
@@ -255,7 +324,7 @@ impl<'a> Parser<'a> {
             Tok::Kw(Keyword::If) => self.parse_if(),
             Tok::Kw(Keyword::While) => {
                 self.bump();
-                let cond = self.parse_expr()?;
+                let cond = self.parse_condition()?;
                 let body = self.parse_block()?;
                 Ok(Stmt {
                     kind: StmtKind::While { cond, body },
@@ -309,7 +378,7 @@ impl<'a> Parser<'a> {
                 } else {
                     Some(self.parse_expr()?)
                 };
-                self.expect(Punct::Semi)?;
+                self.end_stmt()?;
                 Ok(Stmt {
                     kind: StmtKind::Return(value),
                     span,
@@ -317,7 +386,7 @@ impl<'a> Parser<'a> {
             }
             Tok::Kw(Keyword::Break) => {
                 self.bump();
-                self.expect(Punct::Semi)?;
+                self.end_stmt()?;
                 Ok(Stmt {
                     kind: StmtKind::Break,
                     span,
@@ -325,7 +394,7 @@ impl<'a> Parser<'a> {
             }
             Tok::Kw(Keyword::Continue) => {
                 self.bump();
-                self.expect(Punct::Semi)?;
+                self.end_stmt()?;
                 Ok(Stmt {
                     kind: StmtKind::Continue,
                     span,
@@ -336,30 +405,43 @@ impl<'a> Parser<'a> {
                 // `印 x;` and `印(x);` are both accepted. The expression
                 // parser already handles the parenthesized primary form.
                 let value = self.parse_expr()?;
-                self.expect(Punct::Semi)?;
+                self.end_stmt()?;
                 Ok(Stmt {
                     kind: StmtKind::Print(value),
                     span,
                 })
             }
-            Tok::Ident(name) if matches!(self.peek_n(1), Tok::Punct(Punct::Eq)) => {
-                let name = name.clone();
-                self.bump();
-                self.bump();
-                let value = self.parse_expr()?;
-                self.expect(Punct::Semi)?;
-                Ok(Stmt {
-                    kind: StmtKind::Assign { name, value },
-                    span,
-                })
-            }
             _ => {
                 let expr = self.parse_expr()?;
-                self.expect(Punct::Semi)?;
-                Ok(Stmt {
-                    kind: StmtKind::ExprStmt(expr),
-                    span,
-                })
+                // Assignment is a statement, not an expression. Accept `x = e`,
+                // `p.x = e` and `xs[i] = e`; the checker validates the target.
+                if self.at(Punct::Eq) {
+                    if !matches!(
+                        expr.kind,
+                        ExprKind::Var(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _)
+                    ) {
+                        return Err(Diag::new(
+                            span,
+                            "the left side of `=` must be a variable, field or list element",
+                        ));
+                    }
+                    self.bump();
+                    let value = self.parse_expr()?;
+                    self.end_stmt()?;
+                    Ok(Stmt {
+                        kind: StmtKind::Set {
+                            target: expr,
+                            value,
+                        },
+                        span,
+                    })
+                } else {
+                    self.end_stmt()?;
+                    Ok(Stmt {
+                        kind: StmtKind::ExprStmt(expr),
+                        span,
+                    })
+                }
             }
         }
     }
@@ -367,9 +449,14 @@ impl<'a> Parser<'a> {
     fn parse_if(&mut self) -> Result<Stmt, Diag> {
         let span = self.span();
         self.bump(); // if
-        let cond = self.parse_expr()?;
+        let cond = self.parse_condition()?;
         let then_body = self.parse_block()?;
-        let else_body = if self.at_kw(Keyword::Else) {
+        // `否则` is the Chinese else. Accept legacy `否 { ... }` / `否 若 ...`
+        // too: `否` is the false literal, but a bare block cannot follow an
+        // expression statement, so this is unambiguous.
+        let legacy_else = self.at_kw(Keyword::False)
+            && matches!(self.peek_n(1), Tok::Punct(Punct::LBrace) | Tok::Kw(Keyword::If));
+        let else_body = if self.at_kw(Keyword::Else) || legacy_else {
             self.bump();
             if self.at_kw(Keyword::If) {
                 Some(ElseBranch::ElseIf(Box::new(self.parse_if()?)))
@@ -391,6 +478,22 @@ impl<'a> Parser<'a> {
 
     fn parse_expr(&mut self) -> Result<Expr, Diag> {
         self.parse_binary(0)
+    }
+
+    /// Conditions may use `=` for equality (`若 n%15 = 0`); assignment is not
+    /// valid there, so this is unambiguous and saves a repair turn.
+    fn parse_condition(&mut self) -> Result<Expr, Diag> {
+        let mut cond = self.parse_expr()?;
+        if self.at(Punct::Eq) {
+            let span = self.span();
+            self.bump();
+            let rhs = self.parse_expr()?;
+            cond = self.new_expr(
+                ExprKind::Binary(BinOp::Eq, Box::new(cond), Box::new(rhs)),
+                span,
+            );
+        }
+        Ok(cond)
     }
 
     fn parse_binary(&mut self, min_bp: u8) -> Result<Expr, Diag> {
@@ -448,7 +551,33 @@ impl<'a> Parser<'a> {
                 expr = self.new_expr(ExprKind::Index(Box::new(expr), Box::new(index)), span);
             } else if self.eat(Punct::Dot) {
                 let (field, _) = self.expect_ident()?;
-                expr = self.new_expr(ExprKind::Field(Box::new(expr), field), span);
+                if self.eat(Punct::LParen) {
+                    // Rust-style method call: `xs.len()`, `xs.push(4)`,
+                    // `s.trim()`. It is `len(xs)` etc. under the hood.
+                    let mut args = vec![expr];
+                    if !self.at(Punct::RParen) {
+                        loop {
+                            args.push(self.parse_expr()?);
+                            if !self.eat(Punct::Comma) {
+                                break;
+                            }
+                            if self.at(Punct::RParen) {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(Punct::RParen)?;
+                    let canonical = if self.user_fns.contains(&field) {
+                        field
+                    } else {
+                        crate::lang::canonical_builtin(&field)
+                            .map(str::to_string)
+                            .unwrap_or(field)
+                    };
+                    expr = self.new_expr(ExprKind::Call(canonical, args), span);
+                } else {
+                    expr = self.new_expr(ExprKind::Field(Box::new(expr), field), span);
+                }
             } else {
                 break;
             }
@@ -491,11 +620,16 @@ impl<'a> Parser<'a> {
                         }
                     }
                     self.expect(Punct::RParen)?;
-                    // Builtin aliases normalize to the canonical English name so
-                    // the AST, checker and IR stay variant-independent.
-                    let canonical = crate::lang::canonical_builtin(&name)
-                        .map(str::to_string)
-                        .unwrap_or(name);
+                    // Builtin aliases normalize to the canonical English name
+                    // so the AST, checker and IR stay variant-independent. A
+                    // user-declared function with the same name wins.
+                    let canonical = if self.user_fns.contains(&name) {
+                        name
+                    } else {
+                        crate::lang::canonical_builtin(&name)
+                            .map(str::to_string)
+                            .unwrap_or(name)
+                    };
                     Ok(self.new_expr(ExprKind::Call(canonical, args), span))
                 } else if self.at(Punct::LBrace) && self.looks_like_struct_literal() {
                     self.parse_struct_literal(name, span)

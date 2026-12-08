@@ -1,11 +1,13 @@
 函 is_prime(n: 整) -> 布 {
-  // fill: 若 n < 2 { 返 假; } 设 i = 2; 当 i * i <= n { 若 n % i == 0 { 返 假; } i = i + 1; } 返 真;
+  ? // trial divide
 }
 
 函 main() {
-  设 sum = 0;
+  设 sum = 0
   逐 n 于 2..100 {
-    若 is_prime(n) { sum = sum + n; }
+    若 is_prime(n) {
+      sum = sum + n
+    }
   }
-  印 sum;
+  印 sum
 }

@@ -1,0 +1,9 @@
+{
+  "id": "struct_bump",
+  "title": "Bump struct fields",
+  "kind": "implement",
+  "spec": "Define struct Counter { hits: int, score: int }. Create c = Counter { hits: 2, score: 10 }, then set c.hits = c.hits + 3 and c.score = c.score * 2. Print c.hits on one line and c.score on the next line.",
+  "expected_stdout": ["5", "20"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

@@ -309,6 +309,65 @@ The template-assisted Chinese path is now slightly cheaper than Rust; the
 generic from-scratch path is 100% first-try but still ~9% above Rust. The live
 no-think subagent test also passed 2/2 first try with `设`/`印` and no friction.
 
+## v0.2: prompt economics and the agent loop
+
+The v0.1 result was real but small because it optimized the wrong side of the
+bill. In a no-think agent session, the prompt is ~70% of cost, and **Chinese
+prose is expensive**: a Chinese character is roughly one token, while English is
+roughly one token per 3-4 characters. A 500-character Chinese grammar card costs
+about 400 tokens; the equivalent ASCII card costs about 150. The language's
+token advantage comes from short **code**, not from explaining it in Chinese.
+
+Changes in v0.2:
+
+- **ASCII-first prompts.** Instructions are English ASCII; Chinese is used for
+  keywords, skeletons and identifiers. The compact zh prompt shrank to roughly
+  350-500 characters while teaching the same syntax.
+- **Fill-only skeletons.** `skeleton.zh.dy` now contains the signatures and
+  `main`, with `?` slots only where the model must write code. The prompt says
+  to replace every `?` and keep the other lines. This removes most of the
+  boilerplate the model used to rewrite.
+- **Natural Chinese booleans.** `是`/`否` are accepted as true/false, and else
+  is `否则`. Legacy `否 { ... }` still parses as else.
+- **Mutable locals by default.** `设`, `令` and `let` all declare mutable
+  locals. Models stop losing turns to `let` then assignment; generated Rust uses
+  `let mut` and `mut` parameters. This is a deliberate agent-ergonomics choice.
+- **Function-scoped locals.** Redeclaring an existing name is an assignment, so
+  a loop body cannot silently shadow an accumulator (`令 r=""` then
+  `设 r=r+c` updates `r`).
+- **No-space Chinese and natural synonyms.** The lexer splits concatenated
+  keywords (`若n%2==0`, `否则若`, `逐x于xs`, `设t=0`) and accepts `归`/`返回`,
+  `如`/`如果`, `不然`, `打印` for return/if/else/print. `取(xs,i)` is a
+  list-element read and `字` works on strings and lists.
+- **`main` is forgiving.** `fn main() -> int { ... return 0; }` is accepted; the
+  value is discarded in codegen. Rust habits no longer cost a repair.
+- **Generic lists and assignment.** `[string]`, `[Point]`, nested lists,
+  `p.x = v`, `xs[i] = v`, and string builtins (`split`, `join`, `trim`,
+  `contains`, `replace`, `upper`/`lower`, `reverse`, `to_int`).
+- **A real agent loop.** `dyan prompt`, `dyan check --json`, `dyan run --json`
+  and `dyan rust`. `dyan run` uses rustc directly and caches binaries by source
+  hash: a fresh program is ~0.3-0.4 s of rustc plus the Windows first-execution
+  scan, and an unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through
+  Cargo.
+- **Faster generated loops.** Read-only list loops borrow instead of cloning;
+  `for i in 0..len(s) { char_at(s, i) }` becomes one `chars()` pass;
+  `s = s + t`/`s = t + s` grow the existing string; string comparisons use
+  `&str` literals; returns move instead of clone.
+
+The benchmark work directory now defaults to the system temp directory. Running
+OpenCode inside the repo makes it load `AGENTS.md` into every session, which
+adds the same ~600-700 tokens to both languages and hides the prompt signal.
+
+Measured result (section 12): on the original 10-task suite, zh compact +
+templates used **889** tokens/run vs Rust **972** at 100% pass@1, an **8.5%**
+reduction. The 12-task extension is 999 vs 971 because two model-side retries
+(lowercase strings and an invented trim helper) inflate the Chinese aggregate;
+on first-attempt successes Chinese is cheaper on 11 of 12 tasks.
+
+The other big win is the loop: `dyan run` is rustc-direct and content-cached.
+A fresh run is ~0.3-0.4 s of rustc plus the Windows first-execution scan; an
+unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through Cargo.
+
 ## Caveats
 
 - Small samples: two clean samples per no-think case, one or two per thinking

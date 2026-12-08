@@ -1,4 +1,4 @@
-use dyan_core::lang::{Keyword, Variant};
+use dyan_core::lang::{self, Keyword, Variant};
 use dyan_core::{compile, render};
 
 use crate::target::Target;
@@ -10,15 +10,18 @@ struct Pair {
   right: int,
 }
 
-fn add(a: int, b: int) -> int { return a + b; }
+fn add(a: int, b: int) -> int { a + b }
 
 fn main() {
   let mut nums = [1, 2, 3];
   push(nums, 4);
-  let p = Pair { left: nums[0], right: len(nums) };
+  let mut p = Pair { left: nums[0], right: len(nums) };
+  p.right = p.right + 1;
   for n in nums { print(add(n, p.left) + p.right); }
   for c in "ab" { print(c); }
-  if p.right > 3 { print("big"); }
+  let mut words: [string] = [];
+  push(words, "hi");
+  print(join(words, "-"));
 }
 "#;
 
@@ -91,11 +94,10 @@ pub fn initial(task: &Task, target: Target, compact: bool, no_skeleton: bool) ->
 
 fn dyan_initial_zh_skeleton(task: &Task) -> String {
     let mut p = String::new();
-    p.push_str("Write Dyan (zh). Return only the complete program, no fences.\n");
-    p.push_str("Complete this program; keep the signatures and main.\n");
-    p.push_str("Declare mutable variables with 设 x = e; then assign x = e; without a keyword. 令 is immutable. 若 c { ... } 否 { ... }; 当 c { ... }; 长(xs) len; 逐 x 于 xs loops; 返 e; returns; 印 e; prints; 字(s,i) char; 推(xs,v) push; 转串(x) string.\n\n");
+    p.push_str("Write Dyan. Replace every `?` with code; keep other lines. Only the program, no fences.\n");
+    p.push_str("Calls use parentheses (推(xs,v), 长(xs)); read elements with xs[i]; newline or `;` ends a statement; last expression returns.\n");
     p.push_str(task.skeleton_zh.as_deref().unwrap_or_default());
-    p.push_str("\n\nReturn the complete program source only.\n");
+    p.push_str("\nOnly the program.\n");
     p
 }
 
@@ -106,13 +108,13 @@ fn dyan_initial(task: &Task, v: &Variant) -> String {
          Return ONLY a complete Dyan program. No markdown code fences, no explanation.\n\n",
     );
     p.push_str("Rules:\n");
-    p.push_str("- One file, one literal `fn main() { ... }`. `;` ends statements; `{ }` blocks. Types: int (64-bit), bool, string, `[int]`, struct names; no implicit conversions.\n");
-    p.push_str("- `let x = e;` infers the type, `let x: T = e;` is explicit; `let mut` allows assignment and `push`.\n");
+    p.push_str("- One file, one literal `fn main() { ... }`. `;` or a newline ends statements; `{ }` blocks. Types: int, bool, string, `[T]`, struct names; no implicit conversions.\n");
+    p.push_str("- `let x = e;` infers the type, `let x: T = e;` is explicit; locals are mutable, so `x = e;` and `push(xs, v)` need no `mut`.\n");
     p.push_str("- Conditions must be bool. `for i in a..b` excludes b; `a..=b` includes it. `for x in xs` walks a list; `for c in s` yields 1-char strings.\n");
-    p.push_str("- `fn add(a: int, b: int) -> int { return a + b; }`; omit `-> T` when nothing is returned.\n");
-    p.push_str("- Lists: `[1, 2, 3]`, `xs[0]`, `len(xs)`, `push(xs, v);` (needs `let mut`). Strings: `char_at(s, i)`.\n");
-    p.push_str("- Structs: `struct P { x: int, y: int }`, `P { x: 1, y: 2 }`, `p.x`; literals need every field.\n");
-    p.push_str("- Operators: + - * / % == != < <= > >= && || !  (`+` also concatenates strings). Builtins: `print(x);`, `len`, `to_string`, `char_at`, `push`. No floats, maps or file I/O.\n\n");
+    p.push_str("- `fn add(a: int, b: int) -> int { a + b }`; the last expression is returned. Omit `-> T` when nothing is returned; `main` may declare a return type and the value is discarded.\n");
+    p.push_str("- Lists are homogeneous: `[1, 2, 3]`, `[\"a\"]`, `xs[0]`, `xs[0] = v`, `len(xs)`, `push(xs, v)`. Strings: `char_at(s, i)`, `split`, `join`, `trim`, `contains`, `reverse`, `to_int`.\n");
+    p.push_str("- Structs: `struct P { x: int, y: int }`, `P { x: 1, y: 2 }`, `p.x`, `p.x = 2`; literals need every field.\n");
+    p.push_str("- Operators: + - * / % == != < <= > >= && || !  (`+` also concatenates strings). Builtins: `print(x);`, `len`, `to_string`, `char_at`, `push`, `split`, `join`, `trim`, `contains`, `reverse`, `to_int`.\n\n");
     p.push_str(&format!(
         "Variant: {} ({}). Use exactly these keyword spellings:\n{}\nBuiltin spellings: {}\n",
         v.id,
@@ -151,25 +153,17 @@ fn task_section(task: &Task, v: &Variant) -> String {
 
 fn dyan_initial_zh_edit(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
-    p.push_str("Write Dyan (zh). Return only the complete corrected program, no fences.\n");
-    p.push_str("Use 设 for mutation; 令 is immutable. 若/否, 逐/于, 当, 返, 印; 长/字/推/转串.\n");
-    p.push_str("Range: 1..n excludes n; 1..=n includes it. Find the bug and change the code; do not return the starting code unchanged.\n\n");
+    p.push_str("Fix this Dyan program. Only the complete corrected program, no fences.\n");
+    p.push_str("Calls use (); newline or `;` ends a statement; last expression returns. Range 1..n excludes n; 1..=n includes it. Change at least one line.\n\n");
     p.push_str(&task_section(task, v));
     p
 }
 
 fn dyan_initial_compact_zh(task: &Task, v: &Variant) -> String {
-    let example = "函 f(xs: [整]) -> 整 { 设 t = 0; 逐 x 于 xs { t = t + x; } 返 t; } 函 main() { 印 f([1, 2]); }";
     let mut p = String::new();
-    p.push_str("Write Dyan (zh). Return only the program, no fences. Use compact code: one-line blocks, short names.\n");
-    p.push_str("Map: fn=函 let=令 let-mut=设 for=逐 in=于 if=若 else=否 while=当 return=返 print=印 struct=构 int=整 bool=布 string=串 break=停 continue=续 true=真 false=假.\n");
-    p.push_str("Syntax: fn f(xs: [int]) -> int { ... }; omit -> int if no return.\n");
-    p.push_str("let x = e; immutable. let-mut x = e; mutable.\n");
-    p.push_str("for x in xs { ... } list/string; for i in 0..n / 0..=n ranges. String loop: 逐 c 于 s { r = c + r; }. if c { ... } else { ... }   while c { ... }.\n");
-    p.push_str("return e; print e; struct P { x: int }; use bare P in types, not struct P; P { x: 1 }; p.x.\n");
-    p.push_str("Types int bool string; list [int], not int[]. Ops && || ! == != + - * / %. English names ok. Blocks no ;, statements do.\n");
-    p.push_str("Builtins: len=长 push=推 char_at=字 to_string=转串.\n");
-    p.push_str(&format!("Example: {example}\n\n"));
+    p.push_str("Write Dyan. Only the program, no fences or explanation. Short names.\n");
+    p.push_str("let/let mut, if/else, while, for x in xs, for i in 0..n, return, print; a newline or `;` ends a statement; the last expression is returned; `main()` has no return type. Types int bool string [int] [string]; `[]` is an empty list; struct P { x: int }; p.x=v; xs[i]; xs[i]=v; calls 长(xs) 推(xs,v) 字(s,i) 分(s,sep) 合(xs,sep). Chinese: 函 fn, 令/设 let, 若 if, 否则 else, 逐 for, 于 in, 返 return, 印 print, 构 struct.\n");
+    p.push_str("Example: 函 f(xs:[整])->整{设 t=0\n逐 x 于 xs{t=t+x}\nt}\n函 main(){印 f([1,2])}\n\n");
     p.push_str(&task_section(task, v));
     p
 }
@@ -178,52 +172,17 @@ fn dyan_initial_compact(task: &Task, v: &Variant) -> String {
     if v.id == "zh" {
         return dyan_initial_compact_zh(task, v);
     }
-    let fn_kw = v.spell(Keyword::Fn);
-    let let_kw = v.spell(Keyword::Let);
-    let mut_kw = v.spell(Keyword::Mut);
-    let for_kw = v.spell(Keyword::For);
-    let in_kw = v.spell(Keyword::In);
-    let if_kw = v.spell(Keyword::If);
-    let else_kw = v.spell(Keyword::Else);
-    let while_kw = v.spell(Keyword::While);
-    let return_kw = v.spell(Keyword::Return);
-    let print_kw = v.spell(Keyword::Print);
-    let struct_kw = v.spell(Keyword::Struct);
-    let int_ty = v.spell(Keyword::TypeInt);
-    let bool_ty = v.spell(Keyword::TypeBool);
-    let string_ty = v.spell(Keyword::TypeString);
-    let mut_form = if v.compact {
-        "设".to_string()
-    } else {
-        format!("{let_kw} {mut_kw}")
-    };
-    let break_kw = v.spell(Keyword::Break);
-    let continue_kw = v.spell(Keyword::Continue);
-    let true_kw = v.spell(Keyword::True);
-    let false_kw = v.spell(Keyword::False);
-    let compact_builtins = if v.id == "zh" {
-        "长 推 字 转串 (or English)"
-    } else {
-        "len push char_at to_string"
-    };
-    let example = format!(
-        "{fn_kw} f(xs: [{int_ty}]) -> {int_ty} {{ {mut_form} t = 0; {for_kw} x {in_kw} xs {{ t = t + x; }} {return_kw} t; }} {fn_kw} main() {{ {print_kw} f([1, 2]); }}"
-    );
-
     let mut p = String::new();
     p.push_str(&format!(
-        "Write Dyan ({}). Return only the program, no fences. Use compact code: one-line blocks, short names.\n\
-         {fn_kw} f(xs: [{int_ty}]) -> {int_ty} {{ ... }}; omit -> {int_ty} if no return.\n\
-         {let_kw} x = e; immutable.\n\
-         {mut_form} x = e; mutable.\n\
-         {for_kw} x {in_kw} xs {{ ... }} list/string; {for_kw} i {in_kw} 0..n / 0..=n ranges. String loop: {for_kw} c {in_kw} s {{ r = c + r; }}.\n\
-         {if_kw} c {{ ... }} {else_kw} {{ ... }}   {while_kw} c {{ ... }}.\n\
-         {return_kw} e;   {print_kw} e;   {struct_kw} P {{ x: {int_ty} }}; use bare P in types, not {struct_kw} P; P {{ x: 1 }}; p.x.\n\
-         Types {int_ty} {bool_ty} {string_ty}; list [{int_ty}], not {int_ty}[]. Ops && || ! == != + - * / %. English names ok. Blocks no ;, statements do.\n\
-         Other: {break_kw}=break {continue_kw}=continue {true_kw}=true {false_kw}=false. Builtins: {compact_builtins}\n\
-         Example: {example}\n\n",
+        "Write Dyan ({}). Return only the program, no fences or explanation. Use short names and compact blocks.\n",
         v.id
     ));
+    p.push_str(if v.id == "hy" {
+        lang::CHEATSHEET_HY
+    } else {
+        lang::CHEATSHEET_EN
+    });
+    p.push('\n');
     p.push_str(&task_section(task, v));
     p
 }
@@ -379,7 +338,7 @@ mod tests {
         for v in dyan_core::lang::variants() {
             let p = dyan_initial(&task, v);
             assert!(
-                p.chars().count() < 2100,
+                p.chars().count() < 2200,
                 "{} prompt grew to {} chars",
                 v.id,
                 p.chars().count()
@@ -428,9 +387,12 @@ mod tests {
             );
         }
         let zh = dyan_initial_compact(&task, &dyan_core::lang::ZH);
-        assert!(zh.contains("设 t = 0;"), "{zh}");
-        assert!(zh.contains("印 f"), "{zh}");
+        assert!(zh.contains("设 t=0"), "{zh}");
+        assert!(zh.contains("函 f"), "{zh}");
         assert!(zh.contains("[整]"), "{zh}");
+        assert!(zh.contains("分(s,sep)"));
+        assert!(zh.contains("p.x=v"), "{zh}");
+        assert!(zh.contains("last expression is returned"), "{zh}");
     }
 
     #[test]

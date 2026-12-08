@@ -1,0 +1,9 @@
+构 Counter { hits: 整, score: 整 }
+
+函 main() {
+  设 c = Counter { hits: 2, score: 10 }
+  c.hits = c.hits + 3
+  c.score = c.score * ?
+  印 c.hits
+  印 c.score
+}

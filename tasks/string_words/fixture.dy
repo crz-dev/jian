@@ -1,0 +1,21 @@
+fn word_count(s: string) -> int {
+  let ws = split(trim(s), " ");
+  return len(ws);
+}
+
+fn longest(s: string) -> int {
+  let ws = split(trim(s), " ");
+  let mut best = 0;
+  for w in ws {
+    if len(w) > best {
+      best = len(w);
+    }
+  }
+  return best;
+}
+
+fn main() {
+  let s = "  the quick brown fox  ";
+  print(word_count(s));
+  print(longest(s));
+}

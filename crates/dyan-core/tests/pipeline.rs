@@ -46,10 +46,20 @@ fn inclusive_ranges_and_full_width_digits_work() {
 }
 
 #[test]
-fn string_indexing_gets_a_feature_hint() {
-    let errs = compile("fn main() { let s: string = \"ab\"; print(s[0]); }").unwrap_err();
-    assert!(errs[0].message.contains("string indexing"));
-    assert!(errs[0].hint.as_deref().unwrap_or("").contains("char_at"));
+fn string_indexing_reads_one_character() {
+    let out = compile_to_rust("fn main() { let s = \"ab\"; print(s[0]); }").unwrap();
+    assert!(out.rust.contains("__dyan_char_at"), "{}", out.rust);
+}
+
+#[test]
+fn rust_style_method_calls_lower_to_builtins() {
+    let out = compile_to_rust(
+        "fn main() { let mut xs = [1, 2]; xs.push(3); print(xs.len()); print(\" ab \".trim()); }",
+    )
+    .unwrap();
+    assert!(out.rust.contains("xs.push(3)"), "{}", out.rust);
+    assert!(out.rust.contains(".len() as i64"), "{}", out.rust);
+    assert!(out.rust.contains(".trim().to_string()"), "{}", out.rust);
 }
 
 const COLLECTIONS: &str = r#"
@@ -123,9 +133,8 @@ fn collections_structs_and_string_iteration_run() {
 }
 
 #[test]
-fn push_requires_a_mutable_list() {
-    let errs = compile("fn main() { let xs: [int] = [1]; push(xs, 2); print(xs); }").unwrap_err();
-    assert!(errs.iter().any(|e| e.message.contains("immutable")));
+fn push_works_on_any_list_binding() {
+    compile("fn main() { let xs: [int] = [1]; push(xs, 2); print(xs); }").unwrap();
 }
 
 #[test]
@@ -142,13 +151,22 @@ fn main() {
 }
 
 #[test]
-fn recursive_structs_and_non_int_lists_are_rejected() {
+fn recursive_structs_are_rejected_and_generic_lists_work() {
     let cycle =
         compile("struct A { b: B }\nstruct B { a: A }\nfn main() { print(1); }").unwrap_err();
     assert!(cycle.iter().any(|e| e.message.contains("contains itself")));
 
-    let list = compile("fn main() { let xs: [string] = [\"a\"]; print(xs); }").unwrap_err();
-    assert!(list.iter().any(|e| e.message.contains("only `[int]`")));
+    let strings = compile(
+        "fn main() { let xs: [string] = [\"a\", \"b\"]; print(xs[0]); print(len(xs)); }",
+    )
+    .unwrap();
+    assert!(strings.ir.contains("[string]"), "{}", strings.ir);
+
+    let out = compile_to_rust(
+        "fn main() { let mut xs: [string] = []; push(xs, \"x\"); for s in xs { print(s); } }",
+    )
+    .unwrap();
+    assert!(out.rust.contains("Vec::<String>::new()"), "{}", out.rust);
 }
 
 #[test]
@@ -208,8 +226,9 @@ fn compact_zh_mut_and_print_forms_round_trip() {
     let zh = render::render_module(&with_parens.checked, &lang::ZH);
     assert!(zh.contains("设 xs ="), "{zh}");
     assert!(!zh.contains("令 变"), "{zh}");
-    assert!(zh.contains("印 xs;"), "{zh}");
-    assert!(!zh.contains("印(xs);"), "{zh}");
+    assert!(zh.contains("印 xs\n"), "{zh}");
+    assert!(!zh.contains("印(xs)"), "{zh}");
+    assert!(!zh.contains(';'), "zh compact output is semicolon-free: {zh}");
     assert_eq!(compile(&zh).unwrap().ir, with_parens.ir);
 
     // The English surface keeps the long forms.
@@ -244,9 +263,9 @@ fn formatter_preserves_omitted_type_annotations() {
 }
 
 #[test]
-fn immutable_assignment_is_rejected() {
-    let errs = compile("fn main() { let x: int = 1; x = 2; print(x); }").unwrap_err();
-    assert!(errs[0].message.contains("immutable"));
+fn assignment_to_let_bindings_is_allowed() {
+    let out = compile_to_rust("fn main() { let x: int = 1; x = 2; print(x); }").unwrap();
+    assert!(out.rust.contains("let mut x"), "{}", out.rust);
 }
 
 #[test]
@@ -275,7 +294,7 @@ fn chinese_formatter_translates_else_and_round_trips() {
     let src = "fn main() { if true { print(1); } else { print(2); } }";
     let compiled = compile(src).unwrap();
     let zh = render::render_module(&compiled.checked, &lang::ZH);
-    assert!(zh.contains('否'), "zh formatter must emit 否: {zh}");
+    assert!(zh.contains("否则"), "zh formatter must emit 否则: {zh}");
     assert!(
         !zh.contains("else"),
         "zh formatter leaked English else: {zh}"
@@ -310,6 +329,155 @@ fn formatter_preserves_operator_precedence() {
             v.id
         );
     }
+}
+
+#[test]
+fn natural_chinese_synonyms_are_accepted() {
+    let src = "函 main(){如 真{打印 1}不然{打印 2}\n归 0}";
+    let out = compile_to_rust(src).unwrap();
+    assert!(out.rust.contains("if true"), "{}", out.rust);
+    assert!(out.rust.contains("println!(\"{}\", 1)"), "{}", out.rust);
+}
+
+#[test]
+fn chinese_logical_operators_and_char_alias_work() {
+    let src = "函 main(){设a=真\n设b=假\n若 a 或 b 且 非 b {印 字符(\"ab\",1)}}";
+    let out = compile_to_rust(src).unwrap();
+    assert!(out.rust.contains("||"), "{}", out.rust);
+    assert!(out.rust.contains("&&"), "{}", out.rust);
+    assert!(out.rust.contains("__dyan_char_at"), "{}", out.rust);
+}
+
+#[test]
+fn stray_else_block_recovers_as_a_block() {
+    let src = "函 main(){设 x=1\n若 x>0{否则{x=2}}\n印 x}";
+    let out = compile_to_rust(src).unwrap();
+    assert!(out.rust.contains("x = 2"), "{}", out.rust);
+}
+
+#[test]
+fn keywords_split_without_spaces() {
+    let src = "函f(n:整)->整{若n%2==0{返n}\n返0}\n函main(){印f(2)}";
+    assert!(compile(src).is_ok(), "no-space Chinese keywords should parse");
+    let loop_src = "函 main(){设t=0\n当t<3{t=t+1}\n印t}";
+    let out = compile_to_rust(loop_src).unwrap();
+    assert!(out.rust.contains("let mut t"), "{}", out.rust);
+    let for_src = "函 main(){设xs=[1,2]\n逐x于xs{印x}}";
+    assert!(compile(for_src).is_ok(), "no-space for/in should parse");
+}
+
+#[test]
+fn user_functions_shadow_builtins() {
+    let out =
+        compile_to_rust("fn max(a: int, b: int) -> int { a }\nfn main() { print(max(1, 2)); }")
+            .unwrap();
+    assert!(out.rust.contains("fn max"), "{}", out.rust);
+    let zh = "函 合(xs: [整]) -> 整 { 长(xs) }\n函 main() { 印 合([1]) }";
+    let out = compile_to_rust(zh).unwrap();
+    assert!(out.rust.contains("fn 合"), "{}", out.rust);
+}
+
+#[test]
+fn main_may_declare_a_return_value_which_is_discarded() {
+    let out = compile_to_rust("fn main() -> int { print(1); return 0; }").unwrap();
+    assert!(out.rust.contains("fn main() {"), "{}", out.rust);
+    assert!(out.rust.contains("let _ = 0;"), "{}", out.rust);
+}
+
+#[test]
+fn natural_chinese_bools_and_else_are_accepted() {
+    let src = "函 main() {\n  若 是 { 印 1 } 否则 { 印 2 }\n  印 否\n}";
+    let out = compile_to_rust(src).unwrap();
+    assert!(out.rust.contains("if true"), "{}", out.rust);
+    assert!(out.rust.contains("println!(\"{}\", false)"), "{}", out.rust);
+    let zh = render::render_module(&out.compiled.checked, &lang::ZH);
+    assert!(zh.contains("否则"), "{zh}");
+    // Legacy `否 { ... }` still parses as else.
+    compile("fn main() { if true { print(1); } 否 { print(2); } }").unwrap();
+}
+
+#[test]
+fn redeclaration_assigns_instead_of_shadowing() {
+    let out = compile_to_rust(
+        "fn main(){ let mut r = \"\"; for c in \"ab\" { let r = c + r; } print(r); }",
+    )
+    .unwrap();
+    assert_eq!(out.rust.matches("let mut r").count(), 1, "{}", out.rust);
+}
+
+#[test]
+fn char_at_reads_list_elements_too() {
+    let out = compile_to_rust("fn main(){ let xs = [1, 2]; print(char_at(xs, 1)); }").unwrap();
+    assert!(out.rust.contains("[(1) as usize].clone()"), "{}", out.rust);
+}
+
+#[test]
+fn semicolonless_tail_return_and_generic_strings_run() {
+    let src = r#"
+构 订单 { 价: 整, 量: 整 }
+函 总(a: 订单) -> 整 { a.价 * a.量 }
+函 词数(s: 串) -> 整 { 长(分(修(s), " ")) }
+函 main() {
+  设 o = 订单 { 价: 5, 量: 3 }
+  o.量 = 4
+  设 xs = [1, 2, 3]
+  xs[1] = 9
+  印 总(o)
+  印 xs[1]
+  印 词数("a b c")
+  设 ys: [串] = []
+  推(ys, "x")
+  推(ys, "y")
+  印 合(ys, "-")
+  印 含("hello", "ell")
+  印 转整("42")
+  设 s = "hello"
+  设 n = 0
+  逐 i 于 0..长(s) {
+    若 字(s, i) == "l" { n = n + 1 }
+  }
+  印 n
+  印 倒串("abc")
+}
+"#;
+    let out = compile_to_rust(src).unwrap();
+    assert!(out.compiled.ir.contains("(set (field"), "{}", out.compiled.ir);
+    assert!(out.rust.contains("chars().enumerate()"), "{}", out.rust);
+    let dir = std::env::temp_dir().join(format!("dyan-showcase-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rs = dir.join("main.rs");
+    let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
+    std::fs::write(&rs, &out.rust).unwrap();
+    let status = Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&rs)
+        .status()
+        .unwrap();
+    assert!(status.success(), "rustc failed\n{}", out.rust);
+    let run = Command::new(&exe).output().unwrap();
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "20\n9\n3\nx-y\ntrue\n42\n2\ncba\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn newline_terminates_statements_in_every_variant() {
+    let en = "fn add(a: int, b: int) -> int {\n  a + b\n}\nfn main() {\n  let x = 2\n  print(add(x, 3))\n}\n";
+    assert!(compile_to_rust(en).unwrap().rust.contains("return (a + b)"));
+    let zh = "函 加(a: 整, b: 整) -> 整 {\n  a + b\n}\n函 main() {\n  设 x = 2\n  印 加(x, 3)\n}\n";
+    assert!(compile(zh).is_ok());
+}
+
+#[test]
+fn assignment_targets_are_checked() {
+    let errs = compile("fn main() { let x = 1; x.y = 2; }").unwrap_err();
+    assert!(errs.iter().any(|e| e.message.contains("field access needs a struct")));
 }
 
 #[test]

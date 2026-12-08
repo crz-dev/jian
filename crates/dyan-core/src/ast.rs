@@ -91,8 +91,10 @@ pub enum StmtKind {
         ty: Option<Type>,
         init: Expr,
     },
-    Assign {
-        name: String,
+    /// Assignment to a variable, a struct field (`p.x`), or a list element
+    /// (`xs[i]`). The parser guarantees the target is one of those forms.
+    Set {
+        target: Expr,
         value: Expr,
     },
     If {

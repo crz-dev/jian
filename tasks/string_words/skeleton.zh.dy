@@ -1,0 +1,13 @@
+函 word_count(s: 串) -> 整 {
+  ? // split(trim(s), " "), loop words
+}
+
+函 longest(s: 串) -> 整 {
+  ? // split(trim(s), " "), loop words
+}
+
+函 main() {
+  设 s = "  the quick brown fox  "
+  印 word_count(s)
+  印 longest(s)
+}

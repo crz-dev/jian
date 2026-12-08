@@ -1,5 +1,7 @@
+use std::collections::hash_map::DefaultHasher;
 use std::env;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -8,18 +10,22 @@ use dyan_core::lang;
 use dyan_core::{render as render_src, CompiledRust};
 
 const HELP: &str = "\
-dyan - experimental AI-oriented programming language
+dyan - AI-oriented programming language that compiles to Rust
 
 Usage:
-  dyan check <file.dy>                 Parse and type-check
+  dyan check <file.dy> [--json]        Parse and type-check
+  dyan prompt [--variant zh|en]        Print a compact grammar card
+  dyan run <file.dy> [--json]          Compile (cached) and run
+  dyan rust <file.dy>                  Print generated Rust
   dyan ir <file.dy>                    Print canonical IR
   dyan fmt <file.dy> [--variant ID]    Canonical source (en, zh, hy)
   dyan build <file.dy> [--out DIR]     Emit a Rust crate
-  dyan run <file.dy>                   Compile and run via Cargo
   dyan help
 
 Options:
   --variant ID   en (default), zh, hy
+  --json         Machine-readable output for check/run
+  --write        fmt: rewrite the file in place
 ";
 
 fn main() -> ExitCode {
@@ -44,17 +50,19 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
             println!("dyan {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "check" | "ir" | "fmt" | "build" | "run" => {
+        "prompt" | "grammar" => cmd_prompt(args),
+        "check" | "ir" | "fmt" | "build" | "run" | "rust" => {
             let Some(file) = args.get(1) else {
                 eprintln!("dyan: `{cmd}` needs a .dy file\n\n{HELP}");
                 return Err(2);
             };
             match cmd {
-                "check" => cmd_check(file),
+                "check" => cmd_check(file, args),
                 "ir" => cmd_ir(file),
                 "fmt" => cmd_fmt(file, args),
                 "build" => cmd_build(file, args),
-                "run" => cmd_run(file),
+                "run" => cmd_run(file, args),
+                "rust" => cmd_rust(file),
                 _ => unreachable!(),
             }
         }
@@ -80,14 +88,82 @@ fn compile(path: &str) -> Result<CompiledRust, u8> {
     })
 }
 
-fn cmd_check(path: &str) -> Result<(), u8> {
-    let out = compile(path)?;
-    println!(
-        "ok: {} function(s), {} expression id(s)",
-        out.compiled.module.fns.len(),
-        out.compiled.checked.expr_types.len()
-    );
+fn cmd_check(path: &str, args: &[String]) -> Result<(), u8> {
+    if args.iter().any(|a| a == "--json") {
+        let source = read_source(path)?;
+        match dyan_core::compile_to_rust(&source) {
+            Ok(out) => {
+                println!(
+                    "{{\"ok\":true,\"functions\":{},\"expressions\":{}}}",
+                    out.compiled.module.fns.len(),
+                    out.compiled.checked.expr_types.len()
+                );
+                Ok(())
+            }
+            Err(diags) => {
+                let errors: Vec<String> = diags
+                    .iter()
+                    .map(|d| {
+                        format!(
+                            "{{\"line\":{},\"col\":{},\"message\":\"{}\",\"hint\":{}}}",
+                            d.span.line,
+                            d.span.col,
+                            json_escape(&d.message),
+                            d.hint
+                                .as_deref()
+                                .map(|h| format!("\"{}\"", json_escape(h)))
+                                .unwrap_or_else(|| "null".to_string())
+                        )
+                    })
+                    .collect();
+                println!("{{\"ok\":false,\"errors\":[{}]}}", errors.join(","));
+                Err(1)
+            }
+        }
+    } else {
+        let out = compile(path)?;
+        println!(
+            "ok: {} function(s), {} expression id(s)",
+            out.compiled.module.fns.len(),
+            out.compiled.checked.expr_types.len()
+        );
+        Ok(())
+    }
+}
+
+fn cmd_prompt(args: &[String]) -> Result<(), u8> {
+    let variant_id = flag(args, "--variant").unwrap_or_else(|| "zh".to_string());
+    match variant_id.as_str() {
+        "zh" => print!("{}", lang::CHEATSHEET_ZH),
+        "en" => print!("{}", lang::CHEATSHEET_EN),
+        other => {
+            eprintln!("dyan: unknown variant `{other}` (expected en, zh or hy)");
+            return Err(2);
+        }
+    }
     Ok(())
+}
+
+fn cmd_rust(path: &str) -> Result<(), u8> {
+    let out = compile(path)?;
+    print!("{}", out.rust);
+    Ok(())
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn cmd_ir(path: &str) -> Result<(), u8> {
@@ -134,39 +210,77 @@ fn cmd_build(path: &str, args: &[String]) -> Result<(), u8> {
     Ok(())
 }
 
-fn cmd_run(path: &str) -> Result<(), u8> {
+fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
     let out = compile(path)?;
-    let unique = format!(
-        "dyan_run_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let dir = env::temp_dir().join("dyan").join(&unique);
-    write_crate(&dir, &unique, &out.rust)?;
-    let target = env::temp_dir().join("dyan").join("target");
-    let status = Command::new("cargo")
-        .arg("run")
-        .arg("--quiet")
-        .arg("--manifest-path")
-        .arg(dir.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", &target)
-        .status()
-        .map_err(|e| {
-            eprintln!("dyan: failed to run cargo: {e}");
+    // Generated Rust is a single dependency-free file, so rustc is both
+    // simpler and much faster than Cargo. The binary is cached by source hash:
+    // repeated edit/run loops become a process spawn, not a rebuild.
+    let mut hasher = DefaultHasher::new();
+    env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    out.rust.hash(&mut hasher);
+    let slot = env::temp_dir()
+        .join("dyan-cache")
+        .join(format!("{:016x}", hasher.finish()));
+    let exe = slot.join(if cfg!(windows) { "program.exe" } else { "program" });
+    if !exe.exists() {
+        fs::create_dir_all(&slot).map_err(|e| {
+            eprintln!("dyan: cannot create {}: {e}", slot.display());
             1
         })?;
-    if status.success() {
-        let _ = fs::remove_dir_all(&dir);
-        Ok(())
-    } else {
-        eprintln!(
-            "dyan: program failed; generated crate kept at {}",
-            dir.display()
+        let source = slot.join("main.rs");
+        fs::write(&source, &out.rust).map_err(|e| {
+            eprintln!("dyan: cannot write generated Rust: {e}");
+            1
+        })?;
+        let rustc = Command::new("rustc")
+            .arg("--edition")
+            .arg("2021")
+            .arg("-O")
+            .arg("-o")
+            .arg(&exe)
+            .arg(&source)
+            .output()
+            .map_err(|e| {
+                eprintln!("dyan: failed to run rustc: {e}");
+                1
+            })?;
+        if !rustc.status.success() {
+            eprintln!(
+                "dyan: rustc failed for generated code; source kept at {}",
+                source.display()
+            );
+            eprint!("{}", String::from_utf8_lossy(&rustc.stderr));
+            return Err(1);
+        }
+    }
+
+    if args.iter().any(|a| a == "--json") {
+        let output = Command::new(&exe).output().map_err(|e| {
+            eprintln!("dyan: failed to run program: {e}");
+            1
+        })?;
+        println!(
+            "{{\"ok\":{},\"exit\":{},\"stdout\":\"{}\",\"stderr\":\"{}\"}}",
+            output.status.success(),
+            output.status.code().unwrap_or(-1),
+            json_escape(&String::from_utf8_lossy(&output.stdout)),
+            json_escape(&String::from_utf8_lossy(&output.stderr))
         );
-        Err(status.code().unwrap_or(1).clamp(1, 255) as u8)
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(output.status.code().unwrap_or(1).clamp(1, 255) as u8)
+        }
+    } else {
+        let status = Command::new(&exe).status().map_err(|e| {
+            eprintln!("dyan: failed to run program: {e}");
+            1
+        })?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(status.code().unwrap_or(1).clamp(1, 255) as u8)
+        }
     }
 }
 

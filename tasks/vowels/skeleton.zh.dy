@@ -1,7 +1,9 @@
 函 count_vowels(s: 串) -> 整 {
-  // fill: 设 n = 0; 逐 i 于 0..长(s) { 设 c = 字(s, i); 若 c == "a" || c == "e" || c == "i" || c == "o" || c == "u" { n = n + 1; } } 返 n;
+  设 n = 0
+  ? // 逐 i 于 0..长(s) { 设 c = 字(s, i) ... }
+  返 n
 }
 
 函 main() {
-  印 count_vowels("the quick brown fox jumps over the lazy dog");
+  印 count_vowels("the quick brown fox jumps over the lazy dog")
 }

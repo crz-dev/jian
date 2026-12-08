@@ -156,6 +156,45 @@ fn fw_digit(c: char) -> Option<char> {
     }
 }
 
+/// Chinese logical operators. They are words in the lexer but punctuation to
+/// the parser, so `若 a 或 b` and `若 a && b` are the same AST.
+fn logic_punct(word: &str) -> Option<Punct> {
+    match word {
+        "或" | "或者" => Some(Punct::OrOr),
+        "且" | "并且" => Some(Punct::AndAnd),
+        "非" => Some(Punct::Bang),
+        _ => None,
+    }
+}
+
+enum Split {
+    Kw(Keyword),
+    Punct(Punct),
+}
+
+/// Find the leftmost keyword or logical operator inside a non-ASCII word,
+/// preferring the longest match at that position. This lets `逐x于xs`,
+/// `x于xs` and `a或b` lex without spaces.
+fn next_split(word: &str) -> Option<(usize, usize, Split)> {
+    let mut positions: Vec<usize> = word.char_indices().map(|(i, _)| i).collect();
+    positions.push(word.len());
+    for (idx, &start) in positions.iter().enumerate().take(positions.len() - 1) {
+        let mut best: Option<(usize, Split)> = None;
+        for &end in positions.iter().skip(idx + 1) {
+            let part = &word[start..end];
+            if let Some(kw) = lang::lookup(part) {
+                best = Some((end, Split::Kw(kw)));
+            } else if let Some(p) = logic_punct(part) {
+                best = Some((end, Split::Punct(p)));
+            }
+        }
+        if let Some((end, split)) = best {
+            return Some((start, end, split));
+        }
+    }
+    None
+}
+
 pub fn lex(source: &str) -> Result<Vec<Token>, Diag> {
     Lexer::new(source).run()
 }
@@ -228,11 +267,14 @@ impl Lexer {
                 continue;
             }
 
+            let next = self.peek(1);
             let compact_mut_word = raw == '设'
-                && !self
-                    .peek(1)
-                    .map(|c| c == '_' || c.is_alphanumeric())
-                    .unwrap_or(false);
+                && match next {
+                    None => true,
+                    // `设` + ASCII identifier is `设 mut`, while `设备` stays
+                    // a Chinese identifier.
+                    Some(c) => !(c == '_' || (c.is_alphanumeric() && !c.is_ascii())),
+                };
             if compact_mut_word {
                 // `设` is a one-token spelling of `令 变` when it stands alone.
                 // An identifier such as `设备` must stay an identifier.
@@ -250,11 +292,93 @@ impl Lexer {
 
             if raw == '_' || raw.is_alphabetic() {
                 let word = self.read_ident();
-                let tok = match lang::lookup(&word) {
-                    Some(kw) => Tok::Kw(kw),
-                    None => Tok::Ident(word),
-                };
-                tokens.push(Token { tok, span });
+                // ASCII identifiers must not be split on keyword prefixes:
+                // `inner` is not `in` + `ner`.
+                if word.is_ascii() {
+                    let tok = match lang::lookup(&word) {
+                        Some(kw) => Tok::Kw(kw),
+                        None => Tok::Ident(word),
+                    };
+                    tokens.push(Token { tok, span });
+                    continue;
+                }
+                // Chinese code is commonly written without spaces between a
+                // keyword and its operand (`若n%2==0`, `否则若`, `返r`). Split
+                // the longest keyword prefix and keep the rest as an
+                // identifier. `设备` stays one identifier because `设` is not
+                // in the keyword table.
+                let mut rest = word.as_str();
+                while !rest.is_empty() {
+                    if let Some(kw) = lang::lookup(rest) {
+                        tokens.push(Token {
+                            tok: Tok::Kw(kw),
+                            span,
+                        });
+                        break;
+                    }
+                    if let Some(p) = logic_punct(rest) {
+                        tokens.push(Token {
+                            tok: Tok::Punct(p),
+                            span,
+                        });
+                        break;
+                    }
+                    // Builtin aliases are atomic: `转串` must not split into
+                    // `转` + the `串` type keyword.
+                    if lang::canonical_builtin(rest).is_some() {
+                        tokens.push(Token {
+                            tok: Tok::Ident(rest.to_string()),
+                            span,
+                        });
+                        break;
+                    }
+                    // The remainder after a Chinese keyword can be ASCII
+                    // (`函main`, `逐x于xs`). Treat it atomically; `main` must
+                    // not split on the `in` keyword.
+                    if rest.is_ascii() {
+                        let tok = if !rest.is_empty()
+                            && rest.chars().all(|c| c.is_ascii_digit() || c == '_')
+                        {
+                            match rest.replace('_', "").parse::<i64>() {
+                                Ok(n) => Tok::Int(n),
+                                Err(_) => Tok::Ident(rest.to_string()),
+                            }
+                        } else {
+                            Tok::Ident(rest.to_string())
+                        };
+                        tokens.push(Token { tok, span });
+                        break;
+                    }
+                    if let Some((start, end, split)) = next_split(rest) {
+                        if start > 0 {
+                            tokens.push(Token {
+                                tok: Tok::Ident(rest[..start].to_string()),
+                                span,
+                            });
+                        }
+                        tokens.push(Token {
+                            tok: match split {
+                                Split::Kw(kw) => Tok::Kw(kw),
+                                Split::Punct(p) => Tok::Punct(p),
+                            },
+                            span,
+                        });
+                        rest = &rest[end..];
+                        continue;
+                    }
+                    let tok = if !rest.is_empty()
+                        && rest.chars().all(|c| c.is_ascii_digit() || c == '_')
+                    {
+                        match rest.replace('_', "").parse::<i64>() {
+                            Ok(n) => Tok::Int(n),
+                            Err(_) => Tok::Ident(rest.to_string()),
+                        }
+                    } else {
+                        Tok::Ident(rest.to_string())
+                    };
+                    tokens.push(Token { tok, span });
+                    break;
+                }
                 continue;
             }
 

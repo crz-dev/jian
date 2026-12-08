@@ -86,8 +86,8 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             out.push_str(&expr(init));
             out.push_str(")\n");
         }
-        StmtKind::Assign { name, value } => {
-            out.push_str(&format!("(set {} {})\n", name, expr(value)));
+        StmtKind::Set { target, value } => {
+            out.push_str(&format!("(set {} {})\n", expr(target), expr(value)));
         }
         StmtKind::If {
             cond,

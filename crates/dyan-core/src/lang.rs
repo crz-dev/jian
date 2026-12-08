@@ -81,7 +81,7 @@ pub const ZH: Variant = Variant {
         (Keyword::Let, "令"),
         (Keyword::Mut, "变"),
         (Keyword::If, "若"),
-        (Keyword::Else, "否"),
+        (Keyword::Else, "否则"),
         (Keyword::While, "当"),
         (Keyword::For, "逐"),
         (Keyword::In, "于"),
@@ -131,6 +131,39 @@ pub fn variants() -> &'static [&'static Variant] {
     &[&EN, &ZH, &HYBRID]
 }
 
+/// The compact card agents should be given instead of the full spec. Keep it
+/// under ~600 characters: it is charged on every fresh session.
+pub const CHEATSHEET_ZH: &str = "\
+Dyan(zh) cheat sheet
+fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 int=整 bool=布 string=串 break=停 continue=续 true=真/是 false=假/否
+Types 整 布 串 [整] [串]. `设`/`令`/`let` declare mutable locals; a newline or `;` ends a statement; the last expression returns; `main()` has no return type.
+若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 于 0..n (excludes n) / 0..=n.
+构 P { x: 整 }; P { x: 1 }; p.x; p.x=2; xs[0]=9; empty list `[]` or `设 xs: [整] = []`.
+Calls use parentheses: 长(xs) 推(xs,v) 字(s,i) 分(s,sep) 合(xs,sep). Builtins 转串 修 含 转整 倒串 换 升 降 绝 小 大. `+` joins strings. // comment.
+";
+
+pub const CHEATSHEET_EN: &str = "\
+Dyan(en) grammar card
+fn f(xs: [int]) -> int { let mut t = 0
+  for x in xs { t = t + x }
+  t }
+let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n includes n; print e; return e. Locals are mutable.
+Types int bool string [int] [string]; struct P { x: int }; P { x: 1 }; p.x; p.x = 2; xs[0] = 9.
+Builtins len push char_at to_string split join trim contains to_int replace upper lower abs min max; + concatenates strings; // comments.
+Statements end at newline or ;. The last expression of a function is returned.
+";
+
+pub const CHEATSHEET_HY: &str = "\
+Dyan(hy) grammar card
+fn f(xs: [整]) -> 整 { let mut t = 0
+  for x 于 xs { t = t + x }
+  t }
+let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n includes n; print e; return e. Locals are mutable.
+Types 整 bool 串 [整] [串]; struct P { x: 整 }; P { x: 1 }; p.x; p.x = 2; xs[0] = 9.
+Builtins 长 推 字 转串 分 合 修 含 转整 倒串 (English names also work); + concatenates strings; // comments.
+Statements end at newline or ;. The last expression of a function is returned.
+";
+
 pub fn variant(id: &str) -> Option<&'static Variant> {
     variants().iter().copied().find(|v| v.id == id)
 }
@@ -141,9 +174,24 @@ pub fn variant(id: &str) -> Option<&'static Variant> {
 pub fn canonical_builtin(word: &str) -> Option<&'static str> {
     match word {
         "push" | "推" => Some("push"),
-        "len" | "长" => Some("len"),
-        "char_at" | "字" => Some("char_at"),
+        "len" | "长" | "length" | "size" => Some("len"),
+        "char_at" | "字" | "字符" | "取" => Some("char_at"),
+        "range" | "列" => Some("range"),
         "to_string" | "转串" => Some("to_string"),
+        "split" | "分" | "切" | "分割" => Some("split"),
+        "join" | "合" | "连接" => Some("join"),
+        "trim" | "修" | "去空格" | "修剪" | "修整" => Some("trim"),
+        "contains" | "含" | "包含" => Some("contains"),
+        "starts_with" | "始" => Some("starts_with"),
+        "ends_with" | "末" => Some("ends_with"),
+        "to_int" | "转整" | "转整数" => Some("to_int"),
+        "str_reverse" | "倒串" | "反转" => Some("str_reverse"),
+        "replace" | "换" | "替换" => Some("replace"),
+        "upper" | "升" | "大写" => Some("upper"),
+        "lower" | "降" | "小写" => Some("lower"),
+        "abs" | "绝" | "绝对值" => Some("abs"),
+        "min" | "小" | "最小" => Some("min"),
+        "max" | "大" | "最大" => Some("max"),
         _ => None,
     }
 }
@@ -160,6 +208,20 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "len" => return "长".to_string(),
             "char_at" => return "字".to_string(),
             "to_string" => return "转串".to_string(),
+            "split" => return "分".to_string(),
+            "join" => return "合".to_string(),
+            "trim" => return "修".to_string(),
+            "contains" => return "含".to_string(),
+            "starts_with" => return "始".to_string(),
+            "ends_with" => return "末".to_string(),
+            "to_int" => return "转整".to_string(),
+            "str_reverse" => return "倒串".to_string(),
+            "replace" => return "换".to_string(),
+            "upper" => return "升".to_string(),
+            "lower" => return "降".to_string(),
+            "abs" => return "绝".to_string(),
+            "min" => return "小".to_string(),
+            "max" => return "大".to_string(),
             _ => {}
         }
     }
@@ -168,6 +230,27 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
 
 /// Resolve a word against all variants. Exact, whole-token matching only.
 pub fn lookup(word: &str) -> Option<Keyword> {
+    // Natural Chinese truth words. `否` cannot be `else` for this reason;
+    // the Chinese `else` is the two-character `否则`.
+    if word == "是" {
+        return Some(Keyword::True);
+    }
+    if word == "否" {
+        return Some(Keyword::False);
+    }
+    // Natural synonyms models use even when the card says otherwise.
+    if word == "归" || word == "返回" || word == "回" {
+        return Some(Keyword::Return);
+    }
+    if word == "如" || word == "如果" {
+        return Some(Keyword::If);
+    }
+    if word == "不然" {
+        return Some(Keyword::Else);
+    }
+    if word == "打印" || word == "输出" {
+        return Some(Keyword::Print);
+    }
     for v in variants() {
         for (kw, spelling) in v.keywords {
             if *spelling == word {

@@ -35,7 +35,23 @@ The entry point is always literally `main`, even in the Chinese variant.
 - Comments: `// ...`, `# ...`, and nested `/* ... */`.
 - Integers: decimal digits, optional `_` separators; 64-bit signed range.
 - Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`.
-- Statements end with `;`. Blocks use `{ }`.
+- Statements end with `;` **or at the end of a line**. A newline is a valid
+  terminator when the next token starts on a later line; multiple statements on
+  one line still need `;`. Blocks use `{ }`.
+- Chinese source may omit spaces between a keyword and its operand:
+  `若n%2==0{返n}`, `否则若`, `设t=0`. The lexer splits the longest keyword
+  prefix from a non-ASCII word; `设备` stays a single identifier. ASCII words
+  are never split (`inner` is not `in` + `ner`).
+- Natural synonyms are accepted: `归`/`返回` (return), `如`/`如果` (if),
+  `不然` (else), `打印`/`输出` (print), `是`/`否` (true/false). `或`/`或者`,
+  `且`/`并且` and `非` are `||`, `&&` and `!`. The formatter emits the canonical
+  short spellings.
+- Type aliases `整数`, `布尔`, `字符串` mean `int`, `bool`, `string`. A single
+  `=` in an `if`/`while` condition is accepted as `==`.
+- The last expression of a value-returning function is the return value:
+  `函 f() -> 整 { 1 }` is `return 1;`. An explicit `返 e` is equivalent.
+- `main` may declare a return type (`fn main() -> int`); the value is discarded
+  in codegen. `main` still takes no parameters.
 - `设 x = e;` is a one-token shorthand for `令 变 x = e;`; the lexer expands it
   into the canonical `let mut` tokens. The long form remains accepted.
 - `印 e;` is accepted as `印(e);`. The Chinese formatter emits the
@@ -54,15 +70,14 @@ The entry point is always literally `main`, even in the Chinese variant.
 | let | `let` | `令` | `let` |
 | mutable | `mut` | `变` | `mut` |
 | if | `if` | `若` | `if` |
-| else | `else` | `否` | `else` |
+| else | `else` | `否则` | `else` |
 | while | `while` | `当` | `while` |
 | for | `for` | `逐` | `for` |
 | in | `in` | `于` | `于` |
 | return | `return` | `返` | `return` |
 | break | `break` | `停` | `break` |
 | continue | `continue` | `续` | `continue` |
-| true / false | `true` / `false` | `真` / `假` | `真` / `假` |
-| print | `print` | `印` | `print` |
+| true / false | `true` / `false` | `真` / `假` | `真` / `假` || print | `print` | `印` | `print` |
 | struct | `struct` | `构` | `struct` |
 | int | `int` | `整` | `整` |
 | bool | `bool` | `布` | `bool` |
@@ -71,12 +86,17 @@ The entry point is always literally `main`, even in the Chinese variant.
 Operators and punctuation are always ASCII: `+ - * / % == != < <= > >= && || !`
 and `( ) { } , : ; -> ..`.
 
+`是` and `否` are also accepted as true and false in every variant. `否` is
+therefore not the `else` keyword: Chinese `else` is `否则`.
+
 Builtins are ordinary function names rather than keywords, so they are not in
 the table above. The `zh` variant accepts short builtin aliases (`长`, `转串`,
 `字`, `推`) in addition to the English names. English spellings remain valid in
 every variant; `dyan fmt` emits the variant's preferred spelling. For `zh` the
 formatter also emits the compact `设` and `印 e;` forms. The long `令 变` and
-`印(e);` forms remain valid.
+`印(e);` forms remain valid. A user-declared function with the same name as a
+builtin **shadows** it for calls; for example `函 合(...)` is a user function,
+not the `join` builtin.
 
 ## Grammar
 
@@ -92,9 +112,9 @@ type     := "int" | "bool" | "string" | "[" type "]" | IDENT
 block    := "{" stmt* "}"
 stmt     := let_stmt | assign | if_stmt | while_stmt | for_stmt
           | return_stmt | break_stmt | continue_stmt | print_stmt
-          | expr ";"
-let_stmt := ("let" "mut"? | "设") IDENT (":" type)? "=" expr ";"
-assign   := IDENT "=" expr ";"
+          | expr ";" | expr
+let_stmt := ("let" "mut"? | "设") IDENT (":" type)? "=" expr ";"?
+assign   := expr ("=" expr)   // target: variable, field or list element
 if_stmt  := "if" expr block ("else" if_stmt | "else" block)?
 while_stmt := "while" expr block
 for_stmt := "for" IDENT "in" expr (".." | "..=") expr block
@@ -146,33 +166,51 @@ must be `bool`.
 | `len(s)` | `长(s)` | `string -> int` | Unicode scalar count |
 | `len(xs)` | `长(xs)` | `[int] -> int` | list length |
 | `to_string(x)` | `转串(x)` | int/bool/string -> string | `format!` |
-| `char_at(s, i)` | `字(s, i)` | `string, int -> string` | one-character string; empty if out of range |
-| `push(xs, v);` | `推(xs, v);` | `[int], int -> unit` | appends; first argument must be a mutable list variable |
+| `char_at(s, i)` | `字(s, i)` / `取(s, i)` | `string -> string`; `[T], int -> T` | one character, or a list element; `字(s)` / `取(xs)` returns the length |
+| `range(n)` | `列(n)` | `int -> [int]` | `0..n`; `for i in 列(n)` lowers to a lazy range |
+| `push(xs, v);` | `推(xs, v);` | `[T], T -> unit` | appends; first argument must be a list variable |
+| `split(s, sep)` | `分(s, sep)` | `string, string -> [string]` | split on a separator |
+| `join(xs, sep)` | `合(xs, sep)` | `[string], string -> string` | join a string list |
+| `trim(s)` / `upper(s)` / `lower(s)` | `修` / `升` / `降` | `string -> string` | whitespace trim / case conversion |
+| `str_reverse(s)` | `倒串(s)` | `string -> string` | Unicode-aware reverse; the short English `reverse` is free for user functions |
+| `contains(s, t)` | `含(s, t)` | `string, string -> bool` | substring test |
+| `starts_with(s, t)` / `ends_with(s, t)` | `始` / `末` | `string, string -> bool` | prefix / suffix test |
+| `to_int(s)` | `转整(s)` | `string -> int` | parse after trimming; `0` on failure |
+| `replace(s, a, b)` | `换(s, a, b)` | `string, string, string -> string` | replace all |
+| `abs(n)` / `min(a, b)` / `max(a, b)` | `绝` / `小` / `大` | `int -> int` / `int, int -> int` | numeric helpers |
 
 ## Semantics
 
 - Static types: `int` (i64), `bool`, `string`, `[int]`, struct names, and unit
   for functions that return nothing. No implicit numeric widening.
-- `let` bindings are immutable unless declared `mut`. In the Chinese surface
-  `设 x = e;` is the compact form of `令 变 x = e;`. Parameters and `for`
-  variables are immutable. Assignment to an immutable binding is an error.
+- Local bindings are mutable. `设 x = e;` is the compact Chinese form of
+  `令 变 x = e;`; `let x = e;` and `令 x = e;` declare the same thing. Parameters
+  and `for` variables are also assignable. This is deliberate: an agent should
+  not lose a turn to an immutability error. Mutating a value still requires the
+  variable to exist and the assigned type to match.
 - A `let` type annotation is optional when the initializer determines the type:
   `let n = 1;` is an `int`. The formatter preserves whether the annotation was
   written, so it never adds type tokens the author omitted.
-- Variables are block scoped. Shadowing in an inner block is allowed; redefining
-  a name in the same scope is an error.
+- Variables are function-scoped. Redeclaring an existing name is an assignment,
+  not a shadowing `let`; this keeps loop accumulators from silently shadowing.
+  A redeclaration must keep the same type.
 - All variables must be initialized at declaration.
 - `for i in a..b` iterates `a` up to but excluding `b` (i64); `a..=b` includes
   `b`. `for x in xs` iterates the values of an `[int]` list; `for c in s`
   iterates a string as one-character strings. `break` and `continue` work in all
   loop forms.
-- Lists hold `int` only for now. Indexing uses zero-based `xs[i]` and panics on
-  an out-of-bounds index (Rust semantics). `push(xs, v)` requires a mutable list
-  variable. Iteration uses a snapshot, so pushing to a list inside its own loop
-  does not change the values already being iterated.
+- Lists are homogeneous: `[整]`, `[串]`, `[Point]`, and nested lists are
+  allowed. The element type is inferred from the literal or annotation; an
+  empty list needs an annotation and otherwise defaults to `[int]`. Indexing
+  uses zero-based `xs[i]` and panics on an out-of-bounds index (Rust
+  semantics). `push(xs, v)` requires a list variable and a value of the
+  element type. Iteration uses a snapshot when the body mutates the list, so
+  pushing to a list inside its own loop does not change the values already being
+  iterated; read-only loops borrow the list and do not copy it.
 - Structs are value types. A struct literal must name every field exactly once.
-  Fields are read-only for now; there is no field assignment. Struct equality is
-  not supported. A struct cannot contain itself by value.
+  Fields can be assigned with `p.x = e`. Lists can be assigned with
+  `xs[i] = e`. Struct equality is not supported. A struct cannot contain itself
+  by value.
 - Functions must return a value of their declared type on every path; `return;`
   is only valid in unit functions. (Path completeness is currently enforced by
   rustc, not by the Dyan checker.)
@@ -252,13 +290,14 @@ fn main() {
 
 ## Known limitations (v0.1)
 
-- No arrays other than `[int]`, no lists of strings or structs, no maps, enums,
-  generics, closures, or contracts.
-- No list-element assignment (`xs[i] = v`) and no struct field assignment.
-- Struct fields are read-only; no methods or struct equality.
-- No standard input, file I/O, or command-line arguments.
+- No maps, enums, generics beyond homogeneous lists, closures, or contracts.
+- No methods or struct equality.
+- No standard input, file I/O, or command-line arguments (the CLI passes no
+  program arguments yet).
 - No floating point.
-- No string indexing or slicing; use `char_at(s, i)` or `for c in s`.
-- Function bodies are statement lists; `if` is not an expression.
+- No string slicing; `s[i]` returns one character and `for c in s` walks
+  characters. Use `split` or `倒串` for larger transforms.
+- `if` is not an expression; a function's last expression is returned, but
+  branches do not produce values.
 - Integer division truncates; division by zero traps at runtime (Rust panic).
 - No module system: one file is one program.

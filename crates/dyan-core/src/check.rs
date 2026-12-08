@@ -41,7 +41,20 @@ impl StructInfo {
 #[derive(Clone, Debug)]
 struct Var {
     ty: Type,
-    mutable: bool,
+}
+
+fn is_empty_list(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::List(items) if items.is_empty())
+}
+
+/// The variable at the root of an assignment target (`p.x.y[i]` -> `p`).
+fn root_var(e: &Expr) -> Option<&str> {
+    match &e.kind {
+        ExprKind::Var(name) => Some(name),
+        ExprKind::Field(object, _) => root_var(object),
+        ExprKind::Index(list, _) => root_var(list),
+        _ => None,
+    }
 }
 
 pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
@@ -53,6 +66,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         errors: Vec::new(),
         ret: Type::Unit,
         loop_depth: 0,
+        main_fn: false,
     };
 
     // First reserve every struct and function name, so field and parameter
@@ -93,13 +107,6 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         }
     }
     for f in &module.fns {
-        if crate::lang::is_builtin(&f.name) {
-            checker.error(
-                f.span,
-                format!("`{}` is a builtin and cannot be redefined", f.name),
-            );
-            continue;
-        }
         if checker.structs.contains_key(&f.name) {
             checker.error(
                 f.span,
@@ -165,6 +172,7 @@ struct Checker {
     errors: Vec<Diag>,
     ret: Type,
     loop_depth: usize,
+    main_fn: bool,
 }
 
 impl Checker {
@@ -172,23 +180,16 @@ impl Checker {
         self.errors.push(Diag::new(span, message));
     }
 
-    fn hint_error(&mut self, span: Span, message: impl Into<String>, hint: impl Into<String>) {
-        self.errors.push(Diag::new(span, message).with_hint(hint));
-    }
-
     fn resolve_type(&mut self, ty: &Type, span: Span) -> Option<Type> {
         match ty {
             Type::Int | Type::Bool | Type::Str | Type::Unit => Some(ty.clone()),
             Type::List(inner) => {
                 let inner = self.resolve_type(inner, span)?;
-                if inner != Type::Int {
-                    self.error(
-                        span,
-                        format!("only `[int]` lists are supported for now, found `[{inner}]`"),
-                    );
-                    return Some(Type::List(Box::new(Type::Int)));
+                if matches!(inner, Type::Unit) {
+                    self.error(span, "a list cannot contain unit values");
+                    return None;
                 }
-                Some(Type::List(Box::new(Type::Int)))
+                Some(Type::List(Box::new(inner)))
             }
             Type::Named(name) => {
                 if self.structs.contains_key(name) {
@@ -234,6 +235,7 @@ impl Checker {
 
     fn check_fn(&mut self, f: &FnDecl) {
         self.ret = self.resolve_type(&f.ret, f.span).unwrap_or(Type::Unit);
+        self.main_fn = f.name == "main";
         self.loop_depth = 0;
         self.scopes.clear();
         self.scopes.push(HashMap::new());
@@ -249,7 +251,7 @@ impl Checker {
             self.scopes
                 .last_mut()
                 .unwrap()
-                .insert(p.name.clone(), Var { ty, mutable: false });
+                .insert(p.name.clone(), Var { ty });
         }
         self.check_stmts(&f.body);
         self.scopes.clear();
@@ -258,28 +260,25 @@ impl Checker {
             if !f.params.is_empty() {
                 self.error(f.span, "`main` cannot take parameters yet");
             }
-            if !matches!(self.ret, Type::Unit) {
-                self.error(
-                    f.span,
-                    format!("`main` must not return a value (found `{}`)", self.ret),
-                );
-            }
+            // A Rust habit is `fn main() -> i64`. Dyan accepts a declared
+            // return type on `main` and discards the value in codegen.
         }
     }
 
     fn check_stmts(&mut self, stmts: &[Stmt]) {
-        self.scopes.push(HashMap::new());
+        // Locals are function-scoped. A declaration of a name that already
+        // exists is an assignment, so a loop body cannot accidentally shadow
+        // an accumulator.
         for s in stmts {
             self.check_stmt(s);
         }
-        self.scopes.pop();
     }
 
     fn check_stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::Let {
                 name,
-                mutable,
+                mutable: _,
                 ty,
                 init,
             } => {
@@ -287,13 +286,22 @@ impl Checker {
                 let final_ty = match ty {
                     Some(ann) => match self.resolve_type(ann, stmt.span) {
                         Some(ann_ty) => {
-                            if ann_ty != init_ty {
+                            // `设 xs: [串] = []` is unambiguous from the
+                            // annotation; an empty literal otherwise defaults
+                            // to [int].
+                            let empty_list_ok = is_empty_list(init)
+                                && matches!(ann_ty, Type::List(_))
+                                && init_ty == Type::List(Box::new(Type::Int));
+                            if ann_ty != init_ty && !empty_list_ok {
                                 self.error(
                                     init.span,
                                     format!(
                                         "`{name}` is declared as `{ann_ty}` but its value is `{init_ty}`"
                                     ),
                                 );
+                            }
+                            if empty_list_ok {
+                                self.set_type(init, ann_ty.clone());
                             }
                             ann_ty
                         }
@@ -307,40 +315,53 @@ impl Checker {
                         format!("`{name}` cannot be bound to a unit value"),
                     );
                 }
-                if self.scopes.last().unwrap().contains_key(name) {
-                    self.error(
-                        stmt.span,
-                        format!("`{name}` is already defined in this scope"),
-                    );
+                if let Some(existing) = self.lookup(name) {
+                    if existing.ty != final_ty {
+                        self.error(
+                            init.span,
+                            format!(
+                                "`{name}` is already `{}`, but this declaration is `{final_ty}`",
+                                existing.ty
+                            ),
+                        );
+                    }
                 } else {
                     self.scopes.last_mut().unwrap().insert(
                         name.clone(),
                         Var {
                             ty: final_ty,
-                            mutable: *mutable,
                         },
                     );
                 }
             }
-            StmtKind::Assign { name, value } => {
+            StmtKind::Set { target, value } => {
                 let value_ty = self.check_expr(value);
-                match self.lookup(name) {
-                    Some(var) => {
-                        if !var.mutable {
-                            self.hint_error(
-                                stmt.span,
-                                format!("cannot assign to immutable `{name}`"),
-                                "declare the binding as mutable",
-                            );
-                        }
-                        if var.ty != value_ty {
-                            self.error(
-                                value.span,
-                                format!("`{name}` is `{}` but the value is `{value_ty}`", var.ty),
-                            );
-                        }
+                let target_ty = self.check_expr(target);
+                if !matches!(
+                    target.kind,
+                    ExprKind::Var(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _)
+                ) {
+                    self.error(
+                        target.span,
+                        "assignment target must be a variable, field or list element",
+                    );
+                }
+                if let Some(name) = root_var(target) {
+                    if self.lookup(name).is_none() {
+                        self.error(target.span, format!("unknown variable `{name}`"));
                     }
-                    None => self.error(stmt.span, format!("unknown variable `{name}`")),
+                }
+                let empty_list_ok = is_empty_list(value)
+                    && matches!(target_ty, Type::List(_))
+                    && value_ty == Type::List(Box::new(Type::Int));
+                if target_ty != value_ty && !empty_list_ok {
+                    self.error(
+                        value.span,
+                        format!("cannot assign `{value_ty}` to `{target_ty}`"),
+                    );
+                }
+                if empty_list_ok {
+                    self.set_type(value, target_ty);
                 }
             }
             StmtKind::If {
@@ -384,18 +405,15 @@ impl Checker {
                         format!("range end must be `int`, found `{end_ty}`"),
                     );
                 }
-                self.scopes.push(HashMap::new());
                 self.scopes.last_mut().unwrap().insert(
                     var.clone(),
                     Var {
                         ty: Type::Int,
-                        mutable: false,
                     },
                 );
                 self.loop_depth += 1;
                 self.check_stmts(body);
                 self.loop_depth -= 1;
-                self.scopes.pop();
             }
             StmtKind::ForEach {
                 var,
@@ -404,30 +422,35 @@ impl Checker {
             } => {
                 let iter_ty = self.check_expr(iterable);
                 let item_ty = match &iter_ty {
-                    Type::List(inner) if **inner == Type::Int => Type::Int,
+                    Type::List(inner) => (**inner).clone(),
                     Type::Str => Type::Str,
                     _ => {
                         self.error(
                             iterable.span,
-                            format!("cannot iterate `{iter_ty}`; expected `[int]` or `string`"),
+                            format!("cannot iterate `{iter_ty}`; expected a list or `string`"),
                         );
                         Type::Int
                     }
                 };
-                self.scopes.push(HashMap::new());
                 self.scopes.last_mut().unwrap().insert(
                     var.clone(),
                     Var {
                         ty: item_ty,
-                        mutable: false,
                     },
                 );
                 self.loop_depth += 1;
                 self.check_stmts(body);
                 self.loop_depth -= 1;
-                self.scopes.pop();
             }
             StmtKind::Return(value) => {
+                if self.main_fn {
+                    // `main` is an entry point, not a value-producing function.
+                    // Accept `return e` and discard `e` in codegen.
+                    if let Some(e) = value {
+                        self.check_expr(e);
+                    }
+                    return;
+                }
                 let ret = self.ret.clone();
                 match (value, &ret) {
                     (None, Type::Unit) => {}
@@ -475,6 +498,15 @@ impl Checker {
         }
     }
 
+    fn expect_args(&mut self, expr: &Expr, name: &str, arg_types: &[Type], n: usize) {
+        if arg_types.len() != n {
+            self.error(
+                expr.span,
+                format!("`{name}` takes exactly {n} argument(s)"),
+            );
+        }
+    }
+
     fn expect_bool(&mut self, expr: &Expr, what: &str) {
         let ty = self.check_expr(expr);
         if ty != Type::Bool {
@@ -508,16 +540,23 @@ impl Checker {
                 }
             },
             ExprKind::List(items) => {
+                let mut elem: Option<Type> = None;
                 for item in items {
                     let item_ty = self.check_expr(item);
-                    if item_ty != Type::Int {
-                        self.error(
+                    if item_ty.is_unit() {
+                        self.error(item.span, "a list element cannot be a unit value");
+                        continue;
+                    }
+                    match &elem {
+                        Some(prev) if *prev != item_ty => self.error(
                             item.span,
-                            format!("list elements must be `int`, found `{item_ty}`"),
-                        );
+                            format!("list elements must share one type, found `{prev}` and `{item_ty}`"),
+                        ),
+                        Some(_) => {}
+                        None => elem = Some(item_ty),
                     }
                 }
-                Type::List(Box::new(Type::Int))
+                Type::List(Box::new(elem.unwrap_or(Type::Int)))
             }
             ExprKind::Index(list, index) => {
                 let list_ty = self.check_expr(list);
@@ -529,19 +568,12 @@ impl Checker {
                     );
                 }
                 match &list_ty {
-                    Type::List(inner) if **inner == Type::Int => Type::Int,
-                    Type::Str => {
-                        self.hint_error(
-                            expr.span,
-                            "string indexing is not supported",
-                            "use `char_at(s, i)` for one character",
-                        );
-                        Type::Int
-                    }
+                    Type::List(inner) => (**inner).clone(),
+                    Type::Str => Type::Str,
                     _ => {
                         self.error(
                             list.span,
-                            format!("cannot index `{list_ty}`; expected `[int]`"),
+                            format!("cannot index `{list_ty}`; expected a list or string"),
                         );
                         Type::Int
                     }
@@ -746,58 +778,161 @@ impl Checker {
                 Type::Str
             }
             "char_at" => {
-                if arg_types.len() != 2 {
-                    self.error(expr.span, "`char_at` takes exactly two arguments");
-                } else {
-                    if arg_types[0] != Type::Str {
+                let mut ty = Type::Int;
+                if arg_types.len() == 1 {
+                    // `字(s)` is the character count, `字(s,i)` one character.
+                    if !matches!(arg_types[0], Type::Str | Type::List(_)) {
                         self.error(
                             args[0].span,
-                            format!("`char_at` needs a `string`, found `{}`", arg_types[0]),
+                            format!("`字` needs a `string` or list, found `{}`", arg_types[0]),
                         );
                     }
+                } else if arg_types.len() != 2 {
+                    self.error(expr.span, "`char_at` takes one or two arguments");
+                } else {
                     if arg_types[1] != Type::Int {
                         self.error(
                             args[1].span,
                             format!("`char_at` index must be `int`, found `{}`", arg_types[1]),
                         );
                     }
+                    ty = match &arg_types[0] {
+                        Type::Str => Type::Str,
+                        Type::List(inner) => (**inner).clone(),
+                        other => {
+                            self.error(
+                                args[0].span,
+                                format!("`char_at` needs a `string` or a list, found `{other}`"),
+                            );
+                            Type::Str
+                        }
+                    };
                 }
-                Type::Str
+                ty
+            }
+            "range" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Int {
+                    self.error(args[0].span, "`range` needs an `int`");
+                }
+                Type::List(Box::new(Type::Int))
             }
             "push" => {
                 if arg_types.len() != 2 {
                     self.error(expr.span, "`push` takes exactly two arguments");
                 } else {
-                    let ok_list = arg_types[0] == Type::List(Box::new(Type::Int));
+                    let ok_list = match &arg_types[0] {
+                        Type::List(inner) => **inner == arg_types[1],
+                        _ => false,
+                    };
                     if !ok_list {
                         self.error(
                             args[0].span,
-                            format!("`push` needs a `[int]`, found `{}`", arg_types[0]),
-                        );
-                    }
-                    if arg_types[1] != Type::Int {
-                        self.error(
-                            args[1].span,
-                            format!("`push` value must be `int`, found `{}`", arg_types[1]),
+                            format!(
+                                "`push` needs a list whose element type matches `{}`, found `{}`",
+                                arg_types[1], arg_types[0]
+                            ),
                         );
                     }
                     match &args[0].kind {
-                        ExprKind::Var(var) => match self.lookup(var) {
-                            Some(v) if !v.mutable => self.hint_error(
-                                args[0].span,
-                                format!("cannot push to immutable `{var}`"),
-                                "declare the list with `let mut`",
-                            ),
-                            None => {}
-                            _ => {}
-                        },
+                        ExprKind::Var(var) => {
+                            if self.lookup(var).is_none() {
+                                self.error(args[0].span, format!("unknown variable `{var}`"));
+                            }
+                        }
                         _ => self.error(
                             args[0].span,
-                            "`push` needs a mutable list variable as its first argument",
+                            "`push` needs a list variable as its first argument",
                         ),
                     }
                 }
                 Type::Unit
+            }
+            "split" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Str || arg_types[1] != Type::Str)
+                {
+                    self.error(
+                        args[0].span,
+                        "`split` needs a `string` and a `string` separator",
+                    );
+                }
+                Type::List(Box::new(Type::Str))
+            }
+            "join" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                let ok = arg_types.len() == 2
+                    && arg_types[0] == Type::List(Box::new(Type::Str))
+                    && arg_types[1] == Type::Str;
+                if !ok && arg_types.len() == 2 {
+                    self.error(args[0].span, "`join` needs `[string]` and a `string` separator");
+                }
+                Type::Str
+            }
+            "trim" => {
+                if arg_types.len() != 1 && arg_types.len() != 2 {
+                    self.error(expr.span, "`trim` takes a string and optional characters");
+                }
+                if !arg_types.is_empty() && arg_types[0] != Type::Str {
+                    self.error(args[0].span, "`trim` needs a `string`");
+                }
+                if arg_types.len() == 2 && arg_types[1] != Type::Str {
+                    self.error(args[1].span, "`trim` characters must be a `string`");
+                }
+                Type::Str
+            }
+            "upper" | "lower" | "str_reverse" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(
+                        args[0].span,
+                        format!("`{name}` needs a `string`, found `{}`", arg_types[0]),
+                    );
+                }
+                Type::Str
+            }
+            "contains" | "starts_with" | "ends_with" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Str || arg_types[1] != Type::Str)
+                {
+                    self.error(args[0].span, format!("`{name}` needs two `string` values"));
+                }
+                Type::Bool
+            }
+            "to_int" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(
+                        args[0].span,
+                        format!("`to_int` needs a `string`, found `{}`", arg_types[0]),
+                    );
+                }
+                Type::Int
+            }
+            "replace" => {
+                self.expect_args(expr, name, &arg_types, 3);
+                if arg_types.len() == 3 && arg_types.iter().any(|t| *t != Type::Str) {
+                    self.error(args[0].span, "`replace` needs three `string` values");
+                }
+                Type::Str
+            }
+            "abs" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Int {
+                    self.error(args[0].span, "`abs` needs an `int`");
+                }
+                Type::Int
+            }
+            "min" | "max" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Int || arg_types[1] != Type::Int)
+                {
+                    self.error(args[0].span, format!("`{name}` needs two `int` values"));
+                }
+                Type::Int
             }
             _ => {
                 let Some(sig) = self.fns.get(name).cloned() else {

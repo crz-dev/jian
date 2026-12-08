@@ -1,0 +1,9 @@
+{
+  "id": "string_words",
+  "title": "String words",
+  "kind": "implement",
+  "spec": "Write word_count(s: string) -> int and longest(s: string) -> int. Split s on spaces after trimming it, count the words, and find the longest word length. In main use s = \"  the quick brown fox  \" and print the word count on one line and the longest length on the next line.",
+  "expected_stdout": ["4", "5"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

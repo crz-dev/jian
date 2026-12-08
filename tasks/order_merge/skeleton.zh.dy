@@ -1,12 +1,12 @@
 构 Order { price: 整, qty: 整 }
 
 函 merge(a: Order, b: Order) -> Order {
-  // fill: return a new Order with summed price and qty
+  ? // new Order, summed fields
 }
 
 函 main() {
-  令 a = Order { price: 120, qty: 2 };
-  令 b = Order { price: 80, qty: 3 };
-  令 c = merge(a, b);
-  印 c.price * c.qty;
+  设 a = Order { price: 120, qty: 2 }
+  设 b = Order { price: 80, qty: 3 }
+  设 c = merge(a, b)
+  印 c.price * c.qty
 }

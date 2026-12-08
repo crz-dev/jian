@@ -33,6 +33,15 @@ fn kw(variant: &Variant, k: Keyword) -> &'static str {
     variant.spell(k)
 }
 
+/// Compact variants end statements at the newline; the English surface keeps
+/// explicit semicolons for familiarity.
+fn stmt_end(out: &mut String, variant: &Variant) {
+    if !variant.compact {
+        out.push(';');
+    }
+    out.push('\n');
+}
+
 fn ty(variant: &Variant, t: &Type) -> String {
     match t {
         Type::Int => kw(variant, Keyword::TypeInt).to_string(),
@@ -113,14 +122,14 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
             }
             out.push_str(" = ");
             out.push_str(&expr(variant, init));
-            out.push_str(";\n");
+            stmt_end(out, variant);
         }
-        StmtKind::Assign { name, value } => {
+        StmtKind::Set { target, value } => {
             out.push_str(&pad);
-            out.push_str(name);
+            out.push_str(&expr(variant, target));
             out.push_str(" = ");
             out.push_str(&expr(variant, value));
-            out.push_str(";\n");
+            stmt_end(out, variant);
         }
         StmtKind::If { .. } => {
             let rendered = render_if(checked, variant, stmt, depth);
@@ -189,17 +198,17 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
                 out.push(' ');
                 out.push_str(&expr(variant, e));
             }
-            out.push_str(";\n");
+            stmt_end(out, variant);
         }
         StmtKind::Break => {
             out.push_str(&pad);
             out.push_str(kw(variant, Keyword::Break));
-            out.push_str(";\n");
+            stmt_end(out, variant);
         }
         StmtKind::Continue => {
             out.push_str(&pad);
             out.push_str(kw(variant, Keyword::Continue));
-            out.push_str(";\n");
+            stmt_end(out, variant);
         }
         StmtKind::Print(value) => {
             out.push_str(&pad);
@@ -212,12 +221,12 @@ fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt
                 out.push_str(&expr(variant, value));
                 out.push(')');
             }
-            out.push_str(";\n");
+            stmt_end(out, variant);
         }
         StmtKind::ExprStmt(e) => {
             out.push_str(&pad);
             out.push_str(&expr(variant, e));
-            out.push_str(";\n");
+            stmt_end(out, variant);
         }
     }
 }

@@ -1,13 +1,13 @@
-函 sum_list(xs: [整]) -> 整 {
-  // fill: total of xs
+函 求和(xs: [整]) -> 整 {
+  ? // sum
 }
 
-函 max_list(xs: [整]) -> 整 {
-  // fill: maximum of xs (xs is non-empty)
+函 最大(xs: [整]) -> 整 {
+  ? // max
 }
 
 函 main() {
-  令 xs = [4, 8, 15, 16, 23, 42];
-  印 sum_list(xs);
-  印 max_list(xs);
+  设 xs = [4, 8, 15, 16, 23, 42]
+  印 求和(xs)
+  印 最大(xs)
 }

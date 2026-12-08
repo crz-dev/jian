@@ -1,7 +1,9 @@
 函 reverse(s: 串) -> 串 {
-  // fill: 设 r = ""; 逐 c 于 s { r = c + r; } 返 r;
+  设 r = ""
+  ? // 逐 c 于 s { r = c + r }
+  返 r
 }
 
 函 main() {
-  印 reverse("hello");
+  印 reverse("hello")
 }

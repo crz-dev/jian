@@ -47,7 +47,7 @@ Options:
   --dashboard PATH       Write an interactive HTML dashboard after the run
   --from-jsonl PATH      Build a dashboard from existing results instead of running
   --out DIR              Results directory (default: bench/results)
-  --work DIR             Generated-code directory (default: bench/work)
+  --work DIR             Generated-code directory (default: system temp)
   -h, --help
 
 API keys are read only from the environment: DYAN_API_KEY or DEEPSEEK_API_KEY.
@@ -389,7 +389,10 @@ fn parse_args() -> Result<Options, String> {
         dashboard: None,
         from_jsonl: None,
         out: PathBuf::from("bench/results"),
-        work: PathBuf::from("bench/work"),
+        // Keep OpenCode's working directory outside the repository: otherwise
+        // it loads the project's AGENTS.md into every benchmark session and
+        // inflates the input-token measurement for both languages.
+        work: env::temp_dir().join("dyan-bench-work"),
     };
 
     let args: Vec<String> = env::args().skip(1).collect();
