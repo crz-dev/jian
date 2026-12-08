@@ -12,17 +12,21 @@ because no API key was configured.
 
 ## Latest result
 
-DeepSeek V4.1 Flash, thinking disabled, 10 tasks, two seeds:
+DeepSeek V4.1 Flash, thinking disabled, 10 tasks, two seeds, four surfaces
+(80 runs):
 
 | Path | Pass@1 | Tokens/run | Est. cost/task |
 |---|---:|---:|---:|
-| zh, compact + templates | 100% | 938 | $0.000180 |
-| rust | 100% | 948 | $0.000184 |
+| zh, compact + templates | 100% | 936 | $0.000179 |
+| en, compact | 100% | 1,061 | $0.000194 |
+| hy, compact | 100% | 1,081 | $0.000199 |
+| rust | 100% | 951 | $0.000187 |
 | zh, compact, no templates | 100% | 1,067 | $0.00020 |
 
-The template-assisted Chinese path is slightly cheaper than Rust. The
-from-scratch path is reliable but still above Rust. Full details, caveats and
-commands are in section 11. Earlier sections are kept as history.
+The template-assisted Chinese path is slightly cheaper than Rust. English and
+hybrid are 11–14% above Rust in tokens. The from-scratch Chinese path is
+reliable but still above Rust. Full details, caveats and commands are in
+section 11. Earlier sections are kept as history.
 
 ## 1. Offline pipeline validation (mock provider)
 
@@ -69,7 +73,7 @@ so this validates loop mechanics only, not model repair ability.
 
 ### Correctness tests
 
-`cargo test --workspace` passes 44 tests (38 before the token-cost changes in
+`cargo test --workspace` passes 45 tests (38 before the token-cost changes in
 section 10, plus regression tests for builtin aliases, inferred lets, prompt
 size, compact `设`/`印` forms, and the compact prompt):
 
@@ -387,7 +391,7 @@ The prompt saving is real but small because the previous prompt was already
 compact. The larger effect in a real session is whether the model writes
 inferred lets and avoids repairs; both sessions below did use inferred lets.
 
-After the changes, `cargo test --workspace` passes 44 tests and the same mock
+After the changes, `cargo test --workspace` passes 45 tests and the same mock
 run passes 40/40.
 
 ### Controlled four-session comparison
@@ -568,15 +572,35 @@ Interpretation:
   hints for seven implement tasks. Do not present the $0.000180 number as a
   from-scratch result; the from-scratch path is the $0.00020 row.
 
+### Four-surface dashboard run
+
+The current dashboard uses a fresh four-surface run: `zh`, `en`, `hy` and
+`rust`, 10 tasks, two seeds (80 runs), same no-thinking compact configuration.
+English and hybrid use the generic compact prompt; Chinese uses its task
+templates.
+
+| Variant | Runs | Pass@1 | Tokens/run | Est. cost/task | Wall/run |
+|---|---:|---:|---:|---:|---:|
+| zh | 20 | 100% | 936 | $0.000179 | 9.38s |
+| en | 20 | 100% | 1,061 | $0.000194 | 8.97s |
+| hy | 20 | 100% | 1,081 | $0.000199 | 9.41s |
+| rust | 20 | 100% | 951 | $0.000187 | 9.36s |
+| **total** | 80 | 100% | 1,007 | $0.000190 | 9.28s |
+
+All 80 runs passed on the first attempt. Chinese is the cheapest surface;
+English and hybrid are 11–14% above it in tokens. This is the dataset embedded
+in `docs/benchmark.html`.
+
 ### Tests and dashboard
 
-`cargo test --workspace` passes 44 tests. The mock pipeline passes 40/40
+`cargo test --workspace` passes 45 tests. The mock pipeline passes 40/40
 (10 tasks × 3 Dyan variants + Rust baseline), 1.00 attempts/run.
 
 `docs/benchmark.html` was generated from
-`docs/benchmarks/final-compact2.jsonl`; it embeds
-40 records, provider `agent`, model `opencode-go/deepseek-v4.1-flash#no-think`,
-the agent-session provenance banner, and no external HTTP references.
+`docs/benchmarks/final-surfaces.jsonl`; it embeds 80 records, four variants,
+provider `agent`, model `opencode-go/deepseek-v4.1-flash#no-think`, the
+agent-session provenance banner, and no external HTTP references. The older
+two-surface dataset is kept as `docs/benchmarks/final-compact2.jsonl`.
 
 ### Caveats
 

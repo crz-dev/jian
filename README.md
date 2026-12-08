@@ -80,20 +80,24 @@ Rust backend.
 ## How good is it?
 
 Latest benchmark: DeepSeek V4.1 Flash with thinking disabled, 10 tasks,
-two seeds (40 runs). The Chinese path uses optional task templates; the Rust
-baseline is a normal single-file Rust prompt.
+two seeds, four surfaces (80 runs). The Chinese path uses optional task
+templates; English and hybrid use the generic compact prompt, Rust uses its
+standard single-file prompt.
 
 | Path | Pass@1 | Tokens/run | Est. cost/task |
 |---|---:|---:|---:|
-| zh, compact + templates | 100% | 938 | $0.000180 |
-| rust | 100% | 948 | $0.000184 |
+| zh, compact + templates | 100% | 936 | $0.000179 |
+| en, compact | 100% | 1,061 | $0.000194 |
+| hy, compact | 100% | 1,081 | $0.000199 |
+| rust | 100% | 951 | $0.000187 |
 | zh, compact, no templates | 100% | 1,067 | $0.00020 |
 
-So Chinese is slightly cheaper than Rust on this suite, with the same 100%
-first-try pass rate. It is **template-assisted**: seven implement tasks provide
-a skeleton with signatures, `main` and hints.
+Chinese is slightly cheaper than Rust on this suite, with the same 100%
+first-try pass rate. English and hybrid are 11–14% above Rust in tokens. The
+Chinese win is **template-assisted**: seven implement tasks provide a skeleton
+with signatures, `main` and hints.
 
-Without templates, Rust still wins on tokens (948 vs 1,067). That is the honest
+Without templates, Rust still wins on tokens (951 vs 1,067). That is the honest
 limit: the cost advantage comes from combining no-thinking, a compact prompt and
 task templates, not from the Chinese keywords alone.
 
