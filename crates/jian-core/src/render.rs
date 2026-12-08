@@ -165,6 +165,17 @@ impl Renderer<'_> {
             }
             Type::Named(name) => name.clone(),
             Type::Param(name) => name.clone(),
+            Type::Generic(name, args) => {
+                let mut s = format!("{name}<");
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(&self.ty(arg));
+                }
+                s.push('>');
+                s
+            }
             Type::Unit => "unit".to_string(),
         }
     }
@@ -196,6 +207,11 @@ impl Renderer<'_> {
         out.push_str(self.kw(Keyword::Struct));
         out.push(' ');
         out.push_str(&s.name);
+        if !s.type_params.is_empty() {
+            out.push('<');
+            out.push_str(&s.type_params.join(", "));
+            out.push('>');
+        }
         out.push_str(" {\n");
         for field in &s.fields {
             out.push_str("  ");
@@ -214,6 +230,11 @@ impl Renderer<'_> {
         out.push_str(self.kw(Keyword::Enum));
         out.push(' ');
         out.push_str(&e.name);
+        if !e.type_params.is_empty() {
+            out.push('<');
+            out.push_str(&e.type_params.join(", "));
+            out.push('>');
+        }
         out.push_str(" {\n");
         for variant in &e.variants {
             out.push_str("  ");
@@ -627,8 +648,23 @@ impl Renderer<'_> {
             ExprKind::Field(object, field) => {
                 format!("{}.{}", self.expr(object), field)
             }
-            ExprKind::StructLit { name, fields } => {
-                let mut s = format!("{name} {{ ");
+            ExprKind::StructLit {
+                name,
+                type_args,
+                fields,
+            } => {
+                let mut s = format!("{name}");
+                if !type_args.is_empty() {
+                    s.push_str("::<");
+                    for (i, arg) in type_args.iter().enumerate() {
+                        if i > 0 {
+                            s.push_str(", ");
+                        }
+                        s.push_str(&self.ty(arg));
+                    }
+                    s.push('>');
+                }
+                s.push_str(" { ");
                 for (i, (field, value)) in fields.iter().enumerate() {
                     if i > 0 {
                         s.push_str(", ");
@@ -642,10 +678,23 @@ impl Renderer<'_> {
             }
             ExprKind::EnumLit {
                 enum_name,
+                type_args,
                 variant,
                 args,
             } => {
-                let mut s = format!("{enum_name}::{variant}");
+                let mut s = format!("{enum_name}");
+                if !type_args.is_empty() {
+                    s.push_str("::<");
+                    for (i, arg) in type_args.iter().enumerate() {
+                        if i > 0 {
+                            s.push_str(", ");
+                        }
+                        s.push_str(&self.ty(arg));
+                    }
+                    s.push('>');
+                }
+                s.push_str("::");
+                s.push_str(variant);
                 if !args.is_empty() {
                     s.push('(');
                     for (i, arg) in args.iter().enumerate() {

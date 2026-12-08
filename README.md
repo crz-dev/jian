@@ -107,6 +107,22 @@ fn render<T: Show>(x: T) -> string { x.show() }
 fn first<T>(xs: [T]) -> T { xs[0] }
 ```
 
+Structs and enums can be generic too, and the standard library covers the common
+collection work:
+
+```jian
+struct Pair<A, B> { first: A, second: B }
+enum Option<T> { Some(T), None }
+
+let p = Pair { first: 1, second: "a" };
+let o: Option<int> = Option::Some(2);
+print(sort([3, 1, 2]));   // [1, 2, 3]
+print(sum([1, 2, 3]));    // 6
+```
+
+Collections: `sort`, `sort_by`, `find`, `index_of`, `reverse`, `sum`;
+strings: `lines`, `repeat`, `split`, `join`, `trim`, `replace`, `contains`.
+
 Functions are values: `fn(int) -> int` is a type, `double` names a function
 value, and `fn(x: int) { ... }` is a closure. `"hi {name}"` interpolates a
 variable or field, and `s[a..b]` slices strings and lists.
@@ -307,17 +323,18 @@ of Rust that compiles and prints expected output.
 
 ## Status
 
-Working: lists, maps and structs, enums with `match`, floats, string operations,
-interpolation and slicing, struct/enum methods and equality, traits and generic
-functions with bounds, `assert`/`assert_eq` with `jian test`, first-class
+Working: lists, maps and structs, generic structs/enums, enums with `match`,
+floats, string operations, interpolation and slicing, struct/enum methods and
+equality, traits and generic functions with bounds, `sort`/`find`/`sum` and
+other collection helpers, `assert`/`assert_eq` with `jian test`, first-class
 functions and closures, functions and recursion, `if`/`while`/ranges,
 `break`/`continue`, `Result` values with `?` propagation, multi-file imports,
 file/stdin/env/args I/O, `extern fn` interop through `rust/shim.rs` with Cargo
 dependencies, static checking, canonical IR, formatter, all three surfaces,
 cached Rust runner and the benchmark harness.
 
-Not yet: generic structs/enums, trait objects, static/associated methods,
-function values in containers, direct crate calls, generics in extern
+Not yet: methods/impls on generic types, trait objects, static/associated
+methods, function values in containers, direct crate calls, generics in extern
 signatures, and pattern matching beyond enums.
 
 ## Docs

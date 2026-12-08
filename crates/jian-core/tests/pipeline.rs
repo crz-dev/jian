@@ -1627,3 +1627,200 @@ fn generic_errors_are_reported() {
         .iter()
         .any(|e| e.message.contains("function types cannot instantiate")));
 }
+
+const STDLIB: &str = r#"
+fn main() {
+  print(sort([3, 1, 2]));
+  print(sort(["b", "a"]));
+  print(sort([2.5, 1.5]));
+  print(sort_by([3, 1, 2], fn(a: int, b: int) { a > b }));
+  print(sum([1, 2, 3]));
+  print(sum([1.5, 2.5]));
+  print(reverse([1, 2, 3]));
+  print(index_of(["a", "b"], "b"));
+  print(index_of([1, 2], 9));
+  print(find([1, 2, 3], fn(x: int) { x == 2 }));
+  print(find([1, 2, 3], fn(x) { x == 9 }));
+  print(lines("a\nb\r\nc"));
+  print(repeat("ab", 3));
+}
+"#;
+
+#[test]
+fn stdlib_sort_find_and_string_helpers_run() {
+    let out = compile_to_rust(STDLIB).unwrap();
+    let run = run_generated("stdlib8", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "[1, 2, 3]\n[\"a\", \"b\"]\n[1.5, 2.5]\n[3, 2, 1]\n6\n4\n[3, 2, 1]\n1\n-1\n1\n-1\n[\"a\", \"b\", \"c\"]\nababab\n"
+    );
+}
+
+#[test]
+fn stdlib_helpers_round_trip() {
+    let compiled = compile(STDLIB).unwrap();
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "stdlib round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn stdlib_type_errors_are_reported() {
+    let sort = compile("fn main() { print(sort([true, false])) }").unwrap_err();
+    assert!(sort
+        .iter()
+        .any(|e| e.message.contains("`sort` needs a list of")));
+
+    let predicate = compile(
+        "fn main() { print(sort_by([1, 2], fn(a: int, b: int) { a + b })) }",
+    )
+    .unwrap_err();
+    assert!(predicate
+        .iter()
+        .any(|e| e.message.contains("predicate must return `bool`")));
+
+    let sum = compile("fn main() { print(sum([\"a\"])) }").unwrap_err();
+    assert!(sum.iter().any(|e| e.message.contains("`sum` needs")));
+
+    let index = compile("fn main() { print(index_of([1, 2], \"x\")) }").unwrap_err();
+    assert!(index
+        .iter()
+        .any(|e| e.message.contains("`index_of` value must be")));
+
+    let repeat = compile("fn main() { print(repeat(1, 2)) }").unwrap_err();
+    assert!(repeat
+        .iter()
+        .any(|e| e.message.contains("`repeat` needs")));
+
+    let find = compile("fn main() { print(find([1], fn(x: int) { x })) }").unwrap_err();
+    assert!(find
+        .iter()
+        .any(|e| e.message.contains("predicate must return `bool`")));
+}
+
+const GENERIC_TYPES: &str = r#"
+struct Pair<A, B> {
+  first: A,
+  second: B,
+}
+
+enum Option<T> {
+  Some(T),
+  None,
+}
+
+fn unwrap_or<T>(o: Option<T>, d: T) -> T {
+  match o {
+    Some(x) => { return x }
+    None => { return d }
+  }
+}
+
+fn main() {
+  let p = Pair { first: 1, second: "a" };
+  print(p.first);
+  print(p.second);
+  let q: Pair<string, int> = Pair::<string, int> { first: "x", second: 2 };
+  print(q.second);
+  let o: Option<int> = Option::Some(5);
+  print(unwrap_or(o, 0));
+  print(unwrap_or(Option::<int>::None, 9));
+  let n: Option<Pair<int, int>> = Option::Some(Pair { first: 1, second: 2 });
+  match n {
+    Some(v) => { print(v.second) }
+    None => { print(0) }
+  }
+  print(p == Pair { first: 1, second: "a" });
+}
+"#;
+
+#[test]
+fn generic_structs_and_enums_run() {
+    let out = compile_to_rust(GENERIC_TYPES).unwrap();
+    let run = run_generated("generic-types", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "1\na\n2\n5\n9\n2\ntrue\n"
+    );
+}
+
+#[test]
+fn generic_structs_and_enums_round_trip() {
+    let compiled = compile(GENERIC_TYPES).unwrap();
+    assert!(
+        compiled.ir.contains("(struct Pair (type-params A B)"),
+        "{}",
+        compiled.ir
+    );
+    assert!(
+        compiled.ir.contains("(enum Option (type-params T)"),
+        "{}",
+        compiled.ir
+    );
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "generic type round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn generic_type_errors_are_reported() {
+    let arity = compile(
+        "struct S<T> { x: T }\nfn main() { let s: S<int, string> = S { x: 1 }; print(1) }",
+    )
+    .unwrap_err();
+    assert!(arity
+        .iter()
+        .any(|e| e.message.contains("takes 1 type argument")));
+
+    let infer = compile(
+        "enum Option<T> { Some(T), None }\nfn main() { let o = Option::None; print(1) }",
+    )
+    .unwrap_err();
+    assert!(infer
+        .iter()
+        .any(|e| e.message.contains("cannot infer type parameter")));
+
+    let methods = compile(
+        "struct S<T> { x: T, fn f(self) -> int { 1 } }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(methods
+        .iter()
+        .any(|e| e.message.contains("methods on generic types")));
+
+    let impls = compile(
+        "struct S<T> { x: T }\ntrait T { fn f(self) -> int }\nimpl T for S { fn f(self) -> int { 1 } }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(impls
+        .iter()
+        .any(|e| e.message.contains("impls for generic types")));
+
+    let cycle = compile(
+        "enum Option<T> { Some(T), None }\nstruct Node<T> { next: Option<Node<T>> }\nfn main() { print(1) }",
+    )
+    .unwrap_err();
+    assert!(cycle
+        .iter()
+        .any(|e| e.message.contains("contains itself")));
+
+    let key = compile(
+        "struct P<A, B> { a: A, b: B }\nfn main() { let m: {P<int, int>: int} = {}; print(1) }",
+    )
+    .unwrap_err();
+    assert!(key.iter().any(|e| e.message.contains("map keys must be")));
+}

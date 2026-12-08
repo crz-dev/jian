@@ -161,10 +161,11 @@ file     := (import_decl | extern_decl | struct_decl | enum_decl | trait_decl
            | impl_decl | fn_decl)*
 import_decl := "import" STRING ";"?
 extern_decl := "extern" "fn" IDENT "(" params? ")" ("->" type)? ";"?
-struct_decl := "struct" IDENT "{" (struct_member ("," struct_member)* ","?)? "}"
+struct_decl := "struct" IDENT type_names? "{" (struct_member ("," struct_member)* ","?)? "}"
+type_names := "<" IDENT ("," IDENT)* ">"
 struct_member := field | method
 field    := IDENT ":" type
-enum_decl := "enum" IDENT "{" (enum_member ("," enum_member)* ","?)? "}"
+enum_decl := "enum" IDENT type_names? "{" (enum_member ("," enum_member)* ","?)? "}"
 enum_member := variant | method
 variant  := IDENT ("(" (type ("," type)*)? ")")?
 method   := "fn" IDENT "(" "self" ("," param)* ")" ("->" type)? block
@@ -179,6 +180,7 @@ param    := IDENT ":" type
 type     := "int" | "float" | "bool" | "string" | "[" type "]" | "{" type ":" type "}"
           | ("Result" | "结果") "[" type "]"
           | "fn" "(" (type ("," type)*)? ")" ("->" type)?
+          | IDENT ("<" type ("," type)* ">")?
           | IDENT
 
 block    := "{" stmt* "}"
@@ -230,6 +232,10 @@ struct_lit := IDENT "{" IDENT ":" expr ("," IDENT ":" expr)* ","? "}"
 enum_lit   := IDENT "::" IDENT ("(" (expr ("," expr)*)? ")")?
 postfix    := primary ("[" expr "]" | "[" expr ".." ("=")? expr "]" | "." IDENT | "?")*
 ```
+
+A generic struct literal or variant may name its type arguments with a
+turbofish: `Pair::<int, string> { ... }`, `Option::<int>::None`. Without them,
+type arguments are inferred from the field or payload values.
 
 A `{` at the start of an expression is a map literal. Inside a struct literal
 only a bare identifier before `:` names a field, so `P { m: {"a": 1} }` parses
@@ -298,8 +304,9 @@ must be `bool`.
 ## Semantics
 
 - Static types: `int` (i64), `float` (f64), `bool`, `string`, `[T]`, maps,
-  `Result[T]`, `fn(T) -> R`, struct names, enum names, and unit for functions
-  that return nothing. No implicit numeric widening.
+  `Result[T]`, `fn(T) -> R`, struct names, generic types like `Pair<int, string>`,
+  enum names, and unit for functions that return nothing. No implicit numeric
+  widening.
 - Local bindings are mutable. `设 x = e;` is the compact Chinese form of
   `令 变 x = e;`; `let x = e;` and `令 x = e;` declare the same thing. Parameters
   and `for` variables are also assignable. This is deliberate: an agent should
@@ -388,6 +395,14 @@ must be `bool`.
 
 | `assert(cond);` | `断言(cond);` | `bool -> unit` | panic when false |
 | `assert_eq(a, b);` | `断言等(a, b);` | `T, T -> unit` | panic and show both values |
+| `sort(xs)` | `排序(xs)` | `[int]`/`[float]`/`[string] -> same` | sorted copy |
+| `sort_by(xs, less)` | `排序按(xs, f)` | `[T], fn(T, T) -> bool -> [T]` | `less(a, b)` means `a` first |
+| `find(xs, pred)` | `查找(xs, f)` | `[T], fn(T) -> bool -> int` | first matching index, else -1 |
+| `index_of(xs, v)` | `位置(xs, v)` | `[T], T -> int` | first equal index, else -1 |
+| `lines(s)` | `分行(s)` | `string -> [string]` | split on newlines |
+| `repeat(s, n)` | `重复(s, n)` | `string, int -> string` | repeat `s` `n` times |
+| `sum(xs)` | `求和(xs)` | `[int] -> int` / `[float] -> float` | numeric total |
+| `reverse(xs)` | `倒序(xs)` | `[T] -> [T]` | reversed copy |
 
 ## Methods and testing
 
@@ -450,8 +465,17 @@ debug formatting) and compared with `==`. Other operations need a method from a
 declared bound. Traits declare instance method signatures (`self` first) and are
 implemented per struct/enum; an impl must match every signature and implement
 every method. Trait methods are called like inherent methods and dispatch
-statically. Generic structs/enums, explicit type arguments and trait objects are
-not supported yet.
+statically. Structs and enums may also be generic:
+
+```jian
+struct Pair<A, B> { first: A, second: B }
+enum Option<T> { Some(T), None }
+```
+
+Use `Pair<int, string>` as a type and `Pair { first: 1, second: "a" }` or
+`Option::Some(1)` to construct; type arguments are inferred from the values.
+When they cannot be inferred, name them: `Option::<int>::None`. Methods and
+trait impls on generic types are not supported yet.
 
 ## Canonical IR
 
@@ -541,10 +565,11 @@ fn main() -> Result[int] {
 
 ## Known limitations (v0.1)
 
-- No generic structs or enums, explicit type arguments, trait objects, default
-  trait methods, or impls for primitive types.
-- Methods are instance-only: no static/associated methods, overloads, or
-  interfaces/traits beyond static trait bounds.
+- No generic methods or impls for generic types, trait objects, default trait
+  methods, or impls for primitive types.
+- Methods are instance-only: no static/associated methods or overloads.
+- Generic literals whose parameters cannot be inferred need a turbofish
+  (`Option::<int>::None`).
 - `match` is a statement over enums only: no matching on ints/strings, guards,
   ranges, or in expression position. Float literals have no exponent form.
 - `s[a..b]` requires both bounds; there is no `s[..n]`, `s[n..]`, negative

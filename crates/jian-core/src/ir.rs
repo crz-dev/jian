@@ -32,6 +32,9 @@ fn emit_struct(out: &mut String, checked: &Checked, s: &StructDecl, depth: usize
     out.push_str(&pad(depth));
     out.push_str("(struct ");
     out.push_str(&s.name);
+    if !s.type_params.is_empty() {
+        out.push_str(&format!(" (type-params {})", s.type_params.join(" ")));
+    }
     if s.fields.is_empty() && s.methods.is_empty() {
         out.push_str(")\n");
         return;
@@ -52,6 +55,9 @@ fn emit_enum(out: &mut String, checked: &Checked, e: &EnumDecl, depth: usize) {
     out.push_str(&pad(depth));
     out.push_str("(enum ");
     out.push_str(&e.name);
+    if !e.type_params.is_empty() {
+        out.push_str(&format!(" (type-params {})", e.type_params.join(" ")));
+    }
     if e.variants.is_empty() && e.methods.is_empty() {
         out.push_str(")\n");
         return;
@@ -389,7 +395,7 @@ fn expr(checked: &Checked, e: &Expr) -> String {
         ExprKind::Field(object, field) => {
             format!("(field {} {})", expr(checked, object), field)
         }
-        ExprKind::StructLit { name, fields } => {
+        ExprKind::StructLit { name, fields, .. } => {
             let mut s = format!("(new {name}");
             for (field, value) in fields {
                 s.push_str(&format!(" ({} {})", field, expr(checked, value)));
@@ -401,6 +407,7 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             enum_name,
             variant,
             args,
+            ..
         } => {
             let mut s = format!("(variant {enum_name} {variant}");
             for arg in args {

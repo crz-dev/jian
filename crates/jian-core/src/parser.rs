@@ -289,6 +289,41 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_type_names(&mut self) -> Result<Vec<String>, Diag> {
+        if !self.eat(Punct::Lt) {
+            return Ok(Vec::new());
+        }
+        let mut names = Vec::new();
+        loop {
+            let (name, _) = self.expect_ident()?;
+            names.push(name);
+            if !self.eat(Punct::Comma) {
+                break;
+            }
+            if self.at(Punct::Gt) {
+                break;
+            }
+        }
+        self.expect(Punct::Gt)?;
+        Ok(names)
+    }
+
+    fn parse_type_args(&mut self) -> Result<Vec<Type>, Diag> {
+        self.expect(Punct::Lt)?;
+        let mut args = Vec::new();
+        loop {
+            args.push(self.parse_type()?);
+            if !self.eat(Punct::Comma) {
+                break;
+            }
+            if self.at(Punct::Gt) {
+                break;
+            }
+        }
+        self.expect(Punct::Gt)?;
+        Ok(args)
+    }
+
     fn parse_type_params(&mut self) -> Result<Vec<TypeParam>, Diag> {
         if !self.eat(Punct::Lt) {
             return Ok(Vec::new());
@@ -322,6 +357,7 @@ impl<'a> Parser<'a> {
         let span = self.span();
         self.bump(); // enum
         let (name, _) = self.expect_ident()?;
+        let type_params = self.parse_type_names()?;
         self.expect(Punct::LBrace)?;
         let mut variants = Vec::new();
         let mut methods = Vec::new();
@@ -360,6 +396,7 @@ impl<'a> Parser<'a> {
         self.expect(Punct::RBrace)?;
         Ok(EnumDecl {
             name,
+            type_params,
             variants,
             methods,
             span,
@@ -445,6 +482,7 @@ impl<'a> Parser<'a> {
         let span = self.span();
         self.bump(); // struct
         let (name, _) = self.expect_ident()?;
+        let type_params = self.parse_type_names()?;
         self.expect(Punct::LBrace)?;
         let mut fields = Vec::new();
         let mut methods = Vec::new();
@@ -469,6 +507,7 @@ impl<'a> Parser<'a> {
         self.expect(Punct::RBrace)?;
         Ok(StructDecl {
             name,
+            type_params,
             fields,
             methods,
             span,
@@ -661,6 +700,11 @@ impl<'a> Parser<'a> {
                     let inner = self.parse_type()?;
                     self.expect(Punct::RBracket)?;
                     return Ok(Type::Result(Box::new(inner)));
+                }
+                _ if matches!(self.peek_n(1), Tok::Punct(Punct::Lt)) => {
+                    self.bump(); // name
+                    let args = self.parse_type_args()?;
+                    return Ok(Type::Generic(name.clone(), args));
                 }
                 _ => Type::Named(name.clone()),
             },
@@ -1108,31 +1152,43 @@ impl<'a> Parser<'a> {
             Tok::Kw(Keyword::Fn) => self.parse_closure(),
             Tok::Ident(name) => {
                 self.bump();
-                if self.eat(Punct::ColonColon) {
-                    let (variant, _) = self.expect_ident()?;
-                    let mut args = Vec::new();
-                    if self.eat(Punct::LParen) {
-                        if !self.at(Punct::RParen) {
-                            loop {
-                                args.push(self.parse_expr()?);
-                                if !self.eat(Punct::Comma) {
-                                    break;
-                                }
-                                if self.at(Punct::RParen) {
-                                    break;
-                                }
-                            }
+                if self.at(Punct::ColonColon) {
+                    self.bump();
+                    if self.at(Punct::Lt) {
+                        let type_args = self.parse_type_args()?;
+                        if self.eat(Punct::ColonColon) {
+                            let (variant, _) = self.expect_ident()?;
+                            let args = self.parse_enum_args()?;
+                            Ok(self.new_expr(
+                                ExprKind::EnumLit {
+                                    enum_name: name,
+                                    type_args,
+                                    variant,
+                                    args,
+                                },
+                                span,
+                            ))
+                        } else if self.at(Punct::LBrace) && self.looks_like_struct_literal() {
+                            self.parse_struct_literal(name, type_args, span)
+                        } else {
+                            Err(Diag::new(
+                                span,
+                                "expected `::variant` or a struct literal after type arguments",
+                            ))
                         }
-                        self.expect(Punct::RParen)?;
+                    } else {
+                        let (variant, _) = self.expect_ident()?;
+                        let args = self.parse_enum_args()?;
+                        Ok(self.new_expr(
+                            ExprKind::EnumLit {
+                                enum_name: name,
+                                type_args: Vec::new(),
+                                variant,
+                                args,
+                            },
+                            span,
+                        ))
                     }
-                    Ok(self.new_expr(
-                        ExprKind::EnumLit {
-                            enum_name: name,
-                            variant,
-                            args,
-                        },
-                        span,
-                    ))
                 } else if self.eat(Punct::LParen) {
                     let mut args = Vec::new();
                     if !self.at(Punct::RParen) {
@@ -1151,7 +1207,7 @@ impl<'a> Parser<'a> {
                     // functions are known and shadow builtins globally.
                     Ok(self.new_expr(ExprKind::Call(name, args), span))
                 } else if self.at(Punct::LBrace) && self.looks_like_struct_literal() {
-                    self.parse_struct_literal(name, span)
+                    self.parse_struct_literal(name, Vec::new(), span)
                 } else {
                     Ok(self.new_expr(ExprKind::Var(name), span))
                 }
@@ -1337,7 +1393,31 @@ impl<'a> Parser<'a> {
             && matches!(self.peek_n(2), Tok::Punct(Punct::Colon))
     }
 
-    fn parse_struct_literal(&mut self, name: String, span: Span) -> Result<Expr, Diag> {
+    fn parse_enum_args(&mut self) -> Result<Vec<Expr>, Diag> {
+        let mut args = Vec::new();
+        if self.eat(Punct::LParen) {
+            if !self.at(Punct::RParen) {
+                loop {
+                    args.push(self.parse_expr()?);
+                    if !self.eat(Punct::Comma) {
+                        break;
+                    }
+                    if self.at(Punct::RParen) {
+                        break;
+                    }
+                }
+            }
+            self.expect(Punct::RParen)?;
+        }
+        Ok(args)
+    }
+
+    fn parse_struct_literal(
+        &mut self,
+        name: String,
+        type_args: Vec<Type>,
+        span: Span,
+    ) -> Result<Expr, Diag> {
         self.expect(Punct::LBrace)?;
         let mut fields = Vec::new();
         loop {
@@ -1353,6 +1433,13 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(Punct::RBrace)?;
-        Ok(self.new_expr(ExprKind::StructLit { name, fields }, span))
+        Ok(self.new_expr(
+            ExprKind::StructLit {
+                name,
+                type_args,
+                fields,
+            },
+            span,
+        ))
     }
 }

@@ -13,6 +13,8 @@ pub enum Type {
     Fn(Vec<Type>, Box<Type>),
     /// A generic type parameter such as `T` inside a generic function.
     Param(String),
+    /// `Pair<int, string>`: a generic struct or enum with type arguments.
+    Generic(String, Vec<Type>),
     Named(String),
     Unit,
 }
@@ -37,6 +39,7 @@ impl Type {
                 | Type::Map(_, _)
                 | Type::Result(_)
                 | Type::Param(_)
+                | Type::Generic(_, _)
                 | Type::Named(_)
         )
     }
@@ -47,6 +50,7 @@ impl Type {
             Type::Fn(_, _) => true,
             Type::List(inner) | Type::Result(inner) => inner.contains_fn(),
             Type::Map(key, value) => key.contains_fn() || value.contains_fn(),
+            Type::Generic(_, args) => args.iter().any(Type::contains_fn),
             _ => false,
         }
     }
@@ -73,6 +77,16 @@ impl fmt::Display for Type {
                 write!(f, ") -> {ret}")
             }
             Type::Param(name) => f.write_str(name),
+            Type::Generic(name, args) => {
+                write!(f, "{name}<")?;
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{arg}")?;
+                }
+                f.write_str(">")
+            }
             Type::Named(name) => f.write_str(name),
             Type::Unit => f.write_str("unit"),
         }
@@ -117,6 +131,7 @@ pub struct ImplDecl {
 #[derive(Clone, Debug)]
 pub struct EnumDecl {
     pub name: String,
+    pub type_params: Vec<String>,
     pub variants: Vec<EnumVariant>,
     pub methods: Vec<FnDecl>,
     pub span: Span,
@@ -146,6 +161,7 @@ pub struct ImportDecl {
 #[derive(Clone, Debug)]
 pub struct StructDecl {
     pub name: String,
+    pub type_params: Vec<String>,
     pub fields: Vec<Field>,
     pub methods: Vec<FnDecl>,
     pub span: Span,
@@ -281,6 +297,7 @@ pub enum ExprKind {
     Field(Box<Expr>, String),
     StructLit {
         name: String,
+        type_args: Vec<Type>,
         fields: Vec<(String, Expr)>,
     },
     Unary(UnOp, Box<Expr>),
@@ -289,6 +306,7 @@ pub enum ExprKind {
     /// `Color::Red` or `Shape::Circle(1.0)`.
     EnumLit {
         enum_name: String,
+        type_args: Vec<Type>,
         variant: String,
         args: Vec<Expr>,
     },

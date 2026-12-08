@@ -112,6 +112,17 @@ fn emit_struct(out: &mut String, checked: &Checked, s: &StructDecl) {
     out.push_str("#[derive(Clone, Debug, PartialEq)]\n");
     out.push_str("struct ");
     out.push_str(&ident(&s.name));
+    if !s.type_params.is_empty() {
+        out.push('<');
+        out.push_str(
+            &s.type_params
+                .iter()
+                .map(|p| ident(p))
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        out.push('>');
+    }
     out.push_str(" {\n");
     for field in &s.fields {
         out.push_str("    ");
@@ -128,6 +139,17 @@ fn emit_enum(out: &mut String, checked: &Checked, e: &EnumDecl) {
     out.push_str("#[derive(Clone, Debug, PartialEq)]\n");
     out.push_str("enum ");
     out.push_str(&ident(&e.name));
+    if !e.type_params.is_empty() {
+        out.push('<');
+        out.push_str(
+            &e.type_params
+                .iter()
+                .map(|p| ident(p))
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        out.push('>');
+    }
     out.push_str(" {\n");
     for v in &e.variants {
         out.push_str("    ");
@@ -574,6 +596,7 @@ fn emit_stmt(
             out.push_str(").clone() {\n");
             let enum_name = match checked.expr_type(scrutinee) {
                 Type::Named(name) => name,
+                Type::Generic(name, _) => name,
                 _ => String::new(),
             };
             let arm_pad = format!("{}    ", pad);
@@ -657,7 +680,7 @@ fn emit_stmt(
         StmtKind::Print(value) => {
             out.push_str(&pad);
             match checked.expr_type(value) {
-                Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) | Type::Param(_) => {
+                Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) | Type::Param(_) | Type::Generic(_, _) => {
                     out.push_str("println!(\"{:?}\", ");
                 }
                 _ => out.push_str("println!(\"{}\", "),
@@ -1093,10 +1116,12 @@ fn subst_expr(e: &Expr, source: &str, index: &str) -> Expr {
         }
         ExprKind::EnumLit {
             enum_name,
+            type_args,
             variant,
             args,
         } => ExprKind::EnumLit {
             enum_name: enum_name.clone(),
+            type_args: type_args.clone(),
             variant: variant.clone(),
             args: args.iter().map(|a| subst_expr(a, source, index)).collect(),
         },
@@ -1130,8 +1155,13 @@ fn subst_expr(e: &Expr, source: &str, index: &str) -> Expr {
             Box::new(subst_expr(object, source, index)),
             field.clone(),
         ),
-        ExprKind::StructLit { name, fields } => ExprKind::StructLit {
+        ExprKind::StructLit {
+            name,
+            type_args,
+            fields,
+        } => ExprKind::StructLit {
             name: name.clone(),
+            type_args: type_args.clone(),
             fields: fields
                 .iter()
                 .map(|(k, v)| (k.clone(), subst_expr(v, source, index)))
@@ -1341,8 +1371,16 @@ fn expr(checked: &Checked, e: &Expr) -> String {
         ExprKind::Field(object, field) => {
             format!("({}).{}", expr(checked, object), ident(field))
         }
-        ExprKind::StructLit { name, fields } => {
-            let mut s = format!("{} {{ ", ident(name));
+        ExprKind::StructLit { name, fields, .. } => {
+            let prefix = match checked.expr_type(e) {
+                Type::Generic(_, args) if !args.is_empty() => format!(
+                    "{}::<{}>",
+                    ident(name),
+                    args.iter().map(rust_type).collect::<Vec<_>>().join(", ")
+                ),
+                _ => ident(name),
+            };
+            let mut s = format!("{prefix} {{ ");
             for (i, (field, value)) in fields.iter().enumerate() {
                 if i > 0 {
                     s.push_str(", ");
@@ -1358,8 +1396,17 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             enum_name,
             variant,
             args,
+            ..
         } => {
-            let mut s = format!("{}::{}", ident(enum_name), ident(variant));
+            let prefix = match checked.expr_type(e) {
+                Type::Generic(_, targs) if !targs.is_empty() => format!(
+                    "{}::<{}>",
+                    ident(enum_name),
+                    targs.iter().map(rust_type).collect::<Vec<_>>().join(", ")
+                ),
+                _ => ident(enum_name),
+            };
+            let mut s = format!("{prefix}::{}", ident(variant));
             if !args.is_empty() {
                 s.push('(');
                 for (i, arg) in args.iter().enumerate() {
@@ -1436,6 +1483,21 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                     "({}).iter().cloned().filter({}).collect::<Vec<_>>()",
                     expr(checked, &args[0]),
                     filter_arg(checked, &args[1])
+                ),
+                "sort_by" => format!(
+                    "{{ let mut __jian_v = ({}).clone(); let __jian_f = {}; \
+__jian_v.sort_by(|a, b| {{ let mut __jian_x = a.clone(); let mut __jian_y = b.clone(); \
+if (__jian_f)(__jian_x.clone(), __jian_y.clone()) {{ std::cmp::Ordering::Less }} \
+else if (__jian_f)(__jian_y, __jian_x) {{ std::cmp::Ordering::Greater }} \
+else {{ std::cmp::Ordering::Equal }} }}); __jian_v }}",
+                    expr(checked, &args[0]),
+                    closure_arg(checked, &args[1], false)
+                ),
+                "find" => format!(
+                    "{{ let __jian_f = {}; ({}).iter().cloned()\
+.position(|__jian_x| (__jian_f)(__jian_x)).map(|__jian_i| __jian_i as i64).unwrap_or(-1) }}",
+                    closure_arg(checked, &args[1], false),
+                    expr(checked, &args[0])
                 ),
                 "reduce" => format!(
                     "({}).iter().cloned().fold({}, {})",
@@ -1696,6 +1758,47 @@ Ok(()) }})()",
                 owned_expr(checked, &args[0]),
                 owned_expr(checked, &args[1])
             ),
+            "sort" => {
+                let float = matches!(checked.expr_type(&args[0]), Type::List(inner) if *inner == Type::Float);
+                if float {
+                    format!(
+                        "{{ let mut __jian_v = ({}).clone(); \
+__jian_v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); __jian_v }}",
+                        expr(checked, &args[0])
+                    )
+                } else {
+                    format!(
+                        "{{ let mut __jian_v = ({}).clone(); __jian_v.sort(); __jian_v }}",
+                        expr(checked, &args[0])
+                    )
+                }
+            }
+            "index_of" => format!(
+                "{{ ({}).iter().cloned().position(|__jian_x| __jian_x == ({})).map(|__jian_i| __jian_i as i64).unwrap_or(-1) }}",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
+            "lines" => format!(
+                "({}).lines().map(|__jian_l| __jian_l.to_string()).collect::<Vec<String>>()",
+                expr(checked, &args[0])
+            ),
+            "repeat" => format!(
+                "({}).repeat(({}) as usize)",
+                expr(checked, &args[0]),
+                expr(checked, &args[1])
+            ),
+            "sum" => {
+                let float = matches!(checked.expr_type(&args[0]), Type::List(inner) if *inner == Type::Float);
+                if float {
+                    format!("({}).iter().sum::<f64>()", expr(checked, &args[0]))
+                } else {
+                    format!("({}).iter().sum::<i64>()", expr(checked, &args[0]))
+                }
+            }
+            "reverse" => format!(
+                "({}).iter().cloned().rev().collect::<Vec<_>>()",
+                expr(checked, &args[0])
+            ),
             "eprint" => {
                 let selector = match checked.expr_type(&args[0]) {
                     Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) => "{:?}",
@@ -1712,7 +1815,7 @@ Ok(()) }})()",
         }
         ExprKind::Propagate(inner) => format!("({})?", owned_expr(checked, inner)),
         ExprKind::Closure { params, body, .. } => {
-            closure_literal(checked, params, body, false)
+            closure_literal(checked, e.id, params, body, false)
         }
     }
 }
@@ -1720,7 +1823,7 @@ Ok(()) }})()",
 fn filter_arg(checked: &Checked, e: &Expr) -> String {
     match &e.kind {
         ExprKind::Closure { params, body, .. } => {
-            closure_literal(checked, params, body, true)
+            closure_literal(checked, e.id, params, body, true)
         }
         // `filter` passes `&T`; adapt a function value to take an owned clone.
         _ => format!(
@@ -1733,7 +1836,7 @@ fn filter_arg(checked: &Checked, e: &Expr) -> String {
 fn closure_arg(checked: &Checked, e: &Expr, ref_first: bool) -> String {
     match &e.kind {
         ExprKind::Closure { params, body, .. } => {
-            closure_literal(checked, params, body, ref_first)
+            closure_literal(checked, e.id, params, body, ref_first)
         }
         _ => expr(checked, e),
     }
@@ -1741,13 +1844,23 @@ fn closure_arg(checked: &Checked, e: &Expr, ref_first: bool) -> String {
 
 fn closure_literal(
     checked: &Checked,
+    id: u32,
     params: &[(String, Option<Type>)],
     body: &[Stmt],
     ref_first: bool,
 ) -> String {
+    let sig = checked
+        .closure_signature(id)
+        .map(|(params, _)| params.clone())
+        .unwrap_or_default();
+    let param_type = |i: usize| sig.get(i).map(rust_type);
     let mut s = String::from("|");
     if ref_first && !params.is_empty() {
         s.push_str("__jian_ref");
+        if let Some(ty) = param_type(0) {
+            s.push_str(": &");
+            s.push_str(&ty);
+        }
     } else {
         for (i, (name, _)) in params.iter().enumerate() {
             if i > 0 {
@@ -1755,14 +1868,23 @@ fn closure_literal(
             }
             s.push_str("mut ");
             s.push_str(&ident(name));
+            if let Some(ty) = param_type(i) {
+                s.push_str(": ");
+                s.push_str(&ty);
+            }
         }
     }
     s.push_str("| {\n");
     if ref_first && !params.is_empty() {
         s.push_str(&format!(
-            "    let mut {} = __jian_ref.clone();\n",
+            "    let mut {}",
             ident(&params[0].0)
         ));
+        if let Some(ty) = param_type(0) {
+            s.push_str(": ");
+            s.push_str(&ty);
+        }
+        s.push_str(" = __jian_ref.clone();\n");
     }
     let mut scopes: Scopes = vec![params.iter().map(|(n, _)| n.clone()).collect()];
     if let Some((last, rest)) = body.split_last() {
@@ -1849,6 +1971,11 @@ fn rust_type(ty: &Type) -> String {
             format!("impl Fn({}) -> {}", params.join(", "), rust_type(ret))
         }
         Type::Named(name) => ident(name),
+        Type::Generic(name, args) => format!(
+            "{}<{}>",
+            ident(name),
+            args.iter().map(rust_type).collect::<Vec<_>>().join(", ")
+        ),
         Type::Param(name) => ident(name),
         Type::Unit => "()".to_string(),
     }

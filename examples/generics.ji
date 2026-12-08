@@ -1,0 +1,26 @@
+struct Pair<A, B> {
+  first: A,
+  second: B,
+}
+
+enum Option<T> {
+  Some(T),
+  None,
+}
+
+fn unwrap_or<T>(o: Option<T>, d: T) -> T {
+  match o {
+    Some(x) => { return x }
+    None => { return d }
+  }
+}
+
+fn main() {
+  let p = Pair { first: 1, second: "a" };
+  print(p.first + 1);
+  print(p.second + "!");
+  let o: Option<int> = Option::Some(5);
+  print(unwrap_or(o, 0));
+  print(unwrap_or(Option::<int>::None, 9));
+  print(p == Pair { first: 1, second: "a" });
+}

@@ -65,18 +65,20 @@ struct FnSig {
 struct StructInfo {
     fields: Vec<(String, Type)>,
     methods: HashMap<String, FnSig>,
+    type_params: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
 struct EnumInfo {
     variants: Vec<(String, Vec<Type>)>,
     methods: HashMap<String, FnSig>,
+    type_params: Vec<String>,
 }
 
 /// Names that would collide with Rust types emitted by codegen.
 const RESERVED_TYPE_NAMES: &[&str] = &[
-    "String", "Vec", "Box", "Option", "Result", "Clone", "Debug", "i32", "i64", "u32", "u64",
-    "usize", "f64", "str", "char",
+    "String", "Vec", "Box", "Result", "Clone", "Debug", "i32", "i64", "u32", "u64", "usize",
+    "f64", "str", "char",
 ];
 
 impl StructInfo {
@@ -166,6 +168,15 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
     // First reserve every struct and function name, so field and parameter
     // types can refer forward without ordering rules.
     for s in &module.structs {
+        let mut seen_params = HashSet::new();
+        for tp in &s.type_params {
+            if !seen_params.insert(tp.clone()) {
+                checker.error(
+                    s.span,
+                    format!("type parameter `{tp}` appears more than once"),
+                );
+            }
+        }
         if RESERVED_TYPE_NAMES.contains(&s.name.as_str()) {
             checker.error(
                 s.span,
@@ -180,10 +191,19 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         } else {
             checker
                 .structs
-                .insert(s.name.clone(), StructInfo { fields: Vec::new(), methods: HashMap::new() });
+                .insert(s.name.clone(), StructInfo { fields: Vec::new(), methods: HashMap::new(), type_params: s.type_params.clone() });
         }
     }
     for e in &module.enums {
+        let mut seen_params = HashSet::new();
+        for tp in &e.type_params {
+            if !seen_params.insert(tp.clone()) {
+                checker.error(
+                    e.span,
+                    format!("type parameter `{tp}` appears more than once"),
+                );
+            }
+        }
         if e.variants.is_empty() {
             checker.error(e.span, format!("enum `{}` needs at least one variant", e.name));
         }
@@ -207,7 +227,7 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         } else {
             checker
                 .enums
-                .insert(e.name.clone(), EnumInfo { variants: Vec::new(), methods: HashMap::new() });
+                .insert(e.name.clone(), EnumInfo { variants: Vec::new(), methods: HashMap::new(), type_params: e.type_params.clone() });
         }
     }
     // Reserve trait names before function signatures so bounds can refer to
@@ -298,6 +318,7 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
 
     // Resolve struct fields now that all names exist.
     for s in &module.structs {
+        checker.type_params = s.type_params.iter().cloned().collect();
         let mut fields = Vec::new();
         let mut seen = HashSet::new();
         for field in &s.fields {
@@ -321,9 +342,11 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         if let Some(info) = checker.structs.get_mut(&s.name) {
             info.fields = fields;
         }
+        checker.type_params.clear();
     }
     // Resolve enum payloads now that structs and enums exist.
     for e in &module.enums {
+        checker.type_params = e.type_params.iter().cloned().collect();
         let mut variants = Vec::new();
         let mut seen = HashSet::new();
         for v in &e.variants {
@@ -351,11 +374,24 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
         if let Some(info) = checker.enums.get_mut(&e.name) {
             info.variants = variants;
         }
+        checker.type_params.clear();
     }
 
     // Resolve method signatures now that every type exists.
     for s in &module.structs {
         let mut methods = HashMap::new();
+        if !s.type_params.is_empty() {
+            if !s.methods.is_empty() {
+                checker.error(
+                    s.span,
+                    "methods on generic types are not supported yet",
+                );
+            }
+            if let Some(info) = checker.structs.get_mut(&s.name) {
+                info.methods = methods;
+            }
+            continue;
+        }
         let fields: HashSet<String> = s.fields.iter().map(|f| f.name.clone()).collect();
         for m in &s.methods {
             if fields.contains(&m.name) {
@@ -395,6 +431,18 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
     }
     for e in &module.enums {
         let mut methods = HashMap::new();
+        if !e.type_params.is_empty() {
+            if !e.methods.is_empty() {
+                checker.error(
+                    e.span,
+                    "methods on generic types are not supported yet",
+                );
+            }
+            if let Some(info) = checker.enums.get_mut(&e.name) {
+                info.methods = methods;
+            }
+            continue;
+        }
         for m in &e.methods {
             let mut params = Vec::new();
             for p in m.params.iter().skip(1) {
@@ -470,6 +518,24 @@ pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, V
             checker.error(
                 imp.span,
                 format!("unknown type `{}` in impl", imp.type_name),
+            );
+            continue;
+        }
+        let generic = checker
+            .structs
+            .get(&imp.type_name)
+            .map(|info| !info.type_params.is_empty())
+            .or_else(|| {
+                checker
+                    .enums
+                    .get(&imp.type_name)
+                    .map(|info| !info.type_params.is_empty())
+            })
+            .unwrap_or(false);
+        if generic {
+            checker.error(
+                imp.span,
+                "impls for generic types are not supported yet",
             );
             continue;
         }
@@ -694,6 +760,40 @@ impl Checker {
                 }
                 Some(Type::Result(Box::new(inner)))
             }
+            Type::Generic(name, args) => {
+                let params = self
+                    .structs
+                    .get(name)
+                    .map(|info| info.type_params.clone())
+                    .or_else(|| self.enums.get(name).map(|info| info.type_params.clone()));
+                let Some(params) = params else {
+                    self.error(span, format!("unknown type `{name}`"));
+                    return None;
+                };
+                let mut resolved = Vec::new();
+                for arg in args {
+                    match self.resolve_type(arg, span) {
+                        Some(ty) if ty.contains_fn() => {
+                            self.error(span, "a generic argument cannot be a function yet");
+                            return None;
+                        }
+                        Some(ty) => resolved.push(ty),
+                        None => return None,
+                    }
+                }
+                if resolved.len() != params.len() {
+                    self.error(
+                        span,
+                        format!(
+                            "`{name}` takes {} type argument(s), found {}",
+                            params.len(),
+                            resolved.len()
+                        ),
+                    );
+                    return None;
+                }
+                Some(Type::Generic(name.clone(), resolved))
+            }
             Type::Fn(params, ret) => {
                 let mut resolved = Vec::new();
                 for param in params {
@@ -769,6 +869,10 @@ impl Checker {
     fn type_has_cycle(&self, ty: &Type, visiting: &mut HashSet<String>) -> bool {
         match ty {
             Type::Named(name) => self.named_has_cycle(name, visiting),
+            Type::Generic(name, args) => {
+                self.named_has_cycle(name, visiting)
+                    || args.iter().any(|arg| self.type_has_cycle(arg, visiting))
+            }
             Type::Result(inner) => self.type_has_cycle(inner, visiting),
             _ => false,
         }
@@ -1087,9 +1191,24 @@ impl Checker {
             }
             StmtKind::Match { scrutinee, arms } => {
                 let ty = self.check_expr(scrutinee);
-                let enum_name = match &ty {
-                    Type::Named(name) if self.enums.contains_key(name) => name.clone(),
-                    Type::Named(_) => {
+                let (enum_name, subst) = match &ty {
+                    Type::Named(name) if self.enums.contains_key(name) => {
+                        (name.clone(), HashMap::new())
+                    }
+                    Type::Generic(name, args) if self.enums.contains_key(name) => {
+                        let params = self
+                            .enums
+                            .get(name)
+                            .map(|info| info.type_params.clone())
+                            .unwrap_or_default();
+                        let subst = params
+                            .iter()
+                            .cloned()
+                            .zip(args.iter().cloned())
+                            .collect();
+                        (name.clone(), subst)
+                    }
+                    Type::Named(_) | Type::Generic(_, _) => {
                         self.error(
                             scrutinee.span,
                             format!("`match` needs an enum, found struct `{ty}`"),
@@ -1161,6 +1280,10 @@ impl Checker {
                                     ),
                                 );
                             }
+                            let payload: Vec<Type> = payload
+                                .iter()
+                                .map(|ty| apply_subst(ty, &subst))
+                                .collect();
                             if !covered.insert(variant.clone()) {
                                 self.error(
                                     arm.span,
@@ -1524,6 +1647,36 @@ impl Checker {
                             }
                         }
                     }
+                    Type::Generic(name, args) => {
+                        if self.enums.contains_key(name) {
+                            self.error(
+                                expr.span,
+                                format!("enum `{name}` has no fields; use `match`"),
+                            );
+                            return self.set_type(expr, Type::Int);
+                        }
+                        if let Some(info) = self.structs.get(name).cloned() {
+                            let subst: HashMap<String, Type> = info
+                                .type_params
+                                .iter()
+                                .cloned()
+                                .zip(args.iter().cloned())
+                                .collect();
+                            match info.field(field) {
+                                Some(ty) => apply_subst(ty, &subst),
+                                None => {
+                                    self.error(
+                                        expr.span,
+                                        format!("struct `{name}` has no field `{field}`"),
+                                    );
+                                    Type::Int
+                                }
+                            }
+                        } else {
+                            self.error(expr.span, format!("unknown type `{name}`"));
+                            Type::Int
+                        }
+                    }
                     _ => {
                         self.error(
                             object.span,
@@ -1533,7 +1686,11 @@ impl Checker {
                     }
                 }
             }
-            ExprKind::StructLit { name, fields } => {
+            ExprKind::StructLit {
+                name,
+                type_args,
+                fields,
+            } => {
                 let info = self.structs.get(name).cloned();
                 let Some(info) = info else {
                     self.error(expr.span, format!("unknown struct `{name}`"));
@@ -1542,6 +1699,31 @@ impl Checker {
                     }
                     return self.set_type(expr, Type::Int);
                 };
+                let mut subst: HashMap<String, Type> = HashMap::new();
+                let explicit = !type_args.is_empty();
+                if explicit {
+                    let mut given = Vec::new();
+                    for arg in type_args {
+                        given.push(self.resolve_type(arg, expr.span).unwrap_or(Type::Int));
+                    }
+                    if given.len() != info.type_params.len() {
+                        self.error(
+                            expr.span,
+                            format!(
+                                "`{name}` takes {} type argument(s), found {}",
+                                info.type_params.len(),
+                                given.len()
+                            ),
+                        );
+                        for (_, value) in fields {
+                            self.check_expr(value);
+                        }
+                        return self.set_type(expr, Type::Named(name.clone()));
+                    }
+                    for (param, arg) in info.type_params.iter().zip(given.iter()) {
+                        subst.insert(param.clone(), arg.clone());
+                    }
+                }
                 let mut seen = HashSet::new();
                 for (field, value) in fields {
                     if !seen.insert(field.clone()) {
@@ -1550,7 +1732,17 @@ impl Checker {
                     let value_ty = self.check_expr(value);
                     match info.field(field) {
                         Some(expected) => {
-                            if !fits(expected, &value_ty) {
+                            if explicit {
+                                let expected = apply_subst(expected, &subst);
+                                if !fits(&expected, &value_ty) {
+                                    self.error(
+                                        value.span,
+                                        format!(
+                                            "field `{field}` of `{name}` must be `{expected}`, found `{value_ty}`"
+                                        ),
+                                    );
+                                }
+                            } else if !unify(expected, &value_ty, &mut subst) {
                                 self.error(
                                     value.span,
                                     format!(
@@ -1573,10 +1765,30 @@ impl Checker {
                         );
                     }
                 }
-                Type::Named(name.clone())
+                let mut given = Vec::new();
+                for param in &info.type_params {
+                    match subst.get(param) {
+                        Some(ty) => given.push(ty.clone()),
+                        None => {
+                            self.error(
+                                expr.span,
+                                format!(
+                                    "cannot infer type parameter `{param}`; write `{name}::<...>`"
+                                ),
+                            );
+                            given.push(Type::Int);
+                        }
+                    }
+                }
+                if given.is_empty() {
+                    Type::Named(name.clone())
+                } else {
+                    Type::Generic(name.clone(), given)
+                }
             }
             ExprKind::EnumLit {
                 enum_name,
+                type_args,
                 variant,
                 args,
             } => {
@@ -1600,8 +1812,40 @@ impl Checker {
                     for arg in args {
                         self.check_expr(arg);
                     }
-                    return self.set_type(expr, Type::Named(enum_name.clone()));
+                    return self.set_type(
+                        expr,
+                        if info.type_params.is_empty() {
+                            Type::Named(enum_name.clone())
+                        } else {
+                            Type::Int
+                        },
+                    );
                 };
+                let mut subst: HashMap<String, Type> = HashMap::new();
+                let explicit = !type_args.is_empty();
+                if explicit {
+                    let mut given = Vec::new();
+                    for arg in type_args {
+                        given.push(self.resolve_type(arg, expr.span).unwrap_or(Type::Int));
+                    }
+                    if given.len() != info.type_params.len() {
+                        self.error(
+                            expr.span,
+                            format!(
+                                "`{enum_name}` takes {} type argument(s), found {}",
+                                info.type_params.len(),
+                                given.len()
+                            ),
+                        );
+                        for arg in args {
+                            self.check_expr(arg);
+                        }
+                        return self.set_type(expr, Type::Named(enum_name.clone()));
+                    }
+                    for (param, arg) in info.type_params.iter().zip(given.iter()) {
+                        subst.insert(param.clone(), arg.clone());
+                    }
+                }
                 if payload.len() != args.len() {
                     self.error(
                         expr.span,
@@ -1615,7 +1859,18 @@ impl Checker {
                 for (i, arg) in args.iter().enumerate() {
                     let got = self.check_expr(arg);
                     if let Some(expected) = payload.get(i) {
-                        if !fits(expected, &got) {
+                        if explicit {
+                            let expected = apply_subst(expected, &subst);
+                            if !fits(&expected, &got) {
+                                self.error(
+                                    arg.span,
+                                    format!(
+                                        "`{enum_name}::{variant}` value {} must be `{expected}`, found `{got}`",
+                                        i + 1
+                                    ),
+                                );
+                            }
+                        } else if !unify(expected, &got, &mut subst) {
                             self.error(
                                 arg.span,
                                 format!(
@@ -1626,7 +1881,26 @@ impl Checker {
                         }
                     }
                 }
-                Type::Named(enum_name.clone())
+                let mut given = Vec::new();
+                for param in &info.type_params {
+                    match subst.get(param) {
+                        Some(ty) => given.push(ty.clone()),
+                        None => {
+                            self.error(
+                                expr.span,
+                                format!(
+                                    "cannot infer type parameter `{param}`; write `{enum_name}::<...>::{variant}`"
+                                ),
+                            );
+                            given.push(Type::Int);
+                        }
+                    }
+                }
+                if given.is_empty() {
+                    Type::Named(enum_name.clone())
+                } else {
+                    Type::Generic(enum_name.clone(), given)
+                }
             }
             ExprKind::Unary(op, inner) => {
                 let inner_ty = self.check_expr(inner);
@@ -1678,6 +1952,7 @@ impl Checker {
                         } else {
                             let comparable = lt.is_scalar()
                                 || matches!(&lt, Type::Named(name) if self.structs.contains_key(name) || self.enums.contains_key(name))
+                                || matches!(&lt, Type::Generic(name, _) if self.structs.contains_key(name) || self.enums.contains_key(name))
                                 || matches!((&lt, &rt), (Type::Param(a), Type::Param(b)) if a == b);
                             if !comparable {
                                 self.error(
@@ -1899,7 +2174,7 @@ impl Checker {
             .insert(expr.id, CallKind::Builtin(canonical.to_string()));
         // Closures get their parameter types from the list, so these builtins
         // check their arguments in a fixed order instead of up front.
-        if matches!(canonical, "map" | "filter" | "reduce") {
+        if matches!(canonical, "map" | "filter" | "reduce" | "sort_by" | "find") {
             return self.check_higher_order(expr, canonical, args, first_ty);
         }
         let mut arg_types = Vec::new();
@@ -2404,6 +2679,93 @@ impl Checker {
                 }
                 Type::Unit
             }
+            "sort" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 {
+                    match &arg_types[0] {
+                        Type::List(inner)
+                            if matches!(**inner, Type::Int | Type::Float | Type::Str) => {}
+                        Type::List(inner) => self.error(
+                            args[0].span,
+                            format!(
+                                "`sort` needs a list of `int`, `float` or `string`, found `[{inner}]`"
+                            ),
+                        ),
+                        other => self.error(
+                            args[0].span,
+                            format!("`sort` needs a list, found `{other}`"),
+                        ),
+                    }
+                }
+                arg_types.first().cloned().unwrap_or(Type::Int)
+            }
+            "index_of" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2 {
+                    match &arg_types[0] {
+                        Type::List(inner) => {
+                            if !fits(inner, &arg_types[1]) {
+                                self.error(
+                                    args[1].span,
+                                    format!(
+                                        "`index_of` value must be `{inner}`, found `{}`",
+                                        arg_types[1]
+                                    ),
+                                );
+                            }
+                        }
+                        other => self.error(
+                            args[0].span,
+                            format!("`index_of` needs a list, found `{other}`"),
+                        ),
+                    }
+                }
+                Type::Int
+            }
+            "lines" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(args[0].span, "`lines` needs a `string`");
+                }
+                Type::List(Box::new(Type::Str))
+            }
+            "repeat" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2
+                    && (arg_types[0] != Type::Str || arg_types[1] != Type::Int)
+                {
+                    self.error(args[0].span, "`repeat` needs a `string` and an `int`");
+                }
+                Type::Str
+            }
+            "sum" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                let mut out = Type::Int;
+                if arg_types.len() == 1 {
+                    match &arg_types[0] {
+                        Type::List(inner) if **inner == Type::Float => out = Type::Float,
+                        Type::List(inner) if **inner == Type::Int => out = Type::Int,
+                        other => self.error(
+                            args[0].span,
+                            format!("`sum` needs a list of `int` or `float`, found `{other}`"),
+                        ),
+                    }
+                }
+                out
+            }
+            "reverse" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 {
+                    match &arg_types[0] {
+                        Type::List(_) => {}
+                        other => self.error(
+                            args[0].span,
+                            format!("`reverse` needs a list, found `{other}`"),
+                        ),
+                    }
+                }
+                arg_types.first().cloned().unwrap_or(Type::Int)
+            }
             _ => {
                 self.error(expr.span, format!("unknown function `{name}`"));
                 Type::Int
@@ -2595,7 +2957,11 @@ impl Checker {
         args: &[Expr],
         first_ty: Option<Type>,
     ) -> Type {
-        let wanted = if name == "reduce" { 3 } else { 2 };
+        let wanted = match name {
+            "reduce" => 3,
+            "sort_by" | "find" => 2,
+            _ => 2,
+        };
         if args.len() != wanted {
             self.error(expr.span, format!("`{name}` takes {wanted} arguments"));
             return Type::Int;
@@ -2612,6 +2978,26 @@ impl Checker {
             }
         };
         match name {
+            "sort_by" => {
+                let out = self.check_callable(&args[1], &[elem.clone(), elem.clone()]);
+                if out != Type::Bool {
+                    self.error(
+                        args[1].span,
+                        format!("`sort_by` predicate must return `bool`, found `{out}`"),
+                    );
+                }
+                Type::List(Box::new(elem))
+            }
+            "find" => {
+                let out = self.check_callable(&args[1], &[elem]);
+                if out != Type::Bool {
+                    self.error(
+                        args[1].span,
+                        format!("`find` predicate must return `bool`, found `{out}`"),
+                    );
+                }
+                Type::Int
+            }
             "map" => {
                 let out = self.check_callable(&args[1], &[elem]);
                 Type::List(Box::new(out))
@@ -2768,6 +3154,9 @@ fn unify(expected: &Type, actual: &Type, subst: &mut HashMap<String, Type>) -> b
         (Type::List(a), Type::List(b)) => unify(a, b, subst),
         (Type::Map(ak, av), Type::Map(bk, bv)) => unify(ak, bk, subst) && unify(av, bv, subst),
         (Type::Result(a), Type::Result(b)) => unify(a, b, subst),
+        (Type::Generic(an, aa), Type::Generic(bn, ba)) if an == bn && aa.len() == ba.len() => {
+            aa.iter().zip(ba.iter()).all(|(a, b)| unify(a, b, subst))
+        }
         (Type::Fn(ap, ar), Type::Fn(bp, br)) => {
             ap.len() == bp.len()
                 && ap.iter().zip(bp.iter()).all(|(a, b)| unify(a, b, subst))
@@ -2786,6 +3175,10 @@ fn apply_subst(ty: &Type, subst: &HashMap<String, Type>) -> Type {
             Box::new(apply_subst(value, subst)),
         ),
         Type::Result(inner) => Type::Result(Box::new(apply_subst(inner, subst))),
+        Type::Generic(name, args) => Type::Generic(
+            name.clone(),
+            args.iter().map(|arg| apply_subst(arg, subst)).collect(),
+        ),
         Type::Fn(params, ret) => Type::Fn(
             params.iter().map(|p| apply_subst(p, subst)).collect(),
             Box::new(apply_subst(ret, subst)),

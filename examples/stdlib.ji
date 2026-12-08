@@ -1,0 +1,10 @@
+fn main() {
+  print(sort([3, 1, 2]));
+  print(sort_by(["bbb", "a", "cc"], fn(a: string, b: string) { len(a) < len(b) }));
+  print(sum([1, 2, 3, 4]));
+  print(reverse([1, 2, 3]));
+  print(index_of(["a", "b"], "b"));
+  print(find([1, 2, 3], fn(x: int) { x > 1 }));
+  print(lines("one\ntwo\nthree"));
+  print(repeat("-", 5));
+}

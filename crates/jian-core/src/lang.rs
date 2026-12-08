@@ -250,6 +250,14 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "reduce" | "归约" | "聚合" => Some("reduce"),
         "assert" | "断言" => Some("assert"),
         "assert_eq" | "断言等" => Some("assert_eq"),
+        "sort" | "排序" => Some("sort"),
+        "sort_by" | "排序按" => Some("sort_by"),
+        "find" | "查找" => Some("find"),
+        "index_of" | "位置" => Some("index_of"),
+        "lines" | "分行" => Some("lines"),
+        "repeat" | "重复" => Some("repeat"),
+        "sum" | "求和" => Some("sum"),
+        "reverse" | "倒序" => Some("reverse"),
         _ => None,
     }
 }
@@ -318,6 +326,14 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "reduce" => return "归约".to_string(),
             "assert" => return "断言".to_string(),
             "assert_eq" => return "断言等".to_string(),
+            "sort" => return "排序".to_string(),
+            "sort_by" => return "排序按".to_string(),
+            "find" => return "查找".to_string(),
+            "index_of" => return "位置".to_string(),
+            "lines" => return "分行".to_string(),
+            "repeat" => return "重复".to_string(),
+            "sum" => return "求和".to_string(),
+            "reverse" => return "倒序".to_string(),
             _ => {}
         }
     }
