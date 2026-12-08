@@ -140,7 +140,8 @@ jian check --json prog.ji                # {line,col,message,hint} on failure
 source hash. A repeated run of unchanged source is a process spawn (~0.1-0.2 s)
 rather than a rebuild. `jian check` is front-end only and takes milliseconds.
 `jian rust` prints the generated Rust for inspection. See [AGENTS.md](AGENTS.md)
-for the full agent contract and cost rules.
+for repository development rules and [docs/SPEC.md](docs/SPEC.md) for the full
+language specification.
 
 ## Running it
 

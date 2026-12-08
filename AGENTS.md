@@ -1,59 +1,87 @@
-# Jian agent guide
+# Jian — agent guide
 
-Jian is a compact typed language that compiles to Rust. Use it when an agent
-needs to write a small program quickly: one file, no Cargo setup, checked before
-codegen, and roughly Rust speed at runtime.
+Jian is an experimental typed language that compiles to readable Rust. It exists
+to test which surface syntax helps AI models write correct code with fewer
+tokens. One dependency-free Rust workspace; optimize the agent loop, not
+general-purpose features.
 
-## Loop
+## Layout
 
-1. Read the grammar card once: `jian prompt` (zh) or `jian prompt --variant en`.
-2. Write one `.ji` file with `main`.
-3. Run it: `jian run --json prog.ji`. The binary is cached by source hash, so
-   re-running an unchanged program is instant.
-4. On failure: `jian check --json prog.ji` returns `{line,col,message,hint}`.
-   Fix only those lines. `jian rust prog.ji` shows the generated Rust if needed.
+`crates/jian-core` is the compiler: `lexer` -> `parser` -> `check` -> `ir` ->
+`codegen`; `lang` holds keyword/builtin tables, `render` the formatter, `diag`
+errors. `crates/jian-cli` is `jian check|prompt|run|rust|ir|fmt|build`.
+`crates/jian-bench` has mock/api/agent providers, the task runner and the HTML
+dashboard. `tasks/<id>/` holds `task.json` (spec, expected stdout), `fixture.{ji,rs}`
+and, for compact runs, `skeleton.zh.ji`; debug/modify tasks use `start.{ji,rs}`.
+`examples/` are runnable programs.
 
-Do not read `docs/SPEC.md` for routine work. The card plus this file is enough.
+To write a `.ji` fixture or example, read `jian prompt`; do not duplicate the
+grammar card here.
 
-## Compact surface (zh)
+## Before editing
 
-```jian
-函 分类(n: 整) -> 串 {
-  若 n % 15 == 0 { 返 "FizzBuzz" }
-  若 n % 3 == 0 { 返 "Fizz" }
-  若 n % 5 == 0 { 返 "Buzz" }
-  转串(n)
-}
-```
-`若` is a statement, not an expression; use early returns and let the last
-expression be the fallback. Statements end at a newline or `;`.
-- `设 x = e` and `令 x = e` both declare a mutable local; `设` is one token.
-  Statements end at a newline or `;`. Redeclaring a name assigns it (no hidden
-  shadowing).
-- The last expression of a value-returning function is returned. `main()` has no
-  return type.
-- Types: `整` int, `布` bool, `串` string, `[整]`, `[串]`, struct names.
-- Control: `若/否则`, `当`, `逐 x 于 xs`, `于 0..n` (excludes n), `0..=n`, `停`, `续`.
-  `真/是` and `假/否` are the bool literals; `否` is not `else`. `或`/`且`/`非`
-  are `||`/`&&`/`!`.
-- Structs: `构 P { x: 整 }`, `P { x: 1 }`, `p.x`, `p.x = 2`, `xs[0] = 9`.
-- Builtins use parentheses: `长(xs)`, `推(xs, v)`, `字(s, i)` or `取(xs, i)`,
-  `字(s)` for length, `列(n)` for `0..n`, `分(s, sep)`,
-  `合(xs, sep)`, `修(s)`, `含(s, t)`, `转整(s)`, `倒串(s)`, `换(s, a, b)`,
-  `升(s)`/`降(s)`, `绝(n)`, `小(a, b)`/`大(a, b)`.
-- `+` concatenates strings. `//` and `#` comments.
+- Grep the owner and trace the stage. A language change usually crosses
+  `lang.rs`, lexer, parser, check, codegen, render, prompt and tests.
+- Make the smallest change. Do not refactor, rename or reformat unrelated code.
+- Code is authoritative. If behavior or an invariant changes, update
+  `docs/SPEC.md` (or the relevant doc section), not a changelog.
+- Preserve the forgiving surface; tests pin it: mutable function-scoped locals,
+  redeclaration assigns, `=` in conditions, no-space Chinese keywords, natural
+  synonyms, discarded `main` return, stray-else recovery, user functions
+  shadowing builtins.
 
-## Cost rules
+## Invariants
 
-- Write instructions and comments in ASCII English; put Chinese in the code.
-  A Chinese character costs about one token, an English word about one token per
-  three or four characters, so Chinese prose is not cheap.
-- No code fences, no prose, no comments the task does not need.
-- Short names (1-3 chars), no blank lines, no type annotations when inferable.
-- Prefer the task skeleton when one is provided: keep its signatures and `main`,
-  fill only the bodies.
-- For edits, change the smallest region; do not rewrite unchanged code.
-- Prefer `逐 x 于 xs` or `逐 c 于 s` over index loops: they are O(n) and avoid
-  `char_at` calls. `字` is O(1) for ASCII and O(n) for non-ASCII.
-- Lists of strings and structs are supported; `for x in xs` borrows the list
-  unless the body mutates it, so read-only loops do not copy.
+- Every variant shares one lexer/parser/checker/IR/backend. A variant is only
+  keyword spellings in `lang.rs` plus formatter/prompt output; the lexer accepts
+  the union, so one file may mix variants.
+- New keyword: add it to `EN`, `ZH` and `HYBRID` (a missing `spell` panics),
+  update `lookup` and reserved handling, parser/checker/codegen/render, the
+  cards, and tests.
+- New builtin: add aliases in `canonical_builtin`, zh spelling in
+  `builtin_spell`, type/arity in `check_call`, lowering in `codegen`, any
+  method-call mapping, prompt text, and tests. Chinese aliases must produce the
+  same IR and Rust.
+- The formatter must round-trip source -> checked AST -> source in every variant
+  and preserve precedence.
+- Prompt cards (`CHEATSHEET_*`, `prompt.rs`) are a measured cost surface: stay
+  under ~600 chars, use ASCII instructions, Chinese only in code.
+  `--compact-prompt` with fill-only `?` skeletons is the reliable benchmark path;
+  from-scratch is noisy.
+- Generated Rust is one dependency-free file. `jian run` invokes `rustc` and
+  caches by source hash; do not add Cargo or runtime deps to generated programs.
+
+## Verify
+
+- Compiler changes: `cargo test --workspace` (round-trips, diagnostics, and
+  generated Rust compiles/runs).
+- Spot checks: `cargo run -q -p jian-cli -- check --json <file.ji>`, then `run`,
+  `rust`, `ir` or `fmt --variant zh --write`.
+- Release CLI: `cargo build --release`.
+- Harness only: `cargo run -q -p jian-bench -- --provider mock --baseline rust
+  --runs 1`. Real runs need `JIAN_API_KEY`/`DEEPSEEK_API_KEY` or a local OpenCode
+  login, plus prices; keep `--work` outside the repo so this file is not loaded
+  into sessions.
+- Use the narrowest check; do not rerun benchmarks for routine edits.
+
+## Docs
+
+- `docs/SPEC.md`: grammar, semantics, pipeline. Grep headings; do not read it
+  whole for routine work.
+- `docs/RESULTS.md`: measured history. Headline: compact zh + templates is 889
+  tokens/run vs Rust 971 on the core 10 tasks, both 100% pass@1; 12-task zh is
+  92% pass@1 due to two model retries. Read the caveats before quoting.
+- `docs/COST-AUDIT.md`: why prompts dominate session cost and which changes paid
+  off.
+- `docs/benchmarks/*.jsonl` raw runs, `docs/benchmark.html` dashboard,
+  `docs/archive/` earlier trials.
+- Record results honestly with date, model/provider, runs, prices and work dir.
+  Do not edit old measurements or claim an unrun result.
+
+## Finishing
+
+- Review `git diff` for unrelated edits and generated output (`target/`,
+  `build/`, `bench/results/`, temp `jian-cache`).
+- Report changed stages, checks run, and checks skipped; separate verified
+  behavior from assumptions.
+- Keep the final response short: change, validation, remaining limits.
