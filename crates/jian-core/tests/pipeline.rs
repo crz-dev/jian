@@ -1935,11 +1935,22 @@ fn main() {
   print(json_stringify(json_array([])));
   print(json_stringify(json_float(2.0)));
   print(json_type(json_null()));
+  print(json_stringify(json_path_set(data, "xs[1]", json_str("y"))));
+  print(json_stringify(json_path_set(data, "extra.flag", json_bool(true))));
+  print(json_stringify(json_path_set(data, "xs[3]", json_int(9))));
   let bad = json_parse("{{oops");
   print(is_err(bad));
   print(iso_time(0));
   print(iso_date(1700000000));
   print(clock_time(1700000000));
+  print(iso_time(0, 60));
+  print(iso_date(1700000000, 60));
+  print(clock_time(1700000000, -300));
+  print(unix_time(2023, 11, 14, 23, 13, 20, 60));
+  let offset = timezone_offset();
+  print(local_time(0) == iso_time(0, offset));
+  print(local_date(0) == iso_date(0, offset));
+  print(local_clock(0) == clock_time(0, offset));
   print(now() > 0);
   print(now_ms() > 0);
   sleep(1);
@@ -1955,8 +1966,13 @@ fn json_and_time_helpers_run() {
         String::from_utf8_lossy(&run.stdout),
         "object\nJian\ntrue\n3\n1.5\n3\n2\nstring\ntrue\n[\"n\", \"name\", \"ok\", \"pi\", \"xs\"]\nnull\n2\ntrue\nnull\nstring\n\
 {\"n\":3,\"name\":\"Jian\",\"ok\":true,\"pi\":1.5,\"xs\":[1,2,\"x\"]}\n\
-{\n  \"a\": 1\n}\n[\"x\",null]\n{}\n[]\n2.0\nnull\ntrue\n\
-1970-01-01T00:00:00Z\n2023-11-14\n22:13:20\ntrue\ntrue\n"
+{\n  \"a\": 1\n}\n[\"x\",null]\n{}\n[]\n2.0\nnull\n\
+{\"n\":3,\"name\":\"Jian\",\"ok\":true,\"pi\":1.5,\"xs\":[1,\"y\",\"x\"]}\n\
+{\"extra\":{\"flag\":true},\"n\":3,\"name\":\"Jian\",\"ok\":true,\"pi\":1.5,\"xs\":[1,2,\"x\"]}\n\
+{\"n\":3,\"name\":\"Jian\",\"ok\":true,\"pi\":1.5,\"xs\":[1,2,\"x\",9]}\n\
+true\n1970-01-01T00:00:00Z\n2023-11-14\n22:13:20\n\
+1970-01-01T01:00:00+01:00\n2023-11-14\n17:13:20\n1700000000\n\
+true\ntrue\ntrue\ntrue\ntrue\n"
     );
 }
 
@@ -2011,6 +2027,17 @@ fn json_and_time_type_errors_are_reported() {
     assert!(path_has
         .iter()
         .any(|e| e.message.contains("needs a `Json` value and a `string` path")));
+
+    let path_set = compile(
+        "fn main() { print(json_path_set(json_null(), \"a\", 1)) }",
+    )
+    .unwrap_err();
+    assert!(path_set
+        .iter()
+        .any(|e| e.message.contains("needs a `Json` value, a `string` path")));
+
+    let unix = compile("fn main() { print(unix_time(2023, 11, 14)) }").unwrap_err();
+    assert!(unix.iter().any(|e| e.message.contains("takes exactly 7")));
 }
 
 #[test]

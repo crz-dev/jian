@@ -20,7 +20,8 @@ The lexer accepts the union of all variants' keywords, so a single file may mix
 them. The formatter (`jian fmt`) renders a canonical program in any variant.
 `jian lsp` exposes the same front end over stdio: unsaved buffers get
 diagnostics, completion, full-document formatting, hover and go-to-definition
-for functions, types, builtins and keywords. Definitions follow imports.
+for functions, types, builtins and keywords, plus references and rename for
+user declarations. Definitions and references follow imports.
 
 ## Files and entry point
 
@@ -314,6 +315,7 @@ must be `bool`.
 | `json_keys(v)` | `JSON键(v)` | `Json -> [string]` | sorted object keys |
 | `json_path(v, p)` | `JSON路径(v, p)` | `Json, string -> Json` | dotted/bracket path, or `null` |
 | `json_path_has(v, p)` | `JSON有路(v, p)` | `Json, string -> bool` | true when the path exists, even for `null` |
+| `json_path_set(v, p, x)` | `JSON设路(v, p, x)` | `Json, string, Json -> Json` | updated copy; creates missing objects/arrays |
 | `json_as_int(v)` | `JSON转整(v)` | `Json -> int` | number as int (panics on another type) |
 | `json_as_float(v)` | `JSON转浮(v)` | `Json -> float` | number as float |
 | `json_as_str(v)` | `JSON转串(v)` | `Json -> string` | string payload |
@@ -325,9 +327,14 @@ must be `bool`.
 | `now()` | `现在()` | `() -> int` | Unix seconds |
 | `now_ms()` | `现在毫秒()` | `() -> int` | Unix milliseconds |
 | `sleep(ms);` | `等待(ms);` | `int -> unit` | sleep for milliseconds |
-| `iso_time(ts)` | `ISO时间(ts)` | `int -> string` | UTC `YYYY-MM-DDTHH:MM:SSZ` |
-| `iso_date(ts)` | `ISO日期(ts)` | `int -> string` | UTC `YYYY-MM-DD` |
-| `clock_time(ts)` | `时钟(ts)` | `int -> string` | UTC `HH:MM:SS` |
+| `iso_time(ts[, off])` | `ISO时间(ts[, off])` | `int[, int] -> string` | UTC `Z`, or `+HH:MM` with an offset |
+| `iso_date(ts[, off])` | `ISO日期(ts[, off])` | `int[, int] -> string` | date in UTC or the offset |
+| `clock_time(ts[, off])` | `时钟(ts[, off])` | `int[, int] -> string` | clock time in UTC or the offset |
+| `timezone_offset()` | `时区偏移()` | `() -> int` | `JIAN_TZ_OFFSET` minutes east of UTC, else `0` |
+| `local_time(ts)` | `本地时间(ts)` | `int -> string` | ISO time using `timezone_offset()` |
+| `local_date(ts)` | `本地日期(ts)` | `int -> string` | date using `timezone_offset()` |
+| `local_clock(ts)` | `本地时钟(ts)` | `int -> string` | clock using `timezone_offset()` |
+| `unix_time(y, mo, d, h, mi, s, off)` | `时间戳(y, mo, d, h, mi, s, off)` | seven `int` -> int | seconds since epoch |
 
 ## Semantics
 
@@ -431,9 +438,16 @@ must be `bool`.
 - `json_path(v, "a.b[0]")` walks object fields and array indexes; a leading
   `$` or `.` is allowed. Bracket keys may be quoted (`["a.b"]` or `['a.b']`).
   A missing path yields `null`; `json_path_has` distinguishes a missing path
-  from a path whose value is `null`.
-- Time helpers use UTC Unix timestamps. There is no local timezone database,
-  calendar parsing or formatted duration yet.
+  from a path whose value is `null`. `json_path_set` returns an updated copy,
+  creating missing object fields and padding short arrays with `null`. A
+  malformed path or a negative array index leaves the value unchanged.
+- Time helpers use Unix timestamps. `iso_time`, `iso_date` and `clock_time`
+  accept an optional offset in minutes east of UTC and append `+HH:MM` (or
+  `-HH:MM`) to `iso_time`. `timezone_offset()` reads `JIAN_TZ_OFFSET`; when it
+  is unset the program uses UTC. `local_time`, `local_date` and `local_clock`
+  apply that offset. `unix_time` builds a timestamp from calendar fields and an
+  offset. There is no IANA timezone database, daylight-saving calculation or
+  calendar parsing yet.
 
 ### Collection helpers
 
@@ -637,10 +651,12 @@ fn main() -> Result[int] {
 - Generic functions cannot be used as values, generic parameters cannot be map
   keys, and operator use is limited to `==` and printing.
 - `Json` values are opaque: no pattern matching, indexing or map keys. JSON
-  object member order is always sorted. Time helpers are UTC only.
-- LSP diagnostics cover the active document only. There is no rename, code
-  action, references or incremental sync, and completion does not filter
-  members by receiver type.
+  object member order is always sorted. Time helpers use explicit offsets, not
+  an IANA timezone database or automatic daylight-saving rules.
+- LSP diagnostics cover the active document only. References and rename are
+  lexical: they do not resolve shadowed locals or identifiers inside string
+  interpolation. There are no code actions or incremental sync, and completion
+  does not filter members by receiver type.
 - Generated Rust scopes a binding to the block that introduced it. Reading a
   loop or `if` local after its block (instead of redeclaring it) is not
   supported.

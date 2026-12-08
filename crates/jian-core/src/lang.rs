@@ -269,6 +269,7 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "json_keys" | "JSON键" => Some("json_keys"),
         "json_path" | "JSON路径" | "JSON路" => Some("json_path"),
         "json_path_has" | "JSON有路" | "JSON路径有" => Some("json_path_has"),
+        "json_path_set" | "JSON设路" | "JSON路径设" => Some("json_path_set"),
         "json_int" | "JSON整数" => Some("json_int"),
         "json_float" | "JSON小数" => Some("json_float"),
         "json_str" | "JSON文本" => Some("json_str"),
@@ -286,6 +287,11 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "iso_time" | "ISO时间" => Some("iso_time"),
         "iso_date" | "ISO日期" => Some("iso_date"),
         "clock_time" | "时钟" => Some("clock_time"),
+        "timezone_offset" | "时区偏移" | "时差" => Some("timezone_offset"),
+        "local_time" | "本地时间" => Some("local_time"),
+        "local_date" | "本地日期" => Some("local_date"),
+        "local_clock" | "本地时钟" => Some("local_clock"),
+        "unix_time" | "时间戳" => Some("unix_time"),
         _ => None,
     }
 }
@@ -373,6 +379,7 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "json_keys" => return "JSON键".to_string(),
             "json_path" => return "JSON路径".to_string(),
             "json_path_has" => return "JSON有路".to_string(),
+            "json_path_set" => return "JSON设路".to_string(),
             "json_int" => return "JSON整数".to_string(),
             "json_float" => return "JSON小数".to_string(),
             "json_str" => return "JSON文本".to_string(),
@@ -390,6 +397,11 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "iso_time" => return "ISO时间".to_string(),
             "iso_date" => return "ISO日期".to_string(),
             "clock_time" => return "时钟".to_string(),
+            "timezone_offset" => return "时区偏移".to_string(),
+            "local_time" => return "本地时间".to_string(),
+            "local_date" => return "本地日期".to_string(),
+            "local_clock" => return "本地时钟".to_string(),
+            "unix_time" => return "时间戳".to_string(),
             _ => {}
         }
     }

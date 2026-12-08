@@ -39,6 +39,13 @@ impl Value {
         }
     }
 
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Value::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
     pub fn as_array(&self) -> Option<&[Value]> {
         match self {
             Value::Arr(values) => Some(values),
@@ -75,6 +82,10 @@ pub fn obj(entries: Vec<(&str, Value)>) -> Value {
             .map(|(key, value)| (key.to_string(), value))
             .collect(),
     )
+}
+
+pub fn obj_owned(entries: Vec<(String, Value)>) -> Value {
+    Value::Obj(entries)
 }
 
 pub fn to_string(value: &Value) -> String {

@@ -65,6 +65,51 @@ fn language_server_initializes_hovers_formats_and_reports_errors() {
 }
 
 #[test]
+fn references_and_rename_cover_occurrences() {
+    let exe = env!("CARGO_BIN_EXE_jian");
+    let mut child = Command::new(exe)
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let uri = "file:///tmp/jian-lsp-rename.ji";
+    let source = "fn add(a: int, b: int) -> int { a + b }\\n\\nfn main() { print(add(1, 2)); print(add(3, 4)) }\\n";
+    let open = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{uri}","languageId":"jian","version":1,"text":"{source}"}}}}}}"#
+    );
+    let references = format!(
+        r#"{{"jsonrpc":"2.0","id":2,"method":"textDocument/references","params":{{"textDocument":{{"uri":"{uri}"}},"position":{{"line":0,"character":4}},"context":{{"includeDeclaration":true}}}}}}"#
+    );
+    let rename = format!(
+        r#"{{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{{"textDocument":{{"uri":"{uri}"}},"position":{{"line":0,"character":4}},"newName":"sum2"}}}}"#
+    );
+    let messages = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#.to_string(),
+        open,
+        references,
+        rename,
+        r#"{"jsonrpc":"2.0","id":4,"method":"shutdown","params":null}"#.to_string(),
+        r#"{"jsonrpc":"2.0","method":"exit","params":null}"#.to_string(),
+    ];
+    for message in &messages {
+        stdin.write_all(&frame(message)).unwrap();
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"referencesProvider\":true"), "{text}");
+    assert!(text.contains("\"renameProvider\":true"), "{text}");
+    assert!(text.contains("\"changes\""), "{text}");
+    assert!(text.contains("\"newText\":\"sum2\""), "{text}");
+    assert!(text.contains("\"id\":2"), "{text}");
+    assert!(text.contains("\"id\":3"), "{text}");
+}
+
+#[test]
 fn definition_follows_imports() {
     let dir = std::env::temp_dir().join(format!("jian-lsp-import-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

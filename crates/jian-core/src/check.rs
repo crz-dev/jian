@@ -2875,6 +2875,20 @@ impl Checker {
                 }
                 Type::Bool
             }
+            "json_path_set" => {
+                self.expect_args(expr, name, &arg_types, 3);
+                if arg_types.len() == 3
+                    && (arg_types[0] != Type::Json
+                        || arg_types[1] != Type::Str
+                        || arg_types[2] != Type::Json)
+                {
+                    self.error(
+                        args[0].span,
+                        "`json_path_set` needs a `Json` value, a `string` path and a `Json` value",
+                    );
+                }
+                Type::Json
+            }
             "json_as_int" => {
                 self.expect_args(expr, name, &arg_types, 1);
                 if arg_types.len() == 1 && arg_types[0] != Type::Json {
@@ -2968,6 +2982,32 @@ impl Checker {
                 Type::Unit
             }
             "iso_time" | "iso_date" | "clock_time" => {
+                if !matches!(arg_types.len(), 1 | 2) {
+                    self.error(
+                        expr.span,
+                        format!("`{name}` takes one or two arguments, found {}", arg_types.len()),
+                    );
+                }
+                for (index, ty) in arg_types.iter().enumerate().take(2) {
+                    if *ty != Type::Int {
+                        let what = if index == 0 {
+                            "Unix timestamp"
+                        } else {
+                            "offset in minutes"
+                        };
+                        self.error(
+                            args[index].span,
+                            format!("`{name}` needs an `int` {what}, found `{ty}`"),
+                        );
+                    }
+                }
+                Type::Str
+            }
+            "timezone_offset" => {
+                self.expect_args(expr, name, &arg_types, 0);
+                Type::Int
+            }
+            "local_time" | "local_date" | "local_clock" => {
                 self.expect_args(expr, name, &arg_types, 1);
                 if arg_types.len() == 1 && arg_types[0] != Type::Int {
                     self.error(
@@ -2976,6 +3016,21 @@ impl Checker {
                     );
                 }
                 Type::Str
+            }
+            "unix_time" => {
+                self.expect_args(expr, name, &arg_types, 7);
+                for (index, ty) in arg_types.iter().enumerate().take(7) {
+                    if *ty != Type::Int {
+                        self.error(
+                            args[index].span,
+                            format!(
+                                "argument {} of `unix_time` must be `int`, found `{ty}`",
+                                index + 1
+                            ),
+                        );
+                    }
+                }
+                Type::Int
             }
             _ => {
                 self.error(expr.span, format!("unknown function `{name}`"));

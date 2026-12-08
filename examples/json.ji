@@ -8,6 +8,8 @@ fn main() {
   print(json_as_str(json_path(data, "tags[0]")));
   print(json_path_has(data, "tags[1]"));
   print(json_type(json_path(data, "tags[9]")));
+  let updated = json_path_set(data, "tags[2]", json_str("json"));
+  print(json_stringify(updated));
   print(json_stringify(data));
   print(json_pretty(data));
   let built = json_object({"ok": json_bool(true), "n": json_float(1.5)});

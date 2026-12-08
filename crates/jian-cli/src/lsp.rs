@@ -3,12 +3,13 @@
 //! It speaks the subset of LSP needed by editors: full-text document sync,
 //! publishDiagnostics, textDocument/formatting and textDocument/hover.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use jian_core::ast::{FnDecl, Module};
+use jian_core::lexer::Tok;
 use jian_core::Span;
 use jian_core::diag::Diag;
 use jian_core::lang::{self, Keyword};
@@ -59,6 +60,8 @@ pub fn run(variant_id: &str) -> Result<(), u8> {
                             ),
                             ("hoverProvider", json::bool(true)),
                             ("definitionProvider", json::bool(true)),
+                            ("referencesProvider", json::bool(true)),
+                            ("renameProvider", json::bool(true)),
                             (
                                 "completionProvider",
                                 json::obj(vec![
@@ -162,6 +165,14 @@ pub fn run(variant_id: &str) -> Result<(), u8> {
                 let result = definition(&params, &documents);
                 reply(&mut writer, id, result);
             }
+            "textDocument/references" => {
+                let result = references(&params, &documents);
+                reply(&mut writer, id, result);
+            }
+            "textDocument/rename" => match rename(&params, &documents) {
+                Ok(result) => reply(&mut writer, id, result),
+                Err(message) => reply_error(&mut writer, id, -32602, &message),
+            },
             "textDocument/formatting" => {
                 let result = formatting(&params, &documents, variant);
                 reply(&mut writer, id, result);
@@ -528,6 +539,7 @@ const BUILTIN_NAMES: &[&str] = &[
     "json_keys",
     "json_path",
     "json_path_has",
+    "json_path_set",
     "json_as_int",
     "json_as_float",
     "json_as_str",
@@ -545,6 +557,11 @@ const BUILTIN_NAMES: &[&str] = &[
     "iso_time",
     "iso_date",
     "clock_time",
+    "timezone_offset",
+    "local_time",
+    "local_date",
+    "local_clock",
+    "unix_time",
 ];
 
 fn completion(params: &Value, documents: &HashMap<String, String>, variant: &Variant) -> Value {
@@ -838,11 +855,13 @@ fn declaration_location(
         .iter()
         .find(|file| span.line >= file.start && span.line <= file.end)
     {
-        (
-            path_to_uri(&file.path),
-            Some(file.path.clone()),
-            span.line - file.start + 1,
-        )
+        let uri = match &active_path {
+            Some(path) if same_file(&file.path.display().to_string(), path) => {
+                active_uri.to_string()
+            }
+            _ => path_to_uri(&file.path),
+        };
+        (uri, Some(file.path.clone()), span.line - file.start + 1)
     } else if analysis.files.is_empty() {
         (
             active_uri.to_string(),
@@ -879,6 +898,325 @@ fn declaration_location(
             ),
         ),
     ]))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Occurrence {
+    uri: String,
+    /// Zero-based line.
+    line: u32,
+    /// One-based source column, used to match declaration spans.
+    col: u32,
+    /// UTF-16 range on the line.
+    start: u32,
+    end: u32,
+}
+
+fn references(params: &Value, documents: &HashMap<String, String>) -> Value {
+    let Some((uri, text, line, character)) = position_params(params, documents) else {
+        return Value::Null;
+    };
+    let Some(line_text) = text.split('\n').nth(line as usize) else {
+        return Value::Null;
+    };
+    let line_text = line_text.trim_end_matches('\r');
+    let char_index = utf16_to_char_index(line_text, character as usize);
+    let Some((word, _, _)) = word_at(line_text, char_index) else {
+        return Value::Null;
+    };
+    if is_reserved_name(&word) {
+        return Value::Null;
+    }
+    let analysis = analysis(uri, text);
+    let include_declaration = params
+        .get("context")
+        .and_then(|context| context.get("includeDeclaration"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let mut occurrences = occurrences(&analysis, uri, text, &word);
+    if !include_declaration {
+        let declarations = declaration_positions(&analysis, uri, text, &word);
+        occurrences.retain(|occurrence| {
+            !declarations.contains(&(occurrence.uri.clone(), occurrence.line + 1, occurrence.col))
+        });
+    }
+    json::arr(
+        occurrences
+            .iter()
+            .map(|occurrence| {
+                json::obj(vec![
+                    ("uri", json::str(occurrence.uri.clone())),
+                    (
+                        "range",
+                        range(
+                            occurrence.line as i64,
+                            occurrence.start as i64,
+                            occurrence.line as i64,
+                            occurrence.end as i64,
+                        ),
+                    ),
+                ])
+            })
+            .collect(),
+    )
+}
+
+fn rename(params: &Value, documents: &HashMap<String, String>) -> Result<Value, String> {
+    let Some((uri, text, line, character)) = position_params(params, documents) else {
+        return Err("rename needs a text document position".to_string());
+    };
+    let Some(new_name) = params.get("newName").and_then(Value::as_str) else {
+        return Err("rename needs a new name".to_string());
+    };
+    if !valid_identifier(new_name) {
+        return Err(format!("`{new_name}` is not a valid Jian identifier"));
+    }
+    let Some(line_text) = text.split('\n').nth(line as usize) else {
+        return Err("position is outside the document".to_string());
+    };
+    let line_text = line_text.trim_end_matches('\r');
+    let char_index = utf16_to_char_index(line_text, character as usize);
+    let Some((word, _, _)) = word_at(line_text, char_index) else {
+        return Err("there is no identifier at the cursor".to_string());
+    };
+    if is_reserved_name(&word) {
+        return Err(format!("cannot rename `{word}`"));
+    }
+    let analysis = analysis(uri, text);
+    let occurrences = occurrences(&analysis, uri, text, &word);
+    if occurrences.is_empty() {
+        return Err(format!("no occurrences of `{word}`"));
+    }
+    let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for occurrence in occurrences {
+        changes
+            .entry(occurrence.uri)
+            .or_default()
+            .push(json::obj(vec![
+                (
+                    "range",
+                    range(
+                        occurrence.line as i64,
+                        occurrence.start as i64,
+                        occurrence.line as i64,
+                        occurrence.end as i64,
+                    ),
+                ),
+                ("newText", json::str(new_name)),
+            ]));
+    }
+    let changes = changes
+        .into_iter()
+        .map(|(uri, edits)| (uri, json::arr(edits)))
+        .collect();
+    Ok(json::obj(vec![("changes", json::obj_owned(changes))]))
+}
+
+fn position_params<'a>(
+    params: &'a Value,
+    documents: &'a HashMap<String, String>,
+) -> Option<(&'a str, &'a str, u32, u32)> {
+    let uri = params
+        .get("textDocument")
+        .and_then(|doc| doc.get("uri"))
+        .and_then(Value::as_str)?;
+    let text = documents.get(uri)?;
+    let position = params.get("position")?;
+    let line = position.get("line").and_then(Value::as_i64)?;
+    let character = position.get("character").and_then(Value::as_i64)?;
+    Some((uri, text, line.max(0) as u32, character.max(0) as u32))
+}
+
+fn occurrences(
+    analysis: &Analysis,
+    active_uri: &str,
+    active_text: &str,
+    word: &str,
+) -> Vec<Occurrence> {
+    let active_path = uri_to_path(active_uri);
+    let mut out = Vec::new();
+    if analysis.files.is_empty() {
+        scan_occurrences(active_uri, active_text, word, &mut out);
+    } else {
+        for file in &analysis.files {
+            let uri = match &active_path {
+                Some(path) if same_file(&file.path.display().to_string(), path) => {
+                    active_uri.to_string()
+                }
+                _ => path_to_uri(&file.path),
+            };
+            let source = match &active_path {
+                Some(path) if same_file(&file.path.display().to_string(), path) => {
+                    active_text.to_string()
+                }
+                _ => match fs::read_to_string(&file.path) {
+                    Ok(source) => source,
+                    Err(_) => continue,
+                },
+            };
+            scan_occurrences(&uri, &source, word, &mut out);
+        }
+    }
+    out.sort_by(|a, b| {
+        (&a.uri, a.line, a.start)
+            .cmp(&(&b.uri, b.line, b.start))
+    });
+    out.dedup();
+    out
+}
+
+fn scan_occurrences(uri: &str, source: &str, word: &str, out: &mut Vec<Occurrence>) {
+    let Ok(tokens) = jian_core::lexer::lex(source) else {
+        return;
+    };
+    let line_start = 0;
+    let lines: Vec<&str> = source.split('\n').collect();
+    for token in tokens {
+        let Tok::Ident(name) = &token.tok else {
+            continue;
+        };
+        if name != word {
+            continue;
+        }
+        let line = token.span.line.saturating_sub(1) + line_start;
+        let Some(line_text) = lines.get(line as usize) else {
+            continue;
+        };
+        let line_text = line_text.trim_end_matches('\r');
+        let char_len = line_text.chars().count();
+        let start_char = (token.span.col.saturating_sub(1) as usize).min(char_len);
+        let end_char = (start_char + word.chars().count()).min(char_len);
+        out.push(Occurrence {
+            uri: uri.to_string(),
+            line,
+            col: token.span.col,
+            start: char_to_utf16(line_text, start_char),
+            end: char_to_utf16(line_text, end_char),
+        });
+    }
+}
+
+fn declaration_positions(
+    analysis: &Analysis,
+    active_uri: &str,
+    active_text: &str,
+    word: &str,
+) -> HashSet<(String, u32, u32)> {
+    let parsed;
+    let module = match &analysis.module {
+        Some(module) => module,
+        None => {
+            let Some(module) = parse_module(active_text) else {
+                return HashSet::new();
+            };
+            parsed = module;
+            &parsed
+        }
+    };
+    let mut positions = HashSet::new();
+    for span in declaration_spans(module, word) {
+        if let Some(position) = local_position(analysis, active_uri, span) {
+            positions.insert(position);
+        }
+    }
+    positions
+}
+
+fn local_position(
+    analysis: &Analysis,
+    active_uri: &str,
+    span: Span,
+) -> Option<(String, u32, u32)> {
+    if let Some(file) = analysis
+        .files
+        .iter()
+        .find(|file| span.line >= file.start && span.line <= file.end)
+    {
+        let uri = match uri_to_path(active_uri) {
+            Some(path) if same_file(&file.path.display().to_string(), &path) => {
+                active_uri.to_string()
+            }
+            _ => path_to_uri(&file.path),
+        };
+        return Some((uri, span.line - file.start + 1, span.col));
+    }
+    if analysis.files.is_empty() {
+        return Some((active_uri.to_string(), span.line, span.col));
+    }
+    None
+}
+
+fn declaration_spans(module: &Module, word: &str) -> Vec<Span> {
+    let mut spans = Vec::new();
+    for f in &module.fns {
+        if f.name == word {
+            spans.push(f.span);
+        }
+    }
+    for s in &module.structs {
+        if s.name == word {
+            spans.push(s.span);
+        }
+        for field in &s.fields {
+            if field.name == word {
+                spans.push(field.span);
+            }
+        }
+        for method in &s.methods {
+            if method.name == word {
+                spans.push(method.span);
+            }
+        }
+    }
+    for e in &module.enums {
+        if e.name == word {
+            spans.push(e.span);
+        }
+        for variant in &e.variants {
+            if variant.name == word {
+                spans.push(variant.span);
+            }
+        }
+        for method in &e.methods {
+            if method.name == word {
+                spans.push(method.span);
+            }
+        }
+    }
+    for t in &module.traits {
+        if t.name == word {
+            spans.push(t.span);
+        }
+        for method in &t.methods {
+            if method.name == word {
+                spans.push(method.span);
+            }
+        }
+    }
+    for imp in &module.impls {
+        for method in &imp.methods {
+            if method.name == word {
+                spans.push(method.span);
+            }
+        }
+    }
+    spans
+}
+
+fn is_reserved_name(word: &str) -> bool {
+    lang::lookup(word).is_some()
+        || lang::canonical_builtin(word).is_some()
+        || matches!(word, "Json" | "Result" | "self")
+}
+
+fn valid_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_alphabetic() || first == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_')
+        && !is_reserved_name(name)
 }
 
 fn path_to_uri(path: &Path) -> String {
@@ -1107,6 +1445,9 @@ fn builtin_hover(canonical: &str) -> String {
         "json_len" => "json_len(value) -> int",
         "json_has" => "json_has(value, key) -> bool",
         "json_keys" => "json_keys(value) -> [string]",
+        "json_path" => "json_path(value, path) -> Json",
+        "json_path_has" => "json_path_has(value, path) -> bool",
+        "json_path_set" => "json_path_set(value, path, new_value) -> Json",
         "json_as_int" => "json_as_int(value) -> int",
         "json_as_float" => "json_as_float(value) -> float",
         "json_as_str" => "json_as_str(value) -> string",
@@ -1121,9 +1462,14 @@ fn builtin_hover(canonical: &str) -> String {
         "now" => "now() -> int (Unix seconds)",
         "now_ms" => "now_ms() -> int (Unix milliseconds)",
         "sleep" => "sleep(milliseconds)",
-        "iso_time" => "iso_time(timestamp) -> string",
-        "iso_date" => "iso_date(timestamp) -> string",
-        "clock_time" => "clock_time(timestamp) -> string",
+        "iso_time" => "iso_time(timestamp[, offset_minutes]) -> string",
+        "iso_date" => "iso_date(timestamp[, offset_minutes]) -> string",
+        "clock_time" => "clock_time(timestamp[, offset_minutes]) -> string",
+        "timezone_offset" => "timezone_offset() -> int (JIAN_TZ_OFFSET minutes)",
+        "local_time" => "local_time(timestamp) -> string",
+        "local_date" => "local_date(timestamp) -> string",
+        "local_clock" => "local_clock(timestamp) -> string",
+        "unix_time" => "unix_time(year, month, day, hour, minute, second, offset_minutes) -> int",
         _ => return format!("**jian builtin** `{canonical}`"),
     };
     format!("**jian builtin**\n\n```jian\n{signature}\n```")
@@ -1286,5 +1632,29 @@ mod tests {
         let formatted = format_source("fn main(){print(1)}", variant, None).unwrap();
         assert!(formatted.contains("fn main()"), "{formatted}");
         assert!(formatted.contains("print(1)"), "{formatted}");
+    }
+
+    #[test]
+    fn rename_requires_a_fresh_identifier() {
+        assert!(valid_identifier("sum2"));
+        assert!(valid_identifier("名字"));
+        assert!(!valid_identifier("2sum"));
+        assert!(!valid_identifier("two words"));
+        assert!(!valid_identifier("fn"));
+        assert!(!valid_identifier("json_parse"));
+        assert!(!valid_identifier("self"));
+        assert!(!valid_identifier("Result"));
+    }
+
+    #[test]
+    fn occurrences_skip_strings_and_comments() {
+        let mut out = Vec::new();
+        scan_occurrences(
+            "file:///tmp/x.ji",
+            "fn add(a: int) { a }\n// add is mentioned\nprint(\"add\")\nadd(1)\n",
+            "add",
+            &mut out,
+        );
+        assert_eq!(out.len(), 2, "{out:?}");
     }
 }

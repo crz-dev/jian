@@ -2,6 +2,10 @@ fn main() {
   print(iso_time(0));
   print(iso_date(1700000000));
   print(clock_time(1700000000));
+  print(iso_time(1700000000, 60));
+  print(unix_time(2023, 11, 14, 23, 13, 20, 60));
+  let offset = timezone_offset();
+  print(local_time(0) == iso_time(0, offset));
   print(now() > 0);
   print(now_ms() > 0);
   sleep(1);

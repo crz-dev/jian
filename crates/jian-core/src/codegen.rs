@@ -1902,6 +1902,12 @@ __jian_v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); 
                 expr(checked, &args[0]),
                 expr(checked, &args[1])
             ),
+            "json_path_set" => format!(
+                "({}).__jian_path_set(&({}), {})",
+                expr(checked, &args[0]),
+                expr(checked, &args[1]),
+                owned_expr(checked, &args[2])
+            ),
             "json_as_int" => format!("({}).__jian_as_int()", expr(checked, &args[0])),
             "json_as_float" => format!("({}).__jian_as_float()", expr(checked, &args[0])),
             "json_as_str" => format!("({}).__jian_as_str()", expr(checked, &args[0])),
@@ -1937,9 +1943,62 @@ __jian_v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); 
                 "{{ std::thread::sleep(std::time::Duration::from_millis(({}) as u64)); }}",
                 expr(checked, &args[0])
             ),
-            "iso_time" => format!("__jian_iso_time({})", owned_expr(checked, &args[0])),
-            "iso_date" => format!("__jian_iso_date({})", owned_expr(checked, &args[0])),
-            "clock_time" => format!("__jian_clock_time({})", owned_expr(checked, &args[0])),
+            "iso_time" => {
+                if args.len() == 2 {
+                    format!(
+                        "__jian_iso_time_offset({}, {})",
+                        owned_expr(checked, &args[0]),
+                        owned_expr(checked, &args[1])
+                    )
+                } else {
+                    format!("__jian_iso_time({})", owned_expr(checked, &args[0]))
+                }
+            }
+            "iso_date" => {
+                if args.len() == 2 {
+                    format!(
+                        "__jian_iso_date_offset({}, {})",
+                        owned_expr(checked, &args[0]),
+                        owned_expr(checked, &args[1])
+                    )
+                } else {
+                    format!("__jian_iso_date({})", owned_expr(checked, &args[0]))
+                }
+            }
+            "clock_time" => {
+                if args.len() == 2 {
+                    format!(
+                        "__jian_clock_time_offset({}, {})",
+                        owned_expr(checked, &args[0]),
+                        owned_expr(checked, &args[1])
+                    )
+                } else {
+                    format!("__jian_clock_time({})", owned_expr(checked, &args[0]))
+                }
+            }
+            "timezone_offset" => "__jian_timezone_offset()".to_string(),
+            "local_time" => format!(
+                "__jian_iso_time_offset({}, __jian_timezone_offset())",
+                owned_expr(checked, &args[0])
+            ),
+            "local_date" => format!(
+                "__jian_iso_date_offset({}, __jian_timezone_offset())",
+                owned_expr(checked, &args[0])
+            ),
+            "local_clock" => format!(
+                "__jian_clock_time_offset({}, __jian_timezone_offset())",
+                owned_expr(checked, &args[0])
+            ),
+            "unix_time" => format!(
+                "__jian_unix_time({}, {}, {}, {}, {}, {}, {})",
+                expr(checked, &args[0]),
+                expr(checked, &args[1]),
+                expr(checked, &args[2]),
+                expr(checked, &args[3]),
+                expr(checked, &args[4]),
+                expr(checked, &args[5]),
+                expr(checked, &args[6])
+            ),
             "eprint" => {
                 let selector = match checked.expr_type(&args[0]) {
                     Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) | Type::Json => {
@@ -2168,6 +2227,10 @@ impl __JianJson {
 
     fn __jian_path_has(&self, path: &str) -> bool {
         __jian_json_path_opt(self, path).is_some()
+    }
+
+    fn __jian_path_set(&self, path: &str, value: __JianJson) -> __JianJson {
+        __jian_json_path_set(self, path, value)
     }
 
     fn __jian_as_int(&self) -> i64 {
@@ -2559,6 +2622,61 @@ fn __jian_json_path_opt(root: &__JianJson, path: &str) -> Option<__JianJson> {
     Some(current)
 }
 
+fn __jian_json_path_set(root: &__JianJson, path: &str, value: __JianJson) -> __JianJson {
+    let Some(steps) = __jian_json_steps(path) else {
+        return root.clone();
+    };
+    __jian_json_set_steps(root.clone(), &steps, value)
+}
+
+fn __jian_json_set_steps(
+    current: __JianJson,
+    steps: &[__JianJsonStep],
+    value: __JianJson,
+) -> __JianJson {
+    if steps.is_empty() {
+        return value;
+    }
+    match &steps[0] {
+        __JianJsonStep::Key(key) => {
+            let mut fields = match current {
+                __JianJson::Obj(fields) => fields,
+                _ => std::collections::BTreeMap::new(),
+            };
+            let child = fields.remove(key).unwrap_or(__JianJson::Null);
+            fields.insert(
+                key.clone(),
+                __jian_json_set_steps(child, &steps[1..], value),
+            );
+            __JianJson::Obj(fields)
+        }
+        __JianJsonStep::Index(index) => {
+            let mut items = match current {
+                __JianJson::Arr(items) => items,
+                _ => Vec::new(),
+            };
+            if *index < 0 {
+                return __JianJson::Arr(items);
+            }
+            let index = *index as usize;
+            while items.len() < index {
+                items.push(__JianJson::Null);
+            }
+            if index < items.len() {
+                let child = std::mem::replace(&mut items[index], __JianJson::Null);
+                items[index] = __jian_json_set_steps(child, &steps[1..], value);
+            } else {
+                items.push(__jian_json_set_steps(
+                    __JianJson::Null,
+                    &steps[1..],
+                    value,
+                ));
+            }
+            __JianJson::Arr(items)
+        }
+    }
+}
+
 fn __jian_json_quote(value: &str, out: &mut String) {
     out.push('"');
     for c in value.chars() {
@@ -2708,6 +2826,61 @@ fn __jian_clock_time(timestamp: i64) -> String {
     format!("{hour:02}:{minute:02}:{second:02}")
 }
 
+fn __jian_offset_label(offset: i64) -> String {
+    if offset == 0 {
+        return "Z".to_string();
+    }
+    let sign = if offset < 0 { '-' } else { '+' };
+    let minutes = offset.abs();
+    format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+fn __jian_iso_time_offset(timestamp: i64, offset: i64) -> String {
+    let (year, month, day, hour, minute, second) = __jian_time_parts(timestamp + offset * 60);
+    let label = __jian_offset_label(offset);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{label}")
+}
+
+fn __jian_iso_date_offset(timestamp: i64, offset: i64) -> String {
+    let (year, month, day, _, _, _) = __jian_time_parts(timestamp + offset * 60);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn __jian_clock_time_offset(timestamp: i64, offset: i64) -> String {
+    let (_, _, _, hour, minute, second) = __jian_time_parts(timestamp + offset * 60);
+    format!("{hour:02}:{minute:02}:{second:02}")
+}
+
+fn __jian_timezone_offset() -> i64 {
+    std::env::var("JIAN_TZ_OFFSET")
+        .ok()
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .unwrap_or(0)
+}
+
+fn __jian_days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - if month <= 2 { 1 } else { 0 };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let yoe = year - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn __jian_unix_time(
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+    offset: i64,
+) -> i64 {
+    __jian_days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second
+        - offset * 60
+}
+
 "#;
 
 fn type_uses_json(ty: &Type) -> bool {
@@ -2763,7 +2936,17 @@ fn module_uses_time(checked: &Checked) -> bool {
     checked.calls.values().any(|kind| match kind {
         CallKind::Builtin(name) => matches!(
             name.as_str(),
-            "now" | "now_ms" | "sleep" | "iso_time" | "iso_date" | "clock_time"
+            "now"
+                | "now_ms"
+                | "sleep"
+                | "iso_time"
+                | "iso_date"
+                | "clock_time"
+                | "timezone_offset"
+                | "local_time"
+                | "local_date"
+                | "local_clock"
+                | "unix_time"
         ),
         _ => false,
     })

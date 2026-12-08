@@ -21,8 +21,8 @@ AI-generated programs, evaluated against Rust on the same tasks.
 - Emits a deterministic S-expression IR with resolved types, so future backends
   do not need to parse the surface syntax.
 - Formats source between the English, Chinese and hybrid surfaces.
-- Serves diagnostics, completion, formatting, hover and go-to-definition through
-  `jian lsp`.
+- Serves diagnostics, completion, formatting, hover, go-to-definition,
+  references and rename through `jian lsp`.
 - Runs compiled programs through `rustc` directly and caches binaries by source
   hash; `jian check` is front-end only and takes milliseconds.
 - Benchmarks each surface against a plain-Rust baseline with real compilation,
@@ -135,16 +135,24 @@ JSON and time are small dependency-free helpers:
 let data = unwrap(json_parse("{{\"name\":\"Jian\",\"tags\":[\"lang\"]}}"));
 print(json_as_str(json_get(data, "name")));  // Jian
 print(json_type(json_at(json_get(data, "tags"), 0)));  // string
-print(json_stringify(data));
+print(json_stringify(json_path_set(data, "tags[1]", json_str("rust"))));
 print(now());            // Unix seconds
 print(iso_time(0));      // 1970-01-01T00:00:00Z
+print(iso_time(0, 60));  // 1970-01-01T01:00:00+01:00
 ```
 
 `Json` is opaque: use `json_get`, `json_at`, `json_path`/`json_path_has`,
-`json_len`, `json_has` and `json_keys` accessors plus `json_as_int/float/str/bool`,
-or build values with `json_null`, `json_bool`, `json_int`, `json_float`,
-`json_str`, `json_array` and `json_object`. Paths use dots and brackets:
-`user.tags[0]`, `["key.with.dots"].name`.
+`json_path_set`, `json_len`, `json_has` and `json_keys` accessors plus
+`json_as_int/float/str/bool`, or build values with `json_null`, `json_bool`,
+`json_int`, `json_float`, `json_str`, `json_array` and `json_object`. Paths use
+dots and brackets: `user.tags[0]`, `["key.with.dots"].name`. Setting a path
+creates missing fields and pads short arrays with `null`.
+
+Time helpers use Unix timestamps. `iso_time`/`iso_date`/`clock_time` take an
+optional offset in minutes; `timezone_offset()` reads `JIAN_TZ_OFFSET` (for
+example `120` for UTC+2), and `local_time`/`local_date`/`local_clock` apply it.
+`unix_time(year, month, day, hour, minute, second, offset)` builds a timestamp.
+There is no IANA timezone database or daylight-saving calculation.
 
 Functions are values: `fn(int) -> int` is a type, `double` names a function
 value, and `fn(x: int) { ... }` is a closure. `"hi {name}"` interpolates a
@@ -262,8 +270,9 @@ jian lsp                     # language server on stdin/stdout
 
 `jian lsp` speaks the Language Server Protocol over stdio: it publishes
 diagnostics for unsaved buffers, formats the whole document, completes
-keywords/builtins/symbols, and supports hover plus go-to-definition for
-functions, methods, structs, enums, traits, builtins and keywords.
+keywords/builtins/symbols, and supports hover and go-to-definition for
+functions, methods, structs, enums, traits, builtins and keywords, plus
+references and rename for user declarations.
 
 `jian run` is ~0.3-0.4 s for a fresh program and ~0.1-0.2 s for an unchanged
 rerun on the benchmark machine; the earlier Cargo-based runner took 1.8-4.7 s.
@@ -355,9 +364,10 @@ of Rust that compiles and prints expected output.
 Working: lists, maps and structs, generic structs/enums with methods and trait
 impls, enums with `match`, floats, string operations, interpolation and slicing,
 struct/enum methods and equality, traits and generic functions with bounds,
-`sort`/`find`/`sum` and other collection helpers, dependency-free JSON and UTC
-time helpers, `assert`/`assert_eq` with `jian test`, first-class functions and
-closures, functions and recursion, `if`/`while`/ranges, `break`/`continue`,
+`sort`/`find`/`sum` and other collection helpers, dependency-free JSON and
+offset-aware time helpers, `assert`/`assert_eq` with `jian test`, first-class
+functions and closures, functions and recursion, `if`/`while`/ranges,
+`break`/`continue`,
 `Result` values with `?` propagation, multi-file imports, file/stdin/env/args
 I/O, `extern fn` interop through `rust/shim.rs` with Cargo dependencies, static
 checking, canonical IR, formatter, all three surfaces, the `jian lsp` language
@@ -365,8 +375,8 @@ server, cached Rust runner and the benchmark harness.
 
 Not yet: method-level type parameters, trait objects, static/associated
 methods, function values in containers, direct crate calls, generics in extern
-signatures, pattern matching beyond enums, and local timezones/calendar
-formatting.
+signatures, pattern matching beyond enums, automatic OS timezone detection, IANA
+zones and calendar parsing.
 
 ## Docs
 
