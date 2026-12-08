@@ -18,7 +18,10 @@ seeds, 96 runs. Both surfaces are **from scratch** (`--no-skeleton`): Chinese
 gets the compact grammar card plus per-tag feature notes; Rust gets the
 standard single-file Rust prompt. Prices are DeepSeek off-peak list prices
 ($0.15/M input, $0.60/M output); costs are estimates, not bills. Raw data:
-`docs/benchmarks/v0.3-final-zh-rust.jsonl`; dashboard: `docs/benchmark.html`.
+`docs/benchmarks/v0.3-four-surfaces.jsonl` (all four surfaces),
+`docs/benchmarks/v0.3-final-zh-rust.jsonl` (Chinese/Rust pair),
+`docs/benchmarks/v0.3-template-zh-rust.jsonl` (template-assisted);
+dashboard: `docs/benchmark.html`.
 
 | Variant | Runs | Pass | Pass@1 | Tokens/run | Input/run | Output/run | Cost/success | Gen/run | Wall/run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -106,6 +109,32 @@ comparison. The from-scratch table above is the fair result.
   of code.
 - **Speed and cost.** Chinese generation is 19% faster and wall time 11% lower;
   estimated cost per success is 33% lower because output is the expensive part.
+
+### English and hybrid (untuned controls)
+
+Same 24 tasks, two seeds, from scratch, temperature 0. English and hybrid use
+their existing generic compact cards and the shared feature notes; **no tuning
+was applied for this comparison**. They are controls, not optimized surfaces.
+
+| Variant | Pass | Pass@1 | Tokens/run | Input/run | Output/run | Cost/success | Gen/run | Wall/run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| zh (tuned) | 100% | 93.8% | 1,176 | 1,077 | 99 | $0.000221 | 4.24s | 7.31s |
+| en | 87.5% | 83.3% | 1,347 | 1,212 | 135 | $0.000300 | 4.77s | 7.35s |
+| hy | 89.6% | 81.3% | 1,435 | 1,285 | 151 | $0.000316 | 5.09s | 8.24s |
+| rust | 100% | 87.5% | 1,327 | 1,031 | 296 | $0.000332 | 5.25s | 8.18s |
+
+- Chinese is **12.7% cheaper than English** and **18.0% cheaper than hybrid**
+  in tokens per run; in cost per success it is **26.3%** and **30.1%** lower.
+- English and hybrid have lower final pass rates than Rust in this untuned
+  configuration (42/48 and 43/48 versus 48/48). Their failures are model syntax
+  errors (`parse_json`, `unwrap_err`, `rep`, `Result` arithmetic) and two hybrid
+  `string_report` crashes, not compiler changes made for this test.
+- English is closer to Chinese than hybrid: English output is 135 tokens/run,
+  hybrid 151, Chinese 99. Hybrid also pays the most input tokens (1,285/run)
+  because it mixes scripts in the prompt and the generated source.
+- The Chinese win is therefore not just “Chinese characters are short”: the
+  tuned Chinese prompt, feature notes and one-keyword surface also produce fewer
+  repairs. English and hybrid were left exactly as they were.
 
 Caveats: one model, two seeds, 24 small tasks, temperature 0, off-peak price
 estimates. The Rust baseline is a plain single-file prompt with no skeleton, so

@@ -407,6 +407,14 @@ tasks (`json_config` -58%, `time_window` -76%, `closure_stats` -48%,
 advantage: Jian does not beat Rust on every tiny program, but it removes most
 of the generated code on the tasks where an AI would otherwise write a lot.
 
+English and hybrid were measured with the same from-scratch setup and their
+existing generic cards, without tuning: English used 1,347 tokens/run and 135
+output tokens at 87.5% final pass (83.3% pass@1); hybrid used 1,435 tokens/run
+and 151 output tokens at 89.6% final pass (81.3% pass@1). Chinese is 12.7%
+cheaper than English and 18.0% cheaper than hybrid in tokens, and 26.3%/30.1%
+lower in cost per success. Those two surfaces are controls, not optimized
+targets.
+
 The main changes were compiler correctness (match and `if` tails, string
 indexing, JSON fallbacks, list concatenation, `push` returning the list) and a
 forgiving surface for model-shaped code (implicit `main`, enum/match shorthand,

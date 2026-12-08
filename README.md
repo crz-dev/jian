@@ -328,7 +328,14 @@ repository's `AGENTS.md` was not loaded.
 | Path | Pass | Pass@1 | Tokens/run | Input/run | Output/run | Cost/success | Gen/run |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Chinese, from scratch | 100% | 93.8% | 1,176 | 1,077 | 99 | $0.000221 | 4.24s |
+| English, untuned | 87.5% | 83.3% | 1,347 | 1,212 | 135 | $0.000300 | 4.77s |
+| Hybrid, untuned | 89.6% | 81.3% | 1,435 | 1,285 | 151 | $0.000316 | 5.09s |
 | Rust baseline | 100% | 87.5% | 1,327 | 1,031 | 296 | $0.000332 | 5.25s |
+
+English and hybrid use their existing generic compact cards and the shared
+feature notes; no tuning was applied for that comparison. Chinese is 12.7%
+cheaper than English and 18.0% cheaper than hybrid in tokens, and 26.3%/30.1%
+lower in cost per success.
 
 A 1-seed template-assisted Chinese run (skeletons) passed 24/24 at 1,031
 tokens/run; it is labeled separately because the skeletons provide structure.

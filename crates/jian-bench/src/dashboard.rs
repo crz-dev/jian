@@ -5,7 +5,7 @@ use crate::report::Record;
 
 /// Render a single self-contained HTML file. Data and the brand icon are
 /// embedded, so the page works from disk and can be published as-is.
-const SNAPSHOT_JSON: &str = "[{\"variant\":\"zh\",\"tokens\":1176,\"cost\":0.000221,\"wall\":7311},{\"variant\":\"rust\",\"tokens\":1327,\"cost\":0.000332,\"wall\":8175}]";
+const SNAPSHOT_JSON: &str = "[{\"variant\":\"zh\",\"tokens\":1176,\"cost\":0.000221,\"wall\":7311},{\"variant\":\"en\",\"tokens\":1347,\"cost\":0.0003,\"wall\":7348},{\"variant\":\"hy\",\"tokens\":1435,\"cost\":0.000316,\"wall\":8240},{\"variant\":\"rust\",\"tokens\":1327,\"cost\":0.000332,\"wall\":8175}]";
 
 pub fn render(records: &[Record], provider: &str, model: &str) -> String {
     let generated = SystemTime::now()
@@ -338,7 +338,7 @@ const TEMPLATE: &str = r####"<!doctype html>
   .loop-stat span { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
   .feature-note { margin-top: 18px !important; padding-top: 13px; border-top: 1px solid var(--line); }
 
-  .surface-tabs { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-bottom: 12px; }
+  .surface-tabs { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-bottom: 12px; }
   .surface-tab {
     position: relative; text-align: left; cursor: pointer; padding: 16px 16px 14px;
     border: 1px solid var(--line); border-radius: 14px; color: var(--muted);
@@ -615,7 +615,7 @@ const TEMPLATE: &str = r####"<!doctype html>
         <p class="section-kicker"><span>01</span> Overview</p>
         <h2>The latest run, and its limits.</h2>
       </div>
-      <p class="section-note">DeepSeek V4.1 Flash, thinking off, temperature 0, 24 tasks, two seeds. Both targets start from the same task spec with no skeletons. Chinese gets a compact grammar card; Rust gets a single-file Rust prompt.</p>
+      <p class="section-note">DeepSeek V4.1 Flash, thinking off, temperature 0, 24 tasks, two seeds. All four targets start from the same task spec with no skeletons. Chinese is the tuned surface; English and hybrid use their existing generic cards without extra tuning. Rust is the single-file baseline.</p>
     </div>
     <div class="kpi-tools">
       <span class="kpi-tools-label">Scope</span>
@@ -633,7 +633,7 @@ const TEMPLATE: &str = r####"<!doctype html>
           </div>
           <span class="stamp">two seeds</span>
         </div>
-        <p id="headline-note">Both surfaces are from scratch. Chinese spends 1,077 input + 99 output tokens per run; Rust spends 1,031 + 296. The input is nearly equal; the output is three times smaller.</p>
+        <p id="headline-note">Chinese vs Rust, both from scratch. Chinese spends 1,077 input + 99 output tokens per run; Rust spends 1,031 + 296. English and hybrid are untuned controls in the table.</p>
         <div class="duo-bars" id="core-bars"></div>
         <p class="feature-note small" id="headline-foot">Lower is better. Chinese is 11% below Rust on tokens per run and 33% below on cost per success, at 100% final pass.</p>
       </article>
@@ -654,9 +654,9 @@ const TEMPLATE: &str = r####"<!doctype html>
     <div class="section-head reveal">
       <div>
         <p class="section-kicker"><span>02</span> Surfaces</p>
-        <h2>Same program, two surfaces.</h2>
+        <h2>Same program, four surfaces.</h2>
       </div>
-      <p class="section-note">One lexer, one checker, one IR, one Rust backend. Chinese is the measured AI surface; Rust is the baseline.</p>
+      <p class="section-note">One lexer, one checker, one IR, one Rust backend. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.</p>
     </div>
     <div class="surface-tabs reveal" role="tablist" aria-label="Language surfaces" id="surface-tabs"></div>
     <article class="panel code-panel reveal">
@@ -743,7 +743,7 @@ const TEMPLATE: &str = r####"<!doctype html>
     <article class="panel reveal">
       <p class="panel-kicker">Tokens, cost and wall time per run</p>
       <div class="snapshot-rows" id="snapshot-rows"></div>
-      <p class="small" style="margin:16px 0 0">Both surfaces are from scratch. Cost is estimated at off-peak list prices, not billed; wall time includes <code>rustc</code> and OpenCode startup.</p>
+      <p class="small" style="margin:16px 0 0">All four surfaces are from scratch. Cost is estimated at off-peak list prices, not billed; wall time includes <code>rustc</code> and OpenCode startup.</p>
     </article>
   </section>
 
@@ -815,7 +815,7 @@ const TEMPLATE: &str = r####"<!doctype html>
       <article class="panel reveal">
         <p class="panel-kicker">Run</p>
         <h3 id="meta-run">24 tasks · 2 seeds</h3>
-        <p>No skeletons for either surface. The Chinese prompt is a compact grammar card; the Rust prompt is a standard single-file Rust program prompt.</p>
+        <p>No skeletons for any surface. Chinese, English and hybrid use compact grammar cards; Rust uses a standard single-file program prompt. English and hybrid were not tuned for this run.</p>
       </article>
       <article class="panel reveal">
         <p class="panel-kicker">Caveat</p>
@@ -842,9 +842,9 @@ const TEMPLATE: &str = r####"<!doctype html>
 const META = JSON.parse(document.getElementById("jian-data").textContent);
 const DATA = META.records || [];
 const V = {
-  zh: { label: "中文", en: "Chinese", role: "AI-focused", note: "from scratch", c: "#b83a2e" },
-  en: { label: "English", en: "English", role: "Human-first", note: "generic prompt", c: "#2b76c9" },
-  hy: { label: "Hybrid", en: "Hybrid", role: "Mixed", note: "generic prompt", c: "#d6d6d6" },
+  zh: { label: "中文", en: "Chinese", role: "AI-focused", note: "from scratch, tuned", c: "#b83a2e" },
+  en: { label: "English", en: "English", role: "Human-first", note: "generic, untuned", c: "#2b76c9" },
+  hy: { label: "Hybrid", en: "Hybrid", role: "Mixed", note: "generic, untuned", c: "#d6d6d6" },
   rust: { label: "Rust", en: "Rust", role: "Baseline", note: "from scratch", c: "#98a2ae" }
 };
 const vmeta = v => V[v] || { label: v, en: v, role: "", note: "", c: "#98a2ae" };
@@ -936,7 +936,7 @@ function renderKpis() {
   const seedCount = allRows.length && ALL_TASKS.length && VARIANTS.length ? allRows.length / (state.scope === "all" ? ALL_TASKS.length : CORE_TASKS.length) / VARIANTS.length : 1;
   const seedText = seedCount === 1 ? "1 seed" : `${seedCount.toFixed(seedCount % 1 ? 1 : 0)} seeds`;
   const cards = [
-    { k: "First-try pass", v: all.pass1, f: "pct", s: `${all.first} of ${all.runs} runs, both variants`, cls: all.pass1 === 1 ? "good" : "" },
+    { k: "First-try pass", v: all.pass1, f: "pct", s: `${all.first} of ${all.runs} runs, all variants`, cls: all.pass1 === 1 ? "good" : "" },
     { k: "Runs", v: all.runs, f: "int", s: `${state.scope === "all" ? ALL_TASKS.length : CORE_TASKS.length} tasks · ${seedText} · ${VARIANTS.length} variants`, cls: "gray" },
     { k: "Tokens vs Rust", v: d, f: "signed", s: `${int(zh.tokensPerRun)} vs ${int(rust.tokensPerRun)} per run`, cls: d != null && d <= 0 ? "good" : "bad" },
     { k: "Cost per success", v: zh.costPerSuccess, f: "money", s: `Rust: ${money(rust.costPerSuccess)} per success`, cls: "gray" }
@@ -1015,7 +1015,7 @@ function renderHeadline() {
 }
 
 function renderSurfaceTabs() {
-  const order = ["zh", "rust"];
+  const order = ["zh", "en", "hy", "rust"];
   const copy = {
     zh: "AI-focused. Short keywords and compact declarations for DeepSeek-style models.",
     en: "Human-first. Conventional keywords, closest to the Rust a person already knows.",
