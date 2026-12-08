@@ -11,6 +11,7 @@ pub mod ir;
 pub mod lang;
 pub mod lexer;
 pub mod load;
+pub mod manifest;
 pub mod parser;
 pub mod render;
 
@@ -92,6 +93,7 @@ pub fn project_names(
         .fns
         .iter()
         .map(|f| f.name.clone())
+        .chain(project.module.externs.iter().map(|e| e.name.clone()))
         .collect())
 }
 

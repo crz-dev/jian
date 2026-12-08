@@ -9,8 +9,9 @@ general-purpose features.
 
 `crates/jian-core` is the compiler: `lexer` -> `parser` -> `check` -> `ir` ->
 `codegen`; `load` resolves `import` paths for multi-file projects before
-checking; `lang` holds keyword/builtin tables, `render` the formatter, `diag`
-errors. `crates/jian-cli` is `jian check|prompt|run|rust|ir|fmt|build`.
+checking; `manifest` reads `jian.toml`; `lang` holds keyword/builtin tables,
+`render` the formatter, `diag` errors. `crates/jian-cli` is
+`jian check|prompt|run|rust|ir|fmt|build`.
 `crates/jian-bench` has mock/api/agent providers, the task runner and the HTML
 dashboard. `tasks/<id>/` holds `task.json` (spec, expected stdout), `fixture.{ji,rs}`
 and, for compact runs, `skeleton.zh.ji`; debug/modify tasks use `start.{ji,rs}`.

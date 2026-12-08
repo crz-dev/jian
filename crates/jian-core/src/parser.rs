@@ -112,6 +112,7 @@ impl<'a> Parser<'a> {
 
     fn parse_module(&mut self) -> Result<Module, Diag> {
         let mut imports = Vec::new();
+        let mut externs = Vec::new();
         let mut structs = Vec::new();
         let mut fns = Vec::new();
         while !matches!(self.peek(), Tok::Eof) {
@@ -122,15 +123,69 @@ impl<'a> Parser<'a> {
                 structs.push(self.parse_struct()?);
             } else if self.at_kw(Keyword::Import) {
                 imports.push(self.parse_import()?);
+            } else if self.at_kw(Keyword::Extern) {
+                externs.push(self.parse_extern()?);
             } else {
                 fns.push(self.parse_fn()?);
             }
         }
         Ok(Module {
             imports,
+            externs,
             structs,
             fns,
         })
+    }
+
+    fn parse_extern(&mut self) -> Result<ExternDecl, Diag> {
+        let span = self.span();
+        self.bump(); // extern
+        if !self.at_kw(Keyword::Fn) {
+            return Err(Diag::new(
+                self.span(),
+                format!("expected `fn` after `extern`, found {}", self.peek().describe()),
+            ));
+        }
+        self.bump();
+        let (name, _) = self.expect_ident()?;
+        self.expect(Punct::LParen)?;
+        let params = self.parse_params()?;
+        self.expect(Punct::RParen)?;
+        let ret = if self.eat(Punct::Arrow) {
+            self.parse_type()?
+        } else {
+            Type::Unit
+        };
+        self.end_stmt()?;
+        Ok(ExternDecl {
+            name,
+            params,
+            ret,
+            span,
+        })
+    }
+
+    fn parse_params(&mut self) -> Result<Vec<Param>, Diag> {
+        let mut params = Vec::new();
+        if !self.at(Punct::RParen) {
+            loop {
+                let (pname, pspan) = self.expect_ident()?;
+                self.expect(Punct::Colon)?;
+                let ty = self.parse_type()?;
+                params.push(Param {
+                    name: pname,
+                    ty,
+                    span: pspan,
+                });
+                if !self.eat(Punct::Comma) {
+                    break;
+                }
+                if self.at(Punct::RParen) {
+                    break;
+                }
+            }
+        }
+        Ok(params)
     }
 
     fn parse_import(&mut self) -> Result<ImportDecl, Diag> {
@@ -194,25 +249,7 @@ impl<'a> Parser<'a> {
         self.bump();
         let (name, _) = self.expect_ident()?;
         self.expect(Punct::LParen)?;
-        let mut params = Vec::new();
-        if !self.at(Punct::RParen) {
-            loop {
-                let (pname, pspan) = self.expect_ident()?;
-                self.expect(Punct::Colon)?;
-                let ty = self.parse_type()?;
-                params.push(Param {
-                    name: pname,
-                    ty,
-                    span: pspan,
-                });
-                if !self.eat(Punct::Comma) {
-                    break;
-                }
-                if self.at(Punct::RParen) {
-                    break;
-                }
-            }
-        }
+        let params = self.parse_params()?;
         self.expect(Punct::RParen)?;
         let ret = if self.eat(Punct::Arrow) {
             self.parse_type()?
@@ -633,6 +670,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Ok(self.new_expr(ExprKind::Bool(false), span))
             }
+            Tok::Kw(Keyword::Fn) => self.parse_closure(),
             Tok::Ident(name) => {
                 self.bump();
                 if self.eat(Punct::LParen) {
@@ -708,6 +746,45 @@ impl<'a> Parser<'a> {
                 format!("expected an expression, found {}", other.describe()),
             )),
         }
+    }
+
+    fn parse_closure(&mut self) -> Result<Expr, Diag> {
+        let span = self.span();
+        self.bump(); // fn
+        self.expect(Punct::LParen)?;
+        let mut params = Vec::new();
+        if !self.at(Punct::RParen) {
+            loop {
+                let (name, _) = self.expect_ident()?;
+                let ty = if self.eat(Punct::Colon) {
+                    Some(self.parse_type()?)
+                } else {
+                    None
+                };
+                params.push((name, ty));
+                if !self.eat(Punct::Comma) {
+                    break;
+                }
+                if self.at(Punct::RParen) {
+                    break;
+                }
+            }
+        }
+        self.expect(Punct::RParen)?;
+        let ret = if self.eat(Punct::Arrow) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        let body = self.parse_block()?;
+        Ok(self.new_expr(
+            ExprKind::Closure {
+                params,
+                ret,
+                body,
+            },
+            span,
+        ))
     }
 
     /// A `{` after an identifier is a struct literal only when it starts with

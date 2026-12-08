@@ -256,7 +256,9 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             format!("({} {} {})", name, expr(checked, l), expr(checked, r))
         }
         ExprKind::Call(name, args) => {
-            let canonical = if checked.module.fns.iter().any(|f| &f.name == name) {
+            let canonical = if checked.module.fns.iter().any(|f| &f.name == name)
+                || checked.module.externs.iter().any(|e| &e.name == name)
+            {
                 name.as_str()
             } else {
                 crate::lang::canonical_builtin(name).unwrap_or(name.as_str())
@@ -270,6 +272,31 @@ fn expr(checked: &Checked, e: &Expr) -> String {
             s
         }
         ExprKind::Propagate(inner) => format!("(propagate {})", expr(checked, inner)),
+        ExprKind::Closure { params, body, .. } => {
+            let (param_types, ret) = checked
+                .closure_signature(e.id)
+                .cloned()
+                .unwrap_or((Vec::new(), Type::Unit));
+            let mut s = String::from("(fn (");
+            for (i, (name, _)) in params.iter().enumerate() {
+                if i > 0 {
+                    s.push(' ');
+                }
+                let ty = param_types.get(i).cloned().unwrap_or(Type::Unit);
+                s.push_str(&format!("({name} {ty})"));
+            }
+            s.push_str(&format!(") {ret}"));
+            if body.is_empty() {
+                s.push(')');
+                return s;
+            }
+            s.push('\n');
+            for stmt in body {
+                emit_stmt(&mut s, checked, stmt, 1);
+            }
+            s.push(')');
+            s
+        }
     }
 }
 

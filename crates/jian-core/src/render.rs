@@ -13,7 +13,12 @@ pub fn render_module(checked: &Checked, variant: &Variant) -> String {
 /// Render a parsed file or project without type information. Used by
 /// `jian fmt`, which should format even a file that only imports.
 pub fn render_source(module: &Module, variant: &Variant) -> String {
-    let names: HashSet<String> = module.fns.iter().map(|f| f.name.clone()).collect();
+    let names: HashSet<String> = module
+        .fns
+        .iter()
+        .map(|f| f.name.clone())
+        .chain(module.externs.iter().map(|e| e.name.clone()))
+        .collect();
     render_source_with_names(module, variant, &names)
 }
 
@@ -40,6 +45,13 @@ pub fn render_source_with_names(
         out.push('\n');
     }
     let mut first = true;
+    for e in &module.externs {
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+        renderer.emit_extern(&mut out, e);
+    }
     for s in &module.structs {
         if !first {
             out.push('\n');
@@ -96,6 +108,29 @@ impl Renderer<'_> {
             Type::Named(name) => name.clone(),
             Type::Unit => "unit".to_string(),
         }
+    }
+
+    fn emit_extern(&self, out: &mut String, e: &ExternDecl) {
+        out.push_str(self.kw(Keyword::Extern));
+        out.push(' ');
+        out.push_str(self.kw(Keyword::Fn));
+        out.push(' ');
+        out.push_str(&e.name);
+        out.push('(');
+        for (i, p) in e.params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&p.name);
+            out.push_str(": ");
+            out.push_str(&self.ty(&p.ty));
+        }
+        out.push(')');
+        if !matches!(e.ret, Type::Unit) {
+            out.push_str(" -> ");
+            out.push_str(&self.ty(&e.ret));
+        }
+        self.stmt_end(out);
     }
 
     fn emit_struct(&self, out: &mut String, s: &StructDecl) {
@@ -410,6 +445,36 @@ impl Renderer<'_> {
                 s
             }
             ExprKind::Propagate(inner) => format!("{}?", self.expr(inner)),
+            ExprKind::Closure { params, ret, body } => {
+                let mut s = format!("{}(", self.kw(Keyword::Fn));
+                for (i, (name, annotation)) in params.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(name);
+                    if let Some(ty) = annotation {
+                        s.push_str(": ");
+                        s.push_str(&self.ty(ty));
+                    }
+                }
+                s.push(')');
+                if let Some(ty) = ret {
+                    s.push_str(" -> ");
+                    s.push_str(&self.ty(ty));
+                }
+                if body.len() == 1 {
+                    if let StmtKind::ExprStmt(e) = &body[0].kind {
+                        s.push_str(&format!(" {{ {} }}", self.expr(e)));
+                        return s;
+                    }
+                }
+                s.push_str(" {\n");
+                for stmt in body {
+                    self.emit_stmt(&mut s, stmt, 1);
+                }
+                s.push('}');
+                s
+            }
         }
     }
 }

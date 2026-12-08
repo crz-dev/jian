@@ -56,6 +56,7 @@ impl Loader {
             // Already included (also breaks import cycles).
             return Ok(Module {
                 imports: Vec::new(),
+                externs: Vec::new(),
                 structs: Vec::new(),
                 fns: Vec::new(),
             });
@@ -101,6 +102,7 @@ impl Loader {
         };
 
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let mut externs = Vec::new();
         let mut structs = Vec::new();
         let mut fns = Vec::new();
         for import in &parsed.imports {
@@ -124,13 +126,16 @@ impl Loader {
                 return Err(());
             }
             let sub = self.file(&resolved)?;
+            externs.extend(sub.externs);
             structs.extend(sub.structs);
             fns.extend(sub.fns);
         }
+        externs.extend(parsed.externs);
         structs.extend(parsed.structs);
         fns.extend(parsed.fns);
         Ok(Module {
             imports: parsed.imports,
+            externs,
             structs,
             fns,
         })

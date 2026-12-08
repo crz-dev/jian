@@ -33,6 +33,40 @@ included exactly once. Imports are a loader concern, not a language construct:
 the parser keeps them for the formatter, and everything after parsing sees one
 module.
 
+## Projects and foreign functions
+
+A project is a directory with a `jian.toml` next to the entry file:
+
+```toml
+[package]
+name = "app"
+
+[dependencies]
+serde_json = "1"
+mylib = { path = "vendor/mylib" }
+```
+
+Only `package.name` and `[dependencies]` are read; version and path dependencies
+are supported and other keys are ignored. Without dependencies or externs,
+`jian run` keeps the fast `rustc` path. Otherwise it builds the generated crate
+with Cargo (cached by source hash). `jian build` emits a Cargo crate with the
+same dependencies.
+
+`extern fn slugify(s: string) -> string;` declares a function implemented in
+`rust/shim.rs` beside the entry file:
+
+```rust
+pub fn slugify(s: String) -> String {
+    // may use any crate listed in jian.toml
+}
+```
+
+Jian types map to `i64`, `bool`, `String`, `Vec<T>`,
+`std::collections::BTreeMap<K, V>` and `Result<T, String>`. The shim accepts and
+returns those exact types by value. Extern calls lower to `shim::slugify(...)`.
+Externs share the namespace with functions and shadow builtins; `main` cannot be
+extern.
+
 Identifiers may contain Unicode letters, digits and `_`. This includes Chinese
 characters. Keywords are reserved in every variant and cannot be identifiers.
 The entry point is always literally `main`, even in the Chinese variant.
@@ -89,6 +123,7 @@ The entry point is always literally `main`, even in the Chinese variant.
 | true / false | `true` / `false` | `真` / `假` | `真` / `假` || print | `print` | `印` | `print` |
 | struct | `struct` | `构` | `struct` |
 | import | `import` | `导入` | `import` |
+| extern | `extern` | `外部` | `extern` |
 | int | `int` | `整` | `整` |
 | bool | `bool` | `布` | `bool` |
 | string | `string` | `串` | `串` |
@@ -111,8 +146,9 @@ not the `join` builtin.
 ## Grammar
 
 ```
-file     := (import_decl | struct_decl | fn_decl)*
+file     := (import_decl | extern_decl | struct_decl | fn_decl)*
 import_decl := "import" STRING ";"?
+extern_decl := "extern" "fn" IDENT "(" params? ")" ("->" type)? ";"?
 struct_decl := "struct" IDENT "{" (field ("," field)* ","?)? "}"
 field    := IDENT ":" type
 fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
@@ -172,6 +208,14 @@ A `{` at the start of an expression is a map literal. Inside a struct literal
 only a bare identifier before `:` names a field, so `P { m: {"a": 1} }` parses
 as a struct with a map field.
 
+```
+closure := "fn" "(" (IDENT (":" type)? ("," IDENT (":" type)?)*)? ")"
+           ("->" type)? block
+```
+
+A closure is an expression only in the function argument of `map`, `filter` and
+`reduce`; the last expression of its block is the result.
+
 Comparisons do not chain. Assignment is a statement, not an expression. There is
 no operator overloading, no implicit conversions, and no truthiness: conditions
 must be `bool`.
@@ -219,6 +263,9 @@ must be `bool`.
 | `env(name)` / `env(name, d)` | `环境` | `string -> Result[string]` / `string, string -> string` | environment variable |
 | `exit(n);` | `退出(n);` | `int -> unit` | process exit status |
 | `eprint(x);` | `误印(x);` | any non-unit -> unit | print to stderr |
+| `map(xs, f)` | `映射(xs, f)` | `[T], fn(T) -> U -> [U]` | apply a closure |
+| `filter(xs, f)` | `过滤(xs, f)` | `[T], fn(T) -> bool -> [T]` | keep matches |
+| `reduce(xs, init, f)` | `归约(xs, init, f)` | `[T], U, fn(U, T) -> U -> U` | fold a list |
 
 ## Semantics
 
@@ -283,6 +330,16 @@ must be `bool`.
   function or struct names across files are an error; each file is included once
   and diagnostics name the file. `jian fmt` formats one file and keeps its
   imports.
+- `extern fn` declarations are checked like functions but have no body. A call
+  lowers to `shim::name(...)`. The shim is not type-checked by Jian; a mismatch
+  is reported by rustc during the Cargo build.
+- Closures are written `fn(x) { ... }` (parameter types may be omitted) and are
+  accepted only as the function argument of `map`, `filter` and `reduce`; there
+  is no first-class function type yet. Parameter types come from the list
+  element type. The last expression of the body is the result. A closure may
+  read or mutate outer locals; `return`, `break`, `continue` and `?` are not
+  allowed inside one. `filter` must return `bool`; `reduce` threads the
+  accumulator.
 - `print` uses debug formatting for lists, maps, results and structs, and normal
   display for ints, bools and strings.
 
@@ -374,7 +431,7 @@ fn main() -> Result[int] {
 
 ## Known limitations (v0.1)
 
-- No enums/match, generics beyond lists/maps, closures, or contracts.
+- No enums/match, generics beyond lists/maps, or contracts.
 - No methods or struct equality.
 - No floating point.
 - No string slicing; `s[i]` returns one character and `for c in s` walks
@@ -382,8 +439,12 @@ fn main() -> Result[int] {
 - `if` is not an expression; a function's last expression is returned, but
   branches do not produce values.
 - Integer division truncates; division by zero traps at runtime (Rust panic).
-- Imports are local files in one global namespace: no visibility, packages or
-  external crates yet.
+- Imports are local files in one global namespace: no visibility or package
+  registry support beyond `jian.toml` dependencies.
+- Crates are reached through `rust/shim.rs`: no direct crate calls, generics in
+  extern signatures, or automatic type conversion.
+- Closures are limited to `map`/`filter`/`reduce` arguments: there are no
+  first-class function values, closure-typed parameters, or escaping closures.
 - Generated Rust scopes a binding to the block that introduced it. Reading a
   loop or `if` local after its block (instead of redeclaring it) is not
   supported.

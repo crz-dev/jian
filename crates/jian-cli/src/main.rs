@@ -29,6 +29,7 @@ Options:
   --             run: everything after it is passed to the program
 
 Files may start with `import \"lib.ji\"`; paths are relative to the file.
+Projects may add jian.toml dependencies and rust/shim.rs for `extern fn`.
 ";
 
 fn main() -> ExitCode {
@@ -199,14 +200,18 @@ fn cmd_fmt(path: &str, args: &[String]) -> Result<(), u8> {
 
 fn cmd_build(path: &str, args: &[String]) -> Result<(), u8> {
     let out = compile(path)?;
-    let stem = Path::new(path)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("program");
+    let project = project(path)?;
+    let name = crate_name(path, &project);
+    let cargo = project
+        .manifest
+        .clone()
+        .unwrap_or_default()
+        .cargo_toml(&name);
+    let shim = shim_source(&project, &out)?;
     let out_dir = flag(args, "--out")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("build").join(stem));
-    write_crate(&out_dir, stem, &out.rust)?;
+        .unwrap_or_else(|| PathBuf::from("build").join(&name));
+    write_crate(&out_dir, &out.rust, &cargo, shim.as_deref())?;
     println!("wrote Rust crate to {}", out_dir.display());
     println!(
         "  cargo run --manifest-path {}",
@@ -215,16 +220,92 @@ fn cmd_build(path: &str, args: &[String]) -> Result<(), u8> {
     Ok(())
 }
 
+struct Project {
+    root: PathBuf,
+    manifest: Option<jian_core::manifest::Manifest>,
+    shim: Option<PathBuf>,
+}
+
+fn project(path: &str) -> Result<Project, u8> {
+    let entry = Path::new(path);
+    let root = match entry.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let manifest = jian_core::manifest::read(&root).map_err(|e| {
+        eprintln!("jian: {e}");
+        1
+    })?;
+    let shim_path = root.join("rust").join("shim.rs");
+    let shim = if shim_path.exists() {
+        Some(shim_path)
+    } else {
+        None
+    };
+    Ok(Project {
+        root,
+        manifest,
+        shim,
+    })
+}
+
+fn crate_name(path: &str, project: &Project) -> String {
+    let stem = Path::new(path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("program");
+    let raw = project
+        .manifest
+        .as_ref()
+        .and_then(|m| m.name.as_deref())
+        .unwrap_or(stem);
+    sanitize_crate_name(raw)
+}
+
+fn shim_source(project: &Project, out: &CompiledRust) -> Result<Option<String>, u8> {
+    if out.compiled.module.externs.is_empty() {
+        return Ok(None);
+    }
+    match &project.shim {
+        Some(path) => fs::read_to_string(path).map(Some).map_err(|e| {
+            eprintln!("jian: cannot read {}: {e}", path.display());
+            1
+        }),
+        None => {
+            eprintln!(
+                "jian: `extern fn` needs {}",
+                project.root.join("rust").join("shim.rs").display()
+            );
+            Err(1)
+        }
+    }
+}
+
 fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
     let out = compile(path)?;
+    let project = project(path)?;
     // Everything after `--` is passed to the program, not to Jian.
     let program_args: Vec<String> = match args.iter().position(|a| a == "--") {
         Some(i) => args[i + 1..].to_vec(),
         None => Vec::new(),
     };
-    // Generated Rust is a single dependency-free file, so rustc is both
-    // simpler and much faster than Cargo. The binary is cached by source hash:
-    // repeated edit/run loops become a process spawn, not a rebuild.
+    let json = args.iter().any(|a| a == "--json");
+    let needs_cargo = !out.compiled.module.externs.is_empty()
+        || project
+            .manifest
+            .as_ref()
+            .is_some_and(|manifest| manifest.has_deps());
+    let exe = if needs_cargo {
+        build_with_cargo(&out, &project, path)?
+    } else {
+        build_with_rustc(&out)?
+    };
+    run_exe(&exe, &program_args, json)
+}
+
+/// Generated Rust is a single dependency-free file, so rustc is both simpler
+/// and much faster than Cargo. The binary is cached by source hash.
+fn build_with_rustc(out: &CompiledRust) -> Result<PathBuf, u8> {
     let mut hasher = DefaultHasher::new();
     env!("CARGO_PKG_VERSION").hash(&mut hasher);
     out.rust.hash(&mut hasher);
@@ -232,41 +313,96 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
         .join("jian-cache")
         .join(format!("{:016x}", hasher.finish()));
     let exe = slot.join(if cfg!(windows) { "program.exe" } else { "program" });
-    if !exe.exists() {
-        fs::create_dir_all(&slot).map_err(|e| {
-            eprintln!("jian: cannot create {}: {e}", slot.display());
-            1
-        })?;
-        let source = slot.join("main.rs");
-        fs::write(&source, &out.rust).map_err(|e| {
-            eprintln!("jian: cannot write generated Rust: {e}");
-            1
-        })?;
-        let rustc = Command::new("rustc")
-            .arg("--edition")
-            .arg("2021")
-            .arg("-O")
-            .arg("-o")
-            .arg(&exe)
-            .arg(&source)
-            .output()
-            .map_err(|e| {
-                eprintln!("jian: failed to run rustc: {e}");
-                1
-            })?;
-        if !rustc.status.success() {
-            eprintln!(
-                "jian: rustc failed for generated code; source kept at {}",
-                source.display()
-            );
-            eprint!("{}", String::from_utf8_lossy(&rustc.stderr));
-            return Err(1);
-        }
+    if exe.exists() {
+        return Ok(exe);
     }
+    fs::create_dir_all(&slot).map_err(|e| {
+        eprintln!("jian: cannot create {}: {e}", slot.display());
+        1
+    })?;
+    let source = slot.join("main.rs");
+    fs::write(&source, &out.rust).map_err(|e| {
+        eprintln!("jian: cannot write generated Rust: {e}");
+        1
+    })?;
+    let rustc = Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg("-O")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&source)
+        .output()
+        .map_err(|e| {
+            eprintln!("jian: failed to run rustc: {e}");
+            1
+        })?;
+    if !rustc.status.success() {
+        eprintln!(
+            "jian: rustc failed for generated code; source kept at {}",
+            source.display()
+        );
+        eprint!("{}", String::from_utf8_lossy(&rustc.stderr));
+        return Err(1);
+    }
+    Ok(exe)
+}
 
-    if args.iter().any(|a| a == "--json") {
-        let output = Command::new(&exe)
-            .args(&program_args)
+/// Projects with `extern fn` bodies or crate dependencies go through Cargo.
+fn build_with_cargo(
+    out: &CompiledRust,
+    project: &Project,
+    path: &str,
+) -> Result<PathBuf, u8> {
+    let name = crate_name(path, project);
+    let shim = shim_source(project, out)?;
+    let cargo = project
+        .manifest
+        .clone()
+        .unwrap_or_default()
+        .cargo_toml(&name);
+    let mut hasher = DefaultHasher::new();
+    env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    out.rust.hash(&mut hasher);
+    cargo.hash(&mut hasher);
+    shim.hash(&mut hasher);
+    let dir = env::temp_dir()
+        .join("jian-cargo")
+        .join(format!("{:016x}", hasher.finish()));
+    let exe_name = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.clone()
+    };
+    let exe = dir.join("target").join("debug").join(exe_name);
+    if exe.exists() {
+        return Ok(exe);
+    }
+    write_crate(&dir, &out.rust, &cargo, shim.as_deref())?;
+    let status = Command::new("cargo")
+        .arg("build")
+        .arg("--quiet")
+        .arg("--manifest-path")
+        .arg(dir.join("Cargo.toml"))
+        .status()
+        .map_err(|e| {
+            eprintln!("jian: failed to run cargo: {e}");
+            1
+        })?;
+    if !status.success() {
+        eprintln!(
+            "jian: cargo build failed; crate kept at {}",
+            dir.display()
+        );
+        return Err(1);
+    }
+    Ok(exe)
+}
+
+fn run_exe(exe: &Path, program_args: &[String], json: bool) -> Result<(), u8> {
+    if json {
+        let output = Command::new(exe)
+            .args(program_args)
             .output()
             .map_err(|e| {
                 eprintln!("jian: failed to run program: {e}");
@@ -285,8 +421,8 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
             Err(output.status.code().unwrap_or(1).clamp(1, 255) as u8)
         }
     } else {
-        let status = Command::new(&exe)
-            .args(&program_args)
+        let status = Command::new(exe)
+            .args(program_args)
             .status()
             .map_err(|e| {
                 eprintln!("jian: failed to run program: {e}");
@@ -300,7 +436,12 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
     }
 }
 
-fn write_crate(dir: &Path, name: &str, rust: &str) -> Result<(), u8> {
+fn write_crate(
+    dir: &Path,
+    rust: &str,
+    cargo: &str,
+    shim: Option<&str>,
+) -> Result<(), u8> {
     fs::create_dir_all(dir.join("src")).map_err(|e| {
         eprintln!("jian: cannot create {}: {e}", dir.display());
         1
@@ -309,11 +450,18 @@ fn write_crate(dir: &Path, name: &str, rust: &str) -> Result<(), u8> {
         eprintln!("jian: cannot write generated Rust: {e}");
         1
     })?;
-    let cargo = format!(
-        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"{}\"\npath = \"src/main.rs\"\n\n[workspace]\n",
-        sanitize_crate_name(name),
-        sanitize_crate_name(name)
-    );
+    match shim {
+        Some(source) => {
+            fs::write(dir.join("src").join("shim.rs"), source).map_err(|e| {
+                eprintln!("jian: cannot write shim.rs: {e}");
+                1
+            })?;
+        }
+        None => {
+            // A stale shim from an earlier build would be compiled by `mod shim;`.
+            let _ = fs::remove_file(dir.join("src").join("shim.rs"));
+        }
+    }
     fs::write(dir.join("Cargo.toml"), cargo).map_err(|e| {
         eprintln!("jian: cannot write Cargo.toml: {e}");
         1
@@ -352,10 +500,15 @@ mod tests {
     #[test]
     fn generated_crate_is_standalone() {
         let dir = env::temp_dir().join(format!("jian-cli-test-{}", std::process::id()));
-        write_crate(&dir, "demo", "fn main() {}\n").unwrap();
+        let cargo = jian_core::manifest::Manifest::default().cargo_toml("demo");
+        write_crate(&dir, "fn main() {}\n", &cargo, None).unwrap();
         let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("[workspace]"), "{manifest}");
         assert!(dir.join("src/main.rs").exists());
+        write_crate(&dir, "fn main() {}\n", &cargo, Some("pub fn x() {}\n")).unwrap();
+        assert!(dir.join("src/shim.rs").exists());
+        write_crate(&dir, "fn main() {}\n", &cargo, None).unwrap();
+        assert!(!dir.join("src/shim.rs").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

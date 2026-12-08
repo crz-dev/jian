@@ -14,7 +14,8 @@ AI-generated programs, evaluated against Rust on the same tasks.
 ## What it does
 
 - Compiles a `.ji` entry file and its `import`ed files with a literal `main`
-  into a single dependency-free Rust file.
+  into one dependency-free Rust file, or a small Cargo crate when foreign
+  functions or crate dependencies are used.
 - Rejects unknown names, type mismatches, bad arity, missing or duplicate struct
   fields, recursive structs and invalid assignment targets before code generation.
 - Emits a deterministic S-expression IR with resolved types, so future backends
@@ -58,6 +59,13 @@ namespace; paths are relative to the importing file. `args()`, `read_file`,
 `exit` and `eprint` cover file, stdin, environment and process work. Fallible
 calls return `Result`.
 
+Rust crates are reached through `extern fn` declarations backed by
+`rust/shim.rs`, with dependencies listed in `jian.toml`.
+
+`map(xs, fn(x) { ... })`, `filter(xs, fn(x) { ... })` and
+`reduce(xs, init, fn(a, x) { ... })` take inline closures; parameter types are
+inferred from the list element type.
+
 Builtins cover the common agent tasks: `len`, `push`, `char_at`, `range`,
 `to_string`, `split`, `join`, `trim`, `contains`, `starts_with`, `ends_with`,
 `replace`, `upper`, `lower`, `str_reverse`, `to_int`, `abs`, `min` and `max`.
@@ -80,6 +88,38 @@ benchmark compares surface syntax, not three compiler implementations.
 
 `jian fmt prog.ji --variant en` prints the program in another surface while
 preserving semantics and omitted type annotations.
+
+## Rust interop
+
+Crates are used through a small typed boundary rather than directly:
+
+```jian
+extern fn slugify(s: string) -> string
+
+fn main() {
+  print(slugify("Hello World"))
+}
+```
+
+`rust/shim.rs` supplies the body, and `jian.toml` lists dependencies for it:
+
+```toml
+[package]
+name = "app"
+
+[dependencies]
+slug = "0.1"
+```
+
+```rust
+pub fn slugify(s: String) -> String {
+    slug::slugify(s)
+}
+```
+
+Extern calls lower to `shim::slugify(...)` and are built with Cargo; projects
+without externs or dependencies keep the faster `rustc` path. Jian types map to
+`i64`, `bool`, `String`, `Vec<T>`, `BTreeMap<K, V>` and `Result<T, String>`.
 
 ## Example
 
@@ -130,13 +170,14 @@ jian run prog.ji --json      # compile with rustc, cache, run
 jian run prog.ji -- a b      # arguments become args()
 jian rust prog.ji            # inspect generated Rust
 jian ir prog.ji              # canonical IR
-jian build prog.ji           # emit a standalone Rust crate
+jian build prog.ji           # emit a Rust crate (with jian.toml deps)
 jian fmt prog.ji --variant en --write
 ```
 
 `jian run` is ~0.3-0.4 s for a fresh program and ~0.1-0.2 s for an unchanged
 rerun on the benchmark machine; the earlier Cargo-based runner took 1.8-4.7 s.
-`jian check` runs in milliseconds. `rustc` must be on `PATH`.
+Projects with externs or dependencies build through Cargo instead. `jian check`
+runs in milliseconds. `rustc` (and `cargo` for projects) must be on `PATH`.
 
 ## Comparison with Rust
 
@@ -222,11 +263,13 @@ of Rust that compiles and prints expected output.
 
 Working: lists, maps and structs, string operations, functions and recursion,
 `if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
-multi-file imports, file/stdin/env/args I/O, static checking, canonical IR,
-formatter, all three surfaces, cached Rust runner and the benchmark harness.
+multi-file imports, file/stdin/env/args I/O, `extern fn` interop through
+`rust/shim.rs` with Cargo dependencies, `map`/`filter`/`reduce` closures,
+static checking, canonical IR, formatter, all three surfaces, cached Rust runner
+and the benchmark harness.
 
-Not yet: enums/match, floats, struct methods/equality, packages and external
-crates.
+Not yet: enums/match, floats, first-class functions, struct methods/equality,
+direct crate calls, and generics in extern signatures.
 
 ## Docs
 

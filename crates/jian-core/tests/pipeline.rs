@@ -885,3 +885,99 @@ fn copying_a_list_element_out_of_a_list_clones_it() {
     assert!(run.status.success());
     assert_eq!(String::from_utf8_lossy(&run.stdout), "b\na\n");
 }
+
+#[test]
+fn extern_functions_lower_to_the_shim_module() {
+    let out = compile_to_rust(
+        "extern fn slugify(s: string) -> string\n\
+         extern fn twice(n: int) -> int\n\
+         fn main() { print(slugify(\"A b\")); print(twice(2)); }",
+    )
+    .unwrap();
+    assert!(out.rust.contains("mod shim;"), "{}", out.rust);
+    assert!(
+        out.rust.contains("shim::slugify(String::from(\"A b\"))"),
+        "{}",
+        out.rust
+    );
+    assert!(out.rust.contains("shim::twice(2)"), "{}", out.rust);
+    assert!(out.compiled.ir.contains("(call slugify"), "{}", out.compiled.ir);
+    let zh = render::render_source(&out.compiled.module, &lang::ZH);
+    assert!(zh.contains("外部 函 slugify"), "{zh}");
+    assert!(zh.contains("外部 函 twice"), "{zh}");
+}
+
+#[test]
+fn extern_errors_are_reported() {    let main = compile("extern fn main()\nfn main() { print(1); }").unwrap_err();
+    assert!(main.iter().any(|e| e.message.contains("cannot be extern")));
+
+    let dup = compile("extern fn f() -> int\nfn f() -> int { 1 }\nfn main() { print(f()); }")
+        .unwrap_err();
+    assert!(dup.iter().any(|e| e.message.contains("defined twice")));
+
+    let arity = compile("extern fn f(a: int) -> int\nfn main() { print(f()); }").unwrap_err();
+    assert!(arity.iter().any(|e| e.message.contains("takes 1")));
+
+    let unknown = compile("extern fn f(x: Missing) -> int\nfn main() { print(1); }").unwrap_err();
+    assert!(unknown.iter().any(|e| e.message.contains("unknown type")));
+}
+
+const CLOSURES: &str = r#"
+fn main() {
+  let xs = [1, 2, 3, 4];
+  let k = 10;
+  print(map(xs, fn(x) { x * 2 }));
+  print(filter(xs, fn(x) { x % 2 == 0 }));
+  print(reduce(xs, 0, fn(a, x) { a + x }));
+  print(map(xs, fn(x) { x + k }));
+  print(map(xs, fn(x: int) -> int { let y = x + 1; y * 2 }));
+}
+"#;
+
+#[test]
+fn closures_run_through_map_filter_reduce() {
+    let out = compile_to_rust(CLOSURES).unwrap();
+    let run = run_generated("closures", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "[2, 4, 6, 8]\n[2, 4]\n10\n[11, 12, 13, 14]\n[4, 6, 8, 10]\n"
+    );
+}
+
+#[test]
+fn closures_round_trip_in_every_variant() {
+    let compiled = compile(CLOSURES).unwrap();
+    assert!(compiled.ir.contains("(fn ("), "{}", compiled.ir);
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "closure round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn closure_errors_are_reported() {
+    let bare = compile("fn main() { let f = fn(x) { x }; print(1); }").unwrap_err();
+    assert!(bare
+        .iter()
+        .any(|e| e.message.contains("only supported as")));
+
+    let predicate = compile("fn main() { print(filter([1], fn(x) { x + 1 })); }").unwrap_err();
+    assert!(predicate
+        .iter()
+        .any(|e| e.message.contains("must return `bool`")));
+
+    let ret = compile("fn main() { print(map([1], fn(x) { return x; })); }").unwrap_err();
+    assert!(ret.iter().any(|e| e.message.contains("inside a closure")));
+
+    let prop = compile("fn main() { print(map([1], fn(x) { ok(x)? })); }").unwrap_err();
+    assert!(prop.iter().any(|e| e.message.contains("`?` cannot be used")));
+
+    let list = compile("fn main() { print(map(1, fn(x) { x })); }").unwrap_err();
+    assert!(list.iter().any(|e| e.message.contains("needs a list")));
+}

@@ -23,6 +23,7 @@ pub enum Keyword {
     Print,
     Struct,
     Import,
+    Extern,
     TypeInt,
     TypeBool,
     TypeString,
@@ -68,6 +69,7 @@ pub const EN: Variant = Variant {
         (Keyword::Print, "print"),
         (Keyword::Struct, "struct"),
         (Keyword::Import, "import"),
+        (Keyword::Extern, "extern"),
         (Keyword::TypeInt, "int"),
         (Keyword::TypeBool, "bool"),
         (Keyword::TypeString, "string"),
@@ -95,6 +97,7 @@ pub const ZH: Variant = Variant {
         (Keyword::Print, "印"),
         (Keyword::Struct, "构"),
         (Keyword::Import, "导入"),
+        (Keyword::Extern, "外部"),
         (Keyword::TypeInt, "整"),
         (Keyword::TypeBool, "布"),
         (Keyword::TypeString, "串"),
@@ -125,6 +128,7 @@ pub const HYBRID: Variant = Variant {
         (Keyword::Print, "print"),
         (Keyword::Struct, "struct"),
         (Keyword::Import, "import"),
+        (Keyword::Extern, "extern"),
         (Keyword::TypeInt, "整"),
         (Keyword::TypeBool, "bool"),
         (Keyword::TypeString, "串"),
@@ -143,7 +147,7 @@ fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=�
 Types 整 布 串 [整] [串] {串:整} 结果[串]; 设/令 mutable locals; newline/; ends stmt; last expr returns.
 若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 逐 k,v 于 m { }; 于 0..n / 0..=n.
 构 P { x: 整 }; P { x: 1 }; p.x; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs a type.
-Calls use (): 长 推 字 分 合 转串 修 含 转整 倒串; 置 有 取值 删 键 值; 好 错 解包 解包或.
+Calls use (): 长 推 字 分 合 转串 修 含 转整 倒串; 置 有 取值 删 键 值; 好 错 解包 解包或; 映射 过滤 归约 fn(x){x}.
 IO: 参数 读文件 写文件 追加文件 有文件 读行 读全部 环境 退出 误印; fallible -> 结果; 导入 \"x.ji\". // comment.
 ";
 
@@ -154,8 +158,8 @@ fn f(xs: [int]) -> int { let mut t = 0
   t }
 let/let mut, if/else, while, break/continue; 0..n / 0..=n; print e; return e; locals mutable.
 Types int bool string [int] {string: int} Result[int]; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
-get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/is_ok/is_err/error; r? propagates; main may return Result; statements end at newline/;.
-I/O: args read_file write_file append_file file_exists read_line read_all env exit eprint (Result); import \"x.ji\".
+get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/is_ok/is_err/error; map/filter/reduce fn(x){x}; r?; main may return Result; newline/; ends stmts.
+I/O: args read_file write_file append_file file_exists read_line env exit eprint (Result); import \"x.ji\".
 ";
 
 pub const CHEATSHEET_HY: &str = "\
@@ -165,8 +169,8 @@ fn f(xs: [整]) -> 整 { let mut t = 0
   t }
 let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n; print e; return e. Locals are mutable.
 Types 整 bool 串 [整] {串: 整} Result[整]; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
-get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/is_ok/is_err/error, r? propagates; main may return Result. Statements end at newline or ;. The last expression is returned.
-I/O: 参数 读文件 写文件 追加文件 有文件 读行 读全部 环境 退出 误印; fallible calls return Result; 导入 \"x.ji\".
+get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/is_ok/is_err/error, 映射 过滤 归约 fn(x){x}, r? propagates; main may return Result. Statements end at newline or ;. The last expression is returned.
+I/O: 参数 读文件 写文件 追加文件 有文件 读行 读全部 环境 退出 误印 (Result); 导入 \"x.ji\".
 ";
 
 pub fn variant(id: &str) -> Option<&'static Variant> {
@@ -220,6 +224,9 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "env" | "环境" => Some("env"),
         "exit" | "退出" => Some("exit"),
         "eprint" | "误印" => Some("eprint"),
+        "map" | "映射" => Some("map"),
+        "filter" | "过滤" | "筛选" => Some("filter"),
+        "reduce" | "归约" | "聚合" => Some("reduce"),
         _ => None,
     }
 }
@@ -282,6 +289,9 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "env" => return "环境".to_string(),
             "exit" => return "退出".to_string(),
             "eprint" => return "误印".to_string(),
+            "map" => return "映射".to_string(),
+            "filter" => return "过滤".to_string(),
+            "reduce" => return "归约".to_string(),
             _ => {}
         }
     }

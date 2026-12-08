@@ -42,6 +42,10 @@ pub fn emit(checked: &Checked) -> String {
         emit_struct(&mut out, s);
         out.push('\n');
     }
+    if !checked.module.externs.is_empty() {
+        // `rust/shim.rs` supplies the bodies for `extern fn` declarations.
+        out.push_str("mod shim;\n\n");
+    }
     for f in &checked.module.fns {
         emit_fn(&mut out, checked, f);
         out.push('\n');
@@ -72,6 +76,7 @@ fn live(scopes: &Scopes, name: &str) -> bool {
 
 fn is_user_fn(checked: &Checked, name: &str) -> bool {
     checked.module.fns.iter().any(|f| f.name == name)
+        || checked.module.externs.iter().any(|e| e.name == name)
 }
 
 fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
@@ -574,6 +579,7 @@ fn expr_mutates(e: &Expr, name: &str) -> bool {
         ExprKind::Unary(_, inner) => expr_mutates(inner, name),
         ExprKind::Binary(_, l, r) => expr_mutates(l, name) || expr_mutates(r, name),
         ExprKind::Propagate(inner) => expr_mutates(inner, name),
+        ExprKind::Closure { body, .. } => body.iter().any(|s| stmt_mutates(s, name)),
         ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => false,
     }
 }
@@ -675,6 +681,7 @@ fn expr_has_char_at(e: &Expr, source: &str, index: &str) -> bool {
             expr_has_char_at(k, source, index) || expr_has_char_at(v, source, index)
         }),
         ExprKind::Propagate(inner) => expr_has_char_at(inner, source, index),
+        ExprKind::Closure { .. } => false,
         ExprKind::Index(list, idx) => {
             expr_has_char_at(list, source, index) || expr_has_char_at(idx, source, index)
         }
@@ -828,6 +835,11 @@ fn subst_expr(e: &Expr, source: &str, index: &str) -> Expr {
         ExprKind::Propagate(inner) => {
             ExprKind::Propagate(Box::new(subst_expr(inner, source, index)))
         }
+        ExprKind::Closure { params, ret, body } => ExprKind::Closure {
+            params: params.clone(),
+            ret: ret.clone(),
+            body: subst_body(body, source, index),
+        },
     };
     Expr {
         kind,
@@ -850,6 +862,8 @@ fn contains_var(e: &Expr, name: &str) -> bool {
         ExprKind::Binary(_, l, r) => contains_var(l, name) || contains_var(r, name),
         ExprKind::Call(_, args) => args.iter().any(|a| contains_var(a, name)),
         ExprKind::Propagate(inner) => contains_var(inner, name),
+        // Be conservative: a closure may read the variable.
+        ExprKind::Closure { .. } => true,
         ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => false,
     }
 }
@@ -1032,11 +1046,30 @@ fn expr(checked: &Checked, e: &Expr) -> String {
         }
         ExprKind::Call(name, args) => {
             // User functions shadow builtins, including Chinese aliases.
+            if checked.module.externs.iter().any(|e| &e.name == name) {
+                return extern_call(checked, name, args);
+            }
             if checked.module.fns.iter().any(|f| &f.name == name) {
                 return user_call(checked, name, args);
             }
             let canonical = crate::lang::canonical_builtin(name).unwrap_or(name.as_str());
             match canonical {
+                "map" => format!(
+                    "({}).iter().cloned().map({}).collect::<Vec<_>>()",
+                    expr(checked, &args[0]),
+                    closure_arg(checked, &args[1], false)
+                ),
+                "filter" => format!(
+                    "({}).iter().cloned().filter({}).collect::<Vec<_>>()",
+                    expr(checked, &args[0]),
+                    closure_arg(checked, &args[1], true)
+                ),
+                "reduce" => format!(
+                    "({}).iter().cloned().fold({}, {})",
+                    expr(checked, &args[0]),
+                    owned_expr(checked, &args[1]),
+                    closure_arg(checked, &args[2], false)
+                ),
             "len" => match checked.expr_type(&args[0]) {
                 Type::List(_) | Type::Map(_, _) => {
                     format!("({}).len() as i64", expr(checked, &args[0]))
@@ -1275,13 +1308,79 @@ Ok(()) }})()",
             }
         }
         ExprKind::Propagate(inner) => format!("({})?", owned_expr(checked, inner)),
+        ExprKind::Closure { params, body, .. } => {
+            closure_literal(checked, params, body, false)
+        }
     }
+}
+
+fn closure_arg(checked: &Checked, e: &Expr, ref_first: bool) -> String {
+    match &e.kind {
+        ExprKind::Closure { params, body, .. } => {
+            closure_literal(checked, params, body, ref_first)
+        }
+        _ => expr(checked, e),
+    }
+}
+
+fn closure_literal(
+    checked: &Checked,
+    params: &[(String, Option<Type>)],
+    body: &[Stmt],
+    ref_first: bool,
+) -> String {
+    let mut s = String::from("|");
+    if ref_first && !params.is_empty() {
+        s.push_str("__jian_ref");
+    } else {
+        for (i, (name, _)) in params.iter().enumerate() {
+            if i > 0 {
+                s.push_str(", ");
+            }
+            s.push_str("mut ");
+            s.push_str(&ident(name));
+        }
+    }
+    s.push_str("| {\n");
+    if ref_first && !params.is_empty() {
+        s.push_str(&format!(
+            "    let mut {} = __jian_ref.clone();\n",
+            ident(&params[0].0)
+        ));
+    }
+    let mut scopes: Scopes = vec![params.iter().map(|(n, _)| n.clone()).collect()];
+    if let Some((last, rest)) = body.split_last() {
+        for stmt in rest {
+            emit_stmt(&mut s, checked, stmt, 1, false, &mut scopes);
+        }
+        if let StmtKind::ExprStmt(e) = &last.kind {
+            s.push_str("    ");
+            s.push_str(&expr(checked, e));
+            s.push('\n');
+        } else {
+            emit_stmt(&mut s, checked, last, 1, false, &mut scopes);
+        }
+    }
+    s.push('}');
+    s
 }
 
 fn user_call(checked: &Checked, name: &str, args: &[Expr]) -> String {
     let mut s = String::new();
     s.push_str(&ident(name));
     s.push('(');
+    for (i, a) in args.iter().enumerate() {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        s.push_str(&owned_expr(checked, a));
+    }
+    s.push(')');
+    s
+}
+
+fn extern_call(checked: &Checked, name: &str, args: &[Expr]) -> String {
+    let mut s = format!("shim::{}(", ident(name));
     for (i, a) in args.iter().enumerate() {
         if i > 0 {
             s.push_str(", ");

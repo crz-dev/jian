@@ -52,8 +52,18 @@ impl fmt::Display for Type {
 pub struct Module {
     /// Import paths as written, retained so the formatter can round-trip them.
     pub imports: Vec<ImportDecl>,
+    /// Functions implemented in the project's `rust/shim.rs`.
+    pub externs: Vec<ExternDecl>,
     pub structs: Vec<StructDecl>,
     pub fns: Vec<FnDecl>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ExternDecl {
+    pub name: String,
+    pub params: Vec<Param>,
+    pub ret: Type,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -174,6 +184,13 @@ pub enum ExprKind {
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
+    /// Anonymous function, currently allowed only as a `map`/`filter`/`reduce`
+    /// argument.
+    Closure {
+        params: Vec<(String, Option<Type>)>,
+        ret: Option<Type>,
+        body: Vec<Stmt>,
+    },
     /// Postfix `?`: unwrap an `Ok` value or propagate an `Err`.
     Propagate(Box<Expr>),
 }

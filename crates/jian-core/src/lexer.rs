@@ -111,6 +111,7 @@ fn keyword_name(k: Keyword) -> &'static str {
         Keyword::Print => "print",
         Keyword::Struct => "struct",
         Keyword::Import => "import",
+        Keyword::Extern => "extern",
         Keyword::TypeInt => "int",
         Keyword::TypeBool => "bool",
         Keyword::TypeString => "string",

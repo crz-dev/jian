@@ -7,6 +7,9 @@ use std::collections::{HashMap, HashSet};
 pub struct Checked {
     pub module: Module,
     pub expr_types: Vec<Type>,
+    /// Inferred parameter and return types for closure expressions, keyed by
+    /// expression id (closures do not have a first-class function type yet).
+    pub closure_types: std::collections::HashMap<u32, (Vec<Type>, Type)>,
 }
 
 impl Checked {
@@ -15,6 +18,10 @@ impl Checked {
             .get(expr.id as usize)
             .cloned()
             .unwrap_or(Type::Unit)
+    }
+
+    pub fn closure_signature(&self, id: u32) -> Option<&(Vec<Type>, Type)> {
+        self.closure_types.get(&id)
     }
 }
 
@@ -91,10 +98,12 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         structs: HashMap::new(),
         scopes: Vec::new(),
         types: Vec::new(),
+        closure_types: HashMap::new(),
         errors: Vec::new(),
         ret: Type::Unit,
         loop_depth: 0,
         main_fn: false,
+        in_closure: false,
     };
 
     // First reserve every struct and function name, so field and parameter
@@ -150,6 +159,31 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         }
     }
 
+    // Extern functions are callable like project functions but implemented in
+    // `rust/shim.rs`. Register their signatures so calls type-check.
+    for e in &module.externs {
+        if e.name == "main" {
+            checker.error(e.span, "`main` cannot be extern");
+        }
+        if checker.structs.contains_key(&e.name) {
+            checker.error(
+                e.span,
+                format!("`{}` is already used as a struct name", e.name),
+            );
+        }
+        for p in &e.params {
+            checker.resolve_type(&p.ty, p.span);
+        }
+        checker.resolve_type(&e.ret, e.span);
+        let sig = FnSig {
+            params: e.params.iter().map(|p| p.ty.clone()).collect(),
+            ret: e.ret.clone(),
+        };
+        if checker.fns.insert(e.name.clone(), sig).is_some() {
+            checker.error(e.span, format!("function `{}` is defined twice", e.name));
+        }
+    }
+
     // Resolve struct fields now that all names exist.
     for s in &module.structs {
         let mut fields = Vec::new();
@@ -181,7 +215,12 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
     // Resolve every call to its canonical builtin name (user functions keep
     // their spelling and shadow builtins). Doing this once keeps codegen, IR
     // and the analysis passes free of alias handling.
-    let fn_names: HashSet<String> = module.fns.iter().map(|f| f.name.clone()).collect();
+    let fn_names: HashSet<String> = module
+        .fns
+        .iter()
+        .map(|f| f.name.clone())
+        .chain(module.externs.iter().map(|e| e.name.clone()))
+        .collect();
     for f in &mut module.fns {
         canonicalize_stmts(&mut f.body, &fn_names);
     }
@@ -194,6 +233,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         Ok(Checked {
             module,
             expr_types: checker.types,
+            closure_types: checker.closure_types,
         })
     } else {
         Err(checker.errors)
@@ -205,10 +245,12 @@ struct Checker {
     structs: HashMap<String, StructInfo>,
     scopes: Vec<HashMap<String, Var>>,
     types: Vec<Type>,
+    closure_types: HashMap<u32, (Vec<Type>, Type)>,
     errors: Vec<Diag>,
     ret: Type,
     loop_depth: usize,
     main_fn: bool,
+    in_closure: bool,
 }
 
 impl Checker {
@@ -552,6 +594,16 @@ impl Checker {
                 self.loop_depth -= 1;
             }
             StmtKind::Return(value) => {
+                if self.in_closure {
+                    self.error(
+                        stmt.span,
+                        "use the last expression instead of `return` inside a closure",
+                    );
+                    if let Some(e) = value {
+                        self.check_expr(e);
+                    }
+                    return;
+                }
                 if self.main_fn {
                     // `main` is an entry point, not a value-producing function.
                     // Accept `return e` and discard `e` in codegen.
@@ -953,7 +1005,17 @@ impl Checker {
                 }
             }
             ExprKind::Call(name, args) => self.check_call(expr, name, args),
+            ExprKind::Closure { .. } => {
+                self.error(
+                    expr.span,
+                    "closures are only supported as `map`, `filter` or `reduce` arguments",
+                );
+                Type::Unit
+            }
             ExprKind::Propagate(inner) => {
+                if self.in_closure {
+                    self.error(expr.span, "`?` cannot be used inside a closure");
+                }
                 let inner_ty = self.check_expr(inner);
                 match inner_ty {
                     Type::Result(ok) => {
@@ -994,15 +1056,21 @@ impl Checker {
     }
 
     fn check_call(&mut self, expr: &Expr, name: &str, args: &[Expr]) -> Type {
-        let arg_types: Vec<Type> = args.iter().map(|a| self.check_expr(a)).collect();
         // User functions shadow builtins, including Chinese aliases.
         if self.fns.contains_key(name) {
+            let arg_types: Vec<Type> = args.iter().map(|a| self.check_expr(a)).collect();
             return self.check_user_call(expr, name, &arg_types, args);
         }
         let Some(canonical) = crate::lang::canonical_builtin(name) else {
             self.error(expr.span, format!("unknown function `{name}`"));
             return Type::Int;
         };
+        // Closures get their parameter types from the list, so these builtins
+        // check their arguments in a fixed order instead of up front.
+        if matches!(canonical, "map" | "filter" | "reduce") {
+            return self.check_higher_order(expr, canonical, args);
+        }
+        let arg_types: Vec<Type> = args.iter().map(|a| self.check_expr(a)).collect();
         match canonical {
             "len" => {
                 if arg_types.len() != 1 {
@@ -1474,6 +1542,136 @@ impl Checker {
         }
         sig.ret
     }
+
+    fn check_higher_order(&mut self, expr: &Expr, name: &str, args: &[Expr]) -> Type {
+        let wanted = if name == "reduce" { 3 } else { 2 };
+        if args.len() != wanted {
+            self.error(expr.span, format!("`{name}` takes {wanted} arguments"));
+            return Type::Int;
+        }
+        let list_ty = self.check_expr(&args[0]);
+        let elem = match &list_ty {
+            Type::List(inner) => (**inner).clone(),
+            other => {
+                self.error(
+                    args[0].span,
+                    format!("`{name}` needs a list, found `{other}`"),
+                );
+                Type::Int
+            }
+        };
+        match name {
+            "map" => {
+                let out = self.check_closure(&args[1], &[elem]);
+                Type::List(Box::new(out))
+            }
+            "filter" => {
+                let out = self.check_closure(&args[1], &[elem.clone()]);
+                if out != Type::Bool {
+                    self.error(
+                        args[1].span,
+                        format!("`filter` closure must return `bool`, found `{out}`"),
+                    );
+                }
+                Type::List(Box::new(elem))
+            }
+            "reduce" => {
+                let init = self.check_expr(&args[1]);
+                let out = self.check_closure(&args[2], &[init.clone(), elem]);
+                if !fits(&init, &out) {
+                    self.error(
+                        args[2].span,
+                        format!("`reduce` closure must return `{init}`, found `{out}`"),
+                    );
+                }
+                init
+            }
+            _ => Type::Int,
+        }
+    }
+
+    fn check_closure(&mut self, expr: &Expr, expected: &[Type]) -> Type {
+        let ExprKind::Closure {
+            params,
+            ret,
+            body,
+        } = &expr.kind
+        else {
+            self.error(expr.span, "expected a closure here, like `fn(x) { ... }`");
+            let _ = self.check_expr(expr);
+            return Type::Int;
+        };
+        if params.len() != expected.len() {
+            self.error(
+                expr.span,
+                format!(
+                    "closure takes {} argument(s), but {} were expected",
+                    params.len(),
+                    expected.len()
+                ),
+            );
+        }
+        self.scopes.push(HashMap::new());
+        let mut param_types = Vec::new();
+        for (i, (name, annotation)) in params.iter().enumerate() {
+            let wanted = expected.get(i).cloned().unwrap_or(Type::Int);
+            let ty = match annotation {
+                Some(annotation) => {
+                    let resolved = self
+                        .resolve_type(annotation, expr.span)
+                        .unwrap_or_else(|| wanted.clone());
+                    if resolved != wanted {
+                        self.error(
+                            expr.span,
+                            format!(
+                                "closure parameter `{name}` must be `{wanted}`, found `{resolved}`"
+                            ),
+                        );
+                    }
+                    resolved
+                }
+                None => wanted,
+            };
+            param_types.push(ty.clone());
+            self.scopes
+                .last_mut()
+                .unwrap()
+                .insert(name.clone(), Var { ty });
+        }
+        let saved_loop = self.loop_depth;
+        let saved_closure = self.in_closure;
+        self.loop_depth = 0;
+        self.in_closure = true;
+        self.check_stmts(body);
+        self.loop_depth = saved_loop;
+        self.in_closure = saved_closure;
+        let body_ty = match body.last() {
+            Some(Stmt {
+                kind: StmtKind::ExprStmt(e),
+                ..
+            }) => self.expr_type(e),
+            _ => Type::Unit,
+        };
+        let ty = match ret {
+            Some(annotation) => {
+                let resolved = self
+                    .resolve_type(annotation, expr.span)
+                    .unwrap_or_else(|| body_ty.clone());
+                if !fits(&resolved, &body_ty) {
+                    self.error(
+                        expr.span,
+                        format!("closure returns `{body_ty}`, declared `{resolved}`"),
+                    );
+                }
+                resolved
+            }
+            None => body_ty,
+        };
+        self.scopes.pop();
+        self.closure_types
+            .insert(expr.id, (param_types, ty.clone()));
+        ty
+    }
 }
 
 fn canonicalize_stmts(stmts: &mut [Stmt], fns: &HashSet<String>) {
@@ -1554,6 +1752,7 @@ fn canonicalize_expr(e: &mut Expr, fns: &HashSet<String>) {
             canonicalize_expr(index, fns);
         }
         ExprKind::Field(object, _) => canonicalize_expr(object, fns),
+        ExprKind::Closure { body, .. } => canonicalize_stmts(body, fns),
         ExprKind::StructLit { fields, .. } => {
             for (_, value) in fields.iter_mut() {
                 canonicalize_expr(value, fns);
