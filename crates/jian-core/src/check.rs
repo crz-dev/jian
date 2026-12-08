@@ -85,6 +85,7 @@ fn root_var(e: &Expr) -> Option<&str> {
 }
 
 pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
+    let mut module = module;
     let mut checker = Checker {
         fns: HashMap::new(),
         structs: HashMap::new(),
@@ -175,6 +176,14 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
 
     if !checker.fns.contains_key("main") {
         checker.error(Span::new(1, 1), "missing entry point `fn main()`");
+    }
+
+    // Resolve every call to its canonical builtin name (user functions keep
+    // their spelling and shadow builtins). Doing this once keeps codegen, IR
+    // and the analysis passes free of alias handling.
+    let fn_names: HashSet<String> = module.fns.iter().map(|f| f.name.clone()).collect();
+    for f in &mut module.fns {
+        canonicalize_stmts(&mut f.body, &fn_names);
     }
 
     for f in &module.fns {
@@ -986,7 +995,15 @@ impl Checker {
 
     fn check_call(&mut self, expr: &Expr, name: &str, args: &[Expr]) -> Type {
         let arg_types: Vec<Type> = args.iter().map(|a| self.check_expr(a)).collect();
-        match name {
+        // User functions shadow builtins, including Chinese aliases.
+        if self.fns.contains_key(name) {
+            return self.check_user_call(expr, name, &arg_types, args);
+        }
+        let Some(canonical) = crate::lang::canonical_builtin(name) else {
+            self.error(expr.span, format!("unknown function `{name}`"));
+            return Type::Int;
+        };
+        match canonical {
             "len" => {
                 if arg_types.len() != 1 {
                     self.error(expr.span, "`len` takes exactly one argument");
@@ -1216,7 +1233,7 @@ impl Checker {
                 Type::Bool
             }
             "set" | "delete" => {
-                let wanted = if name == "set" { 3 } else { 2 };
+                let wanted = if canonical == "set" { 3 } else { 2 };
                 self.expect_args(expr, name, &arg_types, wanted);
                 if arg_types.len() == wanted {
                     let (key, value) = self.map_parts(&arg_types[0], args[0].span, name);
@@ -1266,7 +1283,7 @@ impl Checker {
                 } else {
                     (Type::Str, Type::Int)
                 };
-                Type::List(Box::new(if name == "keys" { key } else { value }))
+                Type::List(Box::new(if canonical == "keys" { key } else { value }))
             }
             "ok" => {
                 self.expect_args(expr, name, &arg_types, 1);
@@ -1334,36 +1351,221 @@ impl Checker {
                 }
                 Type::Str
             }
-            _ => {
-                let Some(sig) = self.fns.get(name).cloned() else {
-                    self.error(expr.span, format!("unknown function `{name}`"));
-                    return Type::Int;
-                };
-                if sig.params.len() != args.len() {
+            "args" => {
+                self.expect_args(expr, name, &arg_types, 0);
+                Type::List(Box::new(Type::Str))
+            }
+            "read_file" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
                     self.error(
-                        expr.span,
-                        format!(
-                            "`{name}` takes {} argument(s), found {}",
-                            sig.params.len(),
-                            args.len()
-                        ),
+                        args[0].span,
+                        format!("`read_file` needs a `string` path, found `{}`", arg_types[0]),
                     );
-                } else {
-                    for (i, (expected, got)) in sig.params.iter().zip(arg_types.iter()).enumerate()
-                    {
-                        if !fits(expected, got) {
-                            self.error(
-                                args[i].span,
-                                format!(
-                                    "argument {} of `{name}` must be `{expected}`, found `{got}`",
-                                    i + 1
-                                ),
-                            );
-                        }
+                }
+                Type::Result(Box::new(Type::Str))
+            }
+            "write_file" | "append_file" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                for (i, arg) in args.iter().enumerate() {
+                    if arg_types.get(i).is_some_and(|t| *t != Type::Str) {
+                        self.error(
+                            arg.span,
+                            format!(
+                                "`{name}` argument {} must be a `string`, found `{}`",
+                                i + 1,
+                                arg_types[i]
+                            ),
+                        );
                     }
                 }
-                sig.ret
+                Type::Result(Box::new(Type::Unit))
+            }
+            "file_exists" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Str {
+                    self.error(
+                        args[0].span,
+                        format!(
+                            "`file_exists` needs a `string` path, found `{}`",
+                            arg_types[0]
+                        ),
+                    );
+                }
+                Type::Bool
+            }
+            "read_line" | "read_all" => {
+                self.expect_args(expr, name, &arg_types, 0);
+                Type::Result(Box::new(Type::Str))
+            }
+            "env" => {
+                if arg_types.len() != 1 && arg_types.len() != 2 {
+                    self.error(expr.span, "`env` takes a name and an optional default");
+                    return Type::Str;
+                }
+                if arg_types[0] != Type::Str {
+                    self.error(args[0].span, "`env` needs a `string` name");
+                }
+                if arg_types.len() == 2 {
+                    if arg_types[1] != Type::Str {
+                        self.error(
+                            args[1].span,
+                            "`env` default must be a `string`",
+                        );
+                    }
+                    Type::Str
+                } else {
+                    Type::Result(Box::new(Type::Str))
+                }
+            }
+            "exit" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Int {
+                    self.error(args[0].span, "`exit` needs an `int` status");
+                }
+                Type::Unit
+            }
+            "eprint" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0].is_unit() {
+                    self.error(args[0].span, "cannot print a unit value");
+                }
+                Type::Unit
+            }
+            _ => {
+                self.error(expr.span, format!("unknown function `{name}`"));
+                Type::Int
             }
         }
+    }
+
+    fn check_user_call(
+        &mut self,
+        expr: &Expr,
+        name: &str,
+        arg_types: &[Type],
+        args: &[Expr],
+    ) -> Type {
+        let Some(sig) = self.fns.get(name).cloned() else {
+            self.error(expr.span, format!("unknown function `{name}`"));
+            return Type::Int;
+        };
+        if sig.params.len() != args.len() {
+            self.error(
+                expr.span,
+                format!(
+                    "`{name}` takes {} argument(s), found {}",
+                    sig.params.len(),
+                    args.len()
+                ),
+            );
+        } else {
+            for (i, (expected, got)) in sig.params.iter().zip(arg_types.iter()).enumerate() {
+                if !fits(expected, got) {
+                    self.error(
+                        args[i].span,
+                        format!(
+                            "argument {} of `{name}` must be `{expected}`, found `{got}`",
+                            i + 1
+                        ),
+                    );
+                }
+            }
+        }
+        sig.ret
+    }
+}
+
+fn canonicalize_stmts(stmts: &mut [Stmt], fns: &HashSet<String>) {
+    for stmt in stmts {
+        match &mut stmt.kind {
+            StmtKind::Let { init, .. } => canonicalize_expr(init, fns),
+            StmtKind::Set { target, value } => {
+                canonicalize_expr(target, fns);
+                canonicalize_expr(value, fns);
+            }
+            StmtKind::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                canonicalize_expr(cond, fns);
+                canonicalize_stmts(then_body, fns);
+                match else_body {
+                    Some(ElseBranch::Else(body)) => canonicalize_stmts(body, fns),
+                    Some(ElseBranch::ElseIf(inner)) => {
+                        canonicalize_stmts(std::slice::from_mut(inner), fns)
+                    }
+                    None => {}
+                }
+            }
+            StmtKind::While { cond, body } => {
+                canonicalize_expr(cond, fns);
+                canonicalize_stmts(body, fns);
+            }
+            StmtKind::For {
+                start, end, body, ..
+            } => {
+                canonicalize_expr(start, fns);
+                canonicalize_expr(end, fns);
+                canonicalize_stmts(body, fns);
+            }
+            StmtKind::ForEach { iterable, body, .. } => {
+                canonicalize_expr(iterable, fns);
+                canonicalize_stmts(body, fns);
+            }
+            StmtKind::Return(Some(e)) | StmtKind::Print(e) | StmtKind::ExprStmt(e) => {
+                canonicalize_expr(e, fns)
+            }
+            StmtKind::Return(None) | StmtKind::Break | StmtKind::Continue => {}
+        }
+    }
+}
+
+fn canonicalize_expr(e: &mut Expr, fns: &HashSet<String>) {
+    match &mut e.kind {
+        ExprKind::Call(name, args) => {
+            for arg in args.iter_mut() {
+                canonicalize_expr(arg, fns);
+            }
+            if !fns.contains(name.as_str()) {
+                if let Some(canonical) = crate::lang::canonical_builtin(name) {
+                    // If a user function shadows the canonical name, keep the
+                    // alias the author wrote; it still selects the builtin.
+                    if !fns.contains(canonical) {
+                        *name = canonical.to_string();
+                    }
+                }
+            }
+        }
+        ExprKind::List(items) => {
+            for item in items.iter_mut() {
+                canonicalize_expr(item, fns);
+            }
+        }
+        ExprKind::MapLit(pairs) => {
+            for (key, value) in pairs.iter_mut() {
+                canonicalize_expr(key, fns);
+                canonicalize_expr(value, fns);
+            }
+        }
+        ExprKind::Index(list, index) => {
+            canonicalize_expr(list, fns);
+            canonicalize_expr(index, fns);
+        }
+        ExprKind::Field(object, _) => canonicalize_expr(object, fns),
+        ExprKind::StructLit { fields, .. } => {
+            for (_, value) in fields.iter_mut() {
+                canonicalize_expr(value, fns);
+            }
+        }
+        ExprKind::Unary(_, inner) | ExprKind::Propagate(inner) => {
+            canonicalize_expr(inner, fns)
+        }
+        ExprKind::Binary(_, l, r) => {
+            canonicalize_expr(l, fns);
+            canonicalize_expr(r, fns);
+        }
+        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) => {}
     }
 }

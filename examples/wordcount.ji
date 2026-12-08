@@ -1,0 +1,11 @@
+fn main() -> Result[int] {
+  let a = args();
+  if len(a) == 0 {
+    eprint("usage: wordcount <file>");
+    exit(2);
+  }
+  let text = read_file(a[0])?;
+  let words = split(trim(text), " ");
+  print(len(words));
+  ok(0)
+}

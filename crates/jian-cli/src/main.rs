@@ -15,7 +15,7 @@ jian - AI-oriented programming language that compiles to Rust
 Usage:
   jian check <file.ji> [--json]        Parse and type-check
   jian prompt [--variant zh|en]        Print a compact grammar card
-  jian run <file.ji> [--json]          Compile (cached) and run
+  jian run <file.ji> [--json] [-- args...]  Compile (cached) and run
   jian rust <file.ji>                  Print generated Rust
   jian ir <file.ji>                    Print canonical IR
   jian fmt <file.ji> [--variant ID]    Canonical source (en, zh, hy)
@@ -26,6 +26,9 @@ Options:
   --variant ID   en (default), zh, hy
   --json         Machine-readable output for check/run
   --write        fmt: rewrite the file in place
+  --             run: everything after it is passed to the program
+
+Files may start with `import \"lib.ji\"`; paths are relative to the file.
 ";
 
 fn main() -> ExitCode {
@@ -73,16 +76,8 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
     }
 }
 
-fn read_source(path: &str) -> Result<String, u8> {
-    fs::read_to_string(path).map_err(|e| {
-        eprintln!("jian: cannot read `{path}`: {e}");
-        1
-    })
-}
-
 fn compile(path: &str) -> Result<CompiledRust, u8> {
-    let source = read_source(path)?;
-    jian_core::compile_to_rust(&source).map_err(|ds| {
+    jian_core::compile_file(Path::new(path)).map_err(|ds| {
         eprintln!("{}", render(&ds));
         1
     })
@@ -90,8 +85,7 @@ fn compile(path: &str) -> Result<CompiledRust, u8> {
 
 fn cmd_check(path: &str, args: &[String]) -> Result<(), u8> {
     if args.iter().any(|a| a == "--json") {
-        let source = read_source(path)?;
-        match jian_core::compile_to_rust(&source) {
+        match jian_core::compile_file(Path::new(path)) {
             Ok(out) => {
                 println!(
                     "{{\"ok\":true,\"functions\":{},\"expressions\":{}}}",
@@ -104,8 +98,13 @@ fn cmd_check(path: &str, args: &[String]) -> Result<(), u8> {
                 let errors: Vec<String> = diags
                     .iter()
                     .map(|d| {
+                        let file = d
+                            .file
+                            .as_deref()
+                            .map(|f| format!("\"file\":\"{}\",", json_escape(f)))
+                            .unwrap_or_default();
                         format!(
-                            "{{\"line\":{},\"col\":{},\"message\":\"{}\",\"hint\":{}}}",
+                            "{{{file}\"line\":{},\"col\":{},\"message\":\"{}\",\"hint\":{}}}",
                             d.span.line,
                             d.span.col,
                             json_escape(&d.message),
@@ -179,8 +178,13 @@ fn cmd_fmt(path: &str, args: &[String]) -> Result<(), u8> {
         eprintln!("jian: unknown variant `{variant_id}` (expected en, zh or hy)");
         return Err(2);
     };
-    let out = compile(path)?;
-    let formatted = render_src::render_module(&out.compiled.checked, variant);
+    let module = jian_core::parse_file(Path::new(path)).map_err(|ds| {
+        eprintln!("{}", render(&ds));
+        1
+    })?;
+    let names = jian_core::project_names(Path::new(path))
+        .unwrap_or_else(|_| module.fns.iter().map(|f| f.name.clone()).collect());
+    let formatted = render_src::render_source_with_names(&module, variant, &names);
     if args.iter().any(|a| a == "--write") {
         fs::write(path, &formatted).map_err(|e| {
             eprintln!("jian: cannot write `{path}`: {e}");
@@ -213,6 +217,11 @@ fn cmd_build(path: &str, args: &[String]) -> Result<(), u8> {
 
 fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
     let out = compile(path)?;
+    // Everything after `--` is passed to the program, not to Jian.
+    let program_args: Vec<String> = match args.iter().position(|a| a == "--") {
+        Some(i) => args[i + 1..].to_vec(),
+        None => Vec::new(),
+    };
     // Generated Rust is a single dependency-free file, so rustc is both
     // simpler and much faster than Cargo. The binary is cached by source hash:
     // repeated edit/run loops become a process spawn, not a rebuild.
@@ -256,10 +265,13 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
     }
 
     if args.iter().any(|a| a == "--json") {
-        let output = Command::new(&exe).output().map_err(|e| {
-            eprintln!("jian: failed to run program: {e}");
-            1
-        })?;
+        let output = Command::new(&exe)
+            .args(&program_args)
+            .output()
+            .map_err(|e| {
+                eprintln!("jian: failed to run program: {e}");
+                1
+            })?;
         println!(
             "{{\"ok\":{},\"exit\":{},\"stdout\":\"{}\",\"stderr\":\"{}\"}}",
             output.status.success(),
@@ -273,10 +285,13 @@ fn cmd_run(path: &str, args: &[String]) -> Result<(), u8> {
             Err(output.status.code().unwrap_or(1).clamp(1, 255) as u8)
         }
     } else {
-        let status = Command::new(&exe).status().map_err(|e| {
-            eprintln!("jian: failed to run program: {e}");
-            1
-        })?;
+        let status = Command::new(&exe)
+            .args(&program_args)
+            .status()
+            .map_err(|e| {
+                eprintln!("jian: failed to run program: {e}");
+                1
+            })?;
         if status.success() {
             Ok(())
         } else {

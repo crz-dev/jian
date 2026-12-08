@@ -83,11 +83,11 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             out.push(' ');
             out.push_str(&format!("{}", checked.expr_type(init)));
             out.push(' ');
-            out.push_str(&expr(init));
+            out.push_str(&expr(checked, init));
             out.push_str(")\n");
         }
         StmtKind::Set { target, value } => {
-            out.push_str(&format!("(set {} {})\n", expr(target), expr(value)));
+            out.push_str(&format!("(set {} {})\n", expr(checked, target), expr(checked, value)));
         }
         StmtKind::If {
             cond,
@@ -95,7 +95,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             else_body,
         } => {
             out.push_str("(if ");
-            out.push_str(&expr(cond));
+            out.push_str(&expr(checked, cond));
             out.push('\n');
             out.push_str(&pad(depth + 1));
             out.push_str("(then\n");
@@ -129,7 +129,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
         }
         StmtKind::While { cond, body } => {
             out.push_str("(while ");
-            out.push_str(&expr(cond));
+            out.push_str(&expr(checked, cond));
             out.push('\n');
             for s in body {
                 emit_stmt(out, checked, s, depth + 1);
@@ -153,8 +153,8 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
                 "(for {} ({} {} {})\n",
                 var,
                 range,
-                expr(start),
-                expr(end)
+                expr(checked, start),
+                expr(checked, end)
             ));
             for s in body {
                 emit_stmt(out, checked, s, depth + 1);
@@ -174,7 +174,7 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
                 head.push_str(second);
             }
             head.push(' ');
-            head.push_str(&expr(iterable));
+            head.push_str(&expr(checked, iterable));
             out.push_str(&head);
             out.push('\n');
             for s in body {
@@ -184,21 +184,21 @@ fn emit_stmt(out: &mut String, checked: &Checked, stmt: &Stmt, depth: usize) {
             out.push_str(")\n");
         }
         StmtKind::Return(value) => match value {
-            Some(e) => out.push_str(&format!("(return {})\n", expr(e))),
+            Some(e) => out.push_str(&format!("(return {})\n", expr(checked, e))),
             None => out.push_str("(return)\n"),
         },
         StmtKind::Break => out.push_str("(break)\n"),
         StmtKind::Continue => out.push_str("(continue)\n"),
         StmtKind::Print(value) => {
-            out.push_str(&format!("(print {})\n", expr(value)));
+            out.push_str(&format!("(print {})\n", expr(checked, value)));
         }
         StmtKind::ExprStmt(e) => {
-            out.push_str(&format!("(expr {})\n", expr(e)));
+            out.push_str(&format!("(expr {})\n", expr(checked, e)));
         }
     }
 }
 
-fn expr(e: &Expr) -> String {
+fn expr(checked: &Checked, e: &Expr) -> String {
     match &e.kind {
         ExprKind::Int(n) => format!("(int {n})"),
         ExprKind::Bool(b) => format!("(bool {b})"),
@@ -208,7 +208,7 @@ fn expr(e: &Expr) -> String {
             let mut s = String::from("(list");
             for item in items {
                 s.push(' ');
-                s.push_str(&expr(item));
+                s.push_str(&expr(checked, item));
             }
             s.push(')');
             s
@@ -216,27 +216,27 @@ fn expr(e: &Expr) -> String {
         ExprKind::MapLit(pairs) => {
             let mut s = String::from("(map");
             for (key, value) in pairs {
-                s.push_str(&format!(" (pair {} {})", expr(key), expr(value)));
+                s.push_str(&format!(" (pair {} {})", expr(checked, key), expr(checked, value)));
             }
             s.push(')');
             s
         }
         ExprKind::Index(list, index) => {
-            format!("(index {} {})", expr(list), expr(index))
+            format!("(index {} {})", expr(checked, list), expr(checked, index))
         }
         ExprKind::Field(object, field) => {
-            format!("(field {} {})", expr(object), field)
+            format!("(field {} {})", expr(checked, object), field)
         }
         ExprKind::StructLit { name, fields } => {
             let mut s = format!("(new {name}");
             for (field, value) in fields {
-                s.push_str(&format!(" ({} {})", field, expr(value)));
+                s.push_str(&format!(" ({} {})", field, expr(checked, value)));
             }
             s.push(')');
             s
         }
-        ExprKind::Unary(UnOp::Not, inner) => format!("(not {})", expr(inner)),
-        ExprKind::Unary(UnOp::Neg, inner) => format!("(neg {})", expr(inner)),
+        ExprKind::Unary(UnOp::Not, inner) => format!("(not {})", expr(checked, inner)),
+        ExprKind::Unary(UnOp::Neg, inner) => format!("(neg {})", expr(checked, inner)),
         ExprKind::Binary(op, l, r) => {
             let name = match op {
                 BinOp::Add => "add",
@@ -253,18 +253,23 @@ fn expr(e: &Expr) -> String {
                 BinOp::And => "and",
                 BinOp::Or => "or",
             };
-            format!("({} {} {})", name, expr(l), expr(r))
+            format!("({} {} {})", name, expr(checked, l), expr(checked, r))
         }
         ExprKind::Call(name, args) => {
-            let mut s = format!("(call {name}");
+            let canonical = if checked.module.fns.iter().any(|f| &f.name == name) {
+                name.as_str()
+            } else {
+                crate::lang::canonical_builtin(name).unwrap_or(name.as_str())
+            };
+            let mut s = format!("(call {canonical}");
             for a in args {
                 s.push(' ');
-                s.push_str(&expr(a));
+                s.push_str(&expr(checked, a));
             }
             s.push(')');
             s
         }
-        ExprKind::Propagate(inner) => format!("(propagate {})", expr(inner)),
+        ExprKind::Propagate(inner) => format!("(propagate {})", expr(checked, inner)),
     }
 }
 

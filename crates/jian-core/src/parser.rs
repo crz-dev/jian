@@ -2,25 +2,12 @@ use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::lang::Keyword;
 use crate::lexer::{Punct, Tok, Token};
-use std::collections::HashSet;
 
 pub fn parse(tokens: &[Token]) -> Result<Module, Diag> {
-    // User functions shadow builtins, including Chinese aliases. Collect the
-    // declared names before parsing calls so `函 合(...)` is not rewritten to
-    // the `join` builtin.
-    let mut user_fns = HashSet::new();
-    for pair in tokens.windows(2) {
-        if matches!(&pair[0].tok, Tok::Kw(Keyword::Fn)) {
-            if let Tok::Ident(name) = &pair[1].tok {
-                user_fns.insert(name.clone());
-            }
-        }
-    }
     Parser {
         toks: tokens,
         pos: 0,
         next_expr_id: 0,
-        user_fns,
     }
     .parse_module()
 }
@@ -29,7 +16,6 @@ struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
     next_expr_id: u32,
-    user_fns: HashSet<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -125,6 +111,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_module(&mut self) -> Result<Module, Diag> {
+        let mut imports = Vec::new();
         let mut structs = Vec::new();
         let mut fns = Vec::new();
         while !matches!(self.peek(), Tok::Eof) {
@@ -133,17 +120,41 @@ impl<'a> Parser<'a> {
             }
             if self.at_kw(Keyword::Struct) {
                 structs.push(self.parse_struct()?);
+            } else if self.at_kw(Keyword::Import) {
+                imports.push(self.parse_import()?);
             } else {
                 fns.push(self.parse_fn()?);
             }
         }
-        if fns.is_empty() {
-            return Err(Diag::new(
-                self.span(),
-                "a Jian file needs at least one `fn`",
-            ));
-        }
-        Ok(Module { structs, fns })
+        Ok(Module {
+            imports,
+            structs,
+            fns,
+        })
+    }
+
+    fn parse_import(&mut self) -> Result<ImportDecl, Diag> {
+        let span = self.span();
+        self.bump(); // import
+        let path = match self.peek() {
+            Tok::Str(path) => {
+                let path = path.clone();
+                self.bump();
+                path
+            }
+            other => {
+                return Err(Diag::new(
+                    self.span(),
+                    format!(
+                        "expected a quoted import path, found {}",
+                        other.describe()
+                    ),
+                )
+                .with_hint("for example: import \"lib.ji\""));
+            }
+        };
+        self.end_stmt()?;
+        Ok(ImportDecl { path, span })
     }
 
     fn parse_struct(&mut self) -> Result<StructDecl, Diag> {
@@ -590,14 +601,7 @@ impl<'a> Parser<'a> {
                         }
                     }
                     self.expect(Punct::RParen)?;
-                    let canonical = if self.user_fns.contains(&field) {
-                        field
-                    } else {
-                        crate::lang::canonical_builtin(&field)
-                            .map(str::to_string)
-                            .unwrap_or(field)
-                    };
-                    expr = self.new_expr(ExprKind::Call(canonical, args), span);
+                    expr = self.new_expr(ExprKind::Call(field, args), span);
                 } else {
                     expr = self.new_expr(ExprKind::Field(Box::new(expr), field), span);
                 }
@@ -645,17 +649,9 @@ impl<'a> Parser<'a> {
                         }
                     }
                     self.expect(Punct::RParen)?;
-                    // Builtin aliases normalize to the canonical English name
-                    // so the AST, checker and IR stay variant-independent. A
-                    // user-declared function with the same name wins.
-                    let canonical = if self.user_fns.contains(&name) {
-                        name
-                    } else {
-                        crate::lang::canonical_builtin(&name)
-                            .map(str::to_string)
-                            .unwrap_or(name)
-                    };
-                    Ok(self.new_expr(ExprKind::Call(canonical, args), span))
+                    // Builtin aliases are resolved by the checker, where user
+                    // functions are known and shadow builtins globally.
+                    Ok(self.new_expr(ExprKind::Call(name, args), span))
                 } else if self.at(Punct::LBrace) && self.looks_like_struct_literal() {
                     self.parse_struct_literal(name, span)
                 } else {

@@ -21,9 +21,17 @@ them. The formatter (`jian fmt`) renders a canonical program in any variant.
 
 ## Files and entry point
 
-A file is a sequence of function declarations. Exactly one function named `main`
-with no parameters and no return value is required. Functions may be declared in
-any order; calls may refer to later functions.
+A file is a sequence of imports, struct declarations and function declarations.
+Exactly one function named `main` with no parameters and no return value is
+required in the project that is compiled. Functions may be declared in any order;
+calls may refer to later functions.
+
+`import "path.ji"` includes another file's structs and functions in the same
+flat namespace. Paths are resolved relative to the importing file. A file may be
+imported more than once, and import cycles are tolerated, but each file is
+included exactly once. Imports are a loader concern, not a language construct:
+the parser keeps them for the formatter, and everything after parsing sees one
+module.
 
 Identifiers may contain Unicode letters, digits and `_`. This includes Chinese
 characters. Keywords are reserved in every variant and cannot be identifiers.
@@ -80,6 +88,7 @@ The entry point is always literally `main`, even in the Chinese variant.
 | continue | `continue` | `续` | `continue` |
 | true / false | `true` / `false` | `真` / `假` | `真` / `假` || print | `print` | `印` | `print` |
 | struct | `struct` | `构` | `struct` |
+| import | `import` | `导入` | `import` |
 | int | `int` | `整` | `整` |
 | bool | `bool` | `布` | `bool` |
 | string | `string` | `串` | `串` |
@@ -102,7 +111,8 @@ not the `join` builtin.
 ## Grammar
 
 ```
-file     := (struct_decl | fn_decl)+
+file     := (import_decl | struct_decl | fn_decl)*
+import_decl := "import" STRING ";"?
 struct_decl := "struct" IDENT "{" (field ("," field)* ","?)? "}"
 field    := IDENT ":" type
 fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
@@ -199,6 +209,16 @@ must be `bool`.
 | `unwrap_or(r, d)` | `解包或(r, d)` | `Result[T], T -> T` | error yields `d` |
 | `is_ok(r)` / `is_err(r)` | `成功` / `失败` | `Result[T] -> bool` | outcome test |
 | `error(r)` | `错误(r)` | `Result[T] -> string` | error message, `""` on success |
+| `args()` | `参数()` | `() -> [string]` | program arguments |
+| `read_file(p)` | `读文件(p)` | `string -> Result[string]` | whole file as text |
+| `write_file(p, s)` | `写文件(p, s)` | `string, string -> Result[unit]` | create or replace |
+| `append_file(p, s)` | `追加文件(p, s)` | `string, string -> Result[unit]` | create or append |
+| `file_exists(p)` | `有文件(p)` | `string -> bool` | path test |
+| `read_line()` | `读行()` | `() -> Result[string]` | one stdin line; empty at EOF |
+| `read_all()` | `读全部()` | `() -> Result[string]` | remaining stdin |
+| `env(name)` / `env(name, d)` | `环境` | `string -> Result[string]` / `string, string -> string` | environment variable |
+| `exit(n);` | `退出(n);` | `int -> unit` | process exit status |
+| `eprint(x);` | `误印(x);` | any non-unit -> unit | print to stderr |
 
 ## Semantics
 
@@ -254,6 +274,15 @@ must be `bool`.
 - Strings, lists, maps, results and structs are owned values. The backend clones
   them when needed so Jian behaves value-like even though generated Rust moves by
   default.
+- `read_file`, `write_file`, `append_file`, `read_line`, `read_all` and the
+  one-argument `env` return `Result`; failures carry the OS message.
+  `file_exists` never fails. `args()` returns the arguments after
+  `jian run file.ji -- ...` (or the process arguments of a built binary).
+  `exit(n)` ends the process; `eprint` writes to stderr.
+- Imports are resolved relative to the importing file before checking. Duplicate
+  function or struct names across files are an error; each file is included once
+  and diagnostics name the file. `jian fmt` formats one file and keeps its
+  imports.
 - `print` uses debug formatting for lists, maps, results and structs, and normal
   display for ints, bools and strings.
 
@@ -347,12 +376,14 @@ fn main() -> Result[int] {
 
 - No enums/match, generics beyond lists/maps, closures, or contracts.
 - No methods or struct equality.
-- No standard input, file I/O, or command-line arguments (the CLI passes no
-  program arguments yet).
 - No floating point.
 - No string slicing; `s[i]` returns one character and `for c in s` walks
   characters. Use `split` or `倒串` for larger transforms.
 - `if` is not an expression; a function's last expression is returned, but
   branches do not produce values.
 - Integer division truncates; division by zero traps at runtime (Rust panic).
-- No module system: one file is one program.
+- Imports are local files in one global namespace: no visibility, packages or
+  external crates yet.
+- Generated Rust scopes a binding to the block that introduced it. Reading a
+  loop or `if` local after its block (instead of redeclaring it) is not
+  supported.

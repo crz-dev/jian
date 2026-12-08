@@ -25,6 +25,8 @@ pub struct Diag {
     pub span: Span,
     pub message: String,
     pub hint: Option<String>,
+    /// Source file for multi-file projects; `None` for single-source compiles.
+    pub file: Option<String>,
 }
 
 impl Diag {
@@ -33,6 +35,7 @@ impl Diag {
             span,
             message: message.into(),
             hint: None,
+            file: None,
         }
     }
 
@@ -40,11 +43,19 @@ impl Diag {
         self.hint = Some(hint.into());
         self
     }
+
+    pub fn with_file(mut self, file: impl Into<String>) -> Self {
+        self.file = Some(file.into());
+        self
+    }
 }
 
 impl fmt::Display for Diag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: error: {}", self.span, self.message)?;
+        match &self.file {
+            Some(file) => write!(f, "{}:{}: error: {}", file, self.span, self.message)?,
+            None => write!(f, "{}: error: {}", self.span, self.message)?,
+        }
         if let Some(hint) = &self.hint {
             write!(f, "\n  hint: {hint}")?;
         }

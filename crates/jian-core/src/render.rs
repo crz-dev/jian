@@ -1,26 +1,58 @@
 use crate::ast::*;
 use crate::check::Checked;
 use crate::lang::{Keyword, Variant};
+use std::collections::HashSet;
 
 /// Render a checked module as canonical Jian source using a given variant's
 /// keywords. This is the bridge that lets one program be presented in English,
 /// Chinese or hybrid form without touching the compiler pipeline.
 pub fn render_module(checked: &Checked, variant: &Variant) -> String {
+    render_source(&checked.module, variant)
+}
+
+/// Render a parsed file or project without type information. Used by
+/// `jian fmt`, which should format even a file that only imports.
+pub fn render_source(module: &Module, variant: &Variant) -> String {
+    let names: HashSet<String> = module.fns.iter().map(|f| f.name.clone()).collect();
+    render_source_with_names(module, variant, &names)
+}
+
+/// Render one file while a project-wide set of function names decides whether a
+/// call is a user function or a builtin alias.
+pub fn render_source_with_names(
+    module: &Module,
+    variant: &Variant,
+    user_fns: &HashSet<String>,
+) -> String {
+    let renderer = Renderer { variant, user_fns };
     let mut out = String::new();
-    let mut first = true;
-    for s in &checked.module.structs {
-        if !first {
-            out.push('\n');
-        }
-        first = false;
-        emit_struct(&mut out, variant, s);
+    let mut wrote_import = false;
+    for imp in &module.imports {
+        out.push_str(renderer.kw(Keyword::Import));
+        out.push(' ');
+        out.push('"');
+        out.push_str(&escape_string(&imp.path));
+        out.push('"');
+        renderer.stmt_end(&mut out);
+        wrote_import = true;
     }
-    for f in &checked.module.fns {
+    if wrote_import && !(module.structs.is_empty() && module.fns.is_empty()) {
+        out.push('\n');
+    }
+    let mut first = true;
+    for s in &module.structs {
         if !first {
             out.push('\n');
         }
         first = false;
-        emit_fn(&mut out, checked, variant, f);
+        renderer.emit_struct(&mut out, s);
+    }
+    for f in &module.fns {
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+        renderer.emit_fn(&mut out, f);
     }
     out
 }
@@ -29,334 +61,356 @@ fn pad(depth: usize) -> String {
     "  ".repeat(depth)
 }
 
-fn kw(variant: &Variant, k: Keyword) -> &'static str {
-    variant.spell(k)
+struct Renderer<'a> {
+    variant: &'a Variant,
+    /// User functions shadow builtins; the formatter must not re-spell them as
+    /// Chinese builtin aliases.
+    user_fns: &'a HashSet<String>,
 }
 
-/// Compact variants end statements at the newline; the English surface keeps
-/// explicit semicolons for familiarity.
-fn stmt_end(out: &mut String, variant: &Variant) {
-    if !variant.compact {
-        out.push(';');
+impl Renderer<'_> {
+    fn kw(&self, k: Keyword) -> &'static str {
+        self.variant.spell(k)
     }
-    out.push('\n');
-}
 
-fn ty(variant: &Variant, t: &Type) -> String {
-    match t {
-        Type::Int => kw(variant, Keyword::TypeInt).to_string(),
-        Type::Bool => kw(variant, Keyword::TypeBool).to_string(),
-        Type::Str => kw(variant, Keyword::TypeString).to_string(),
-        Type::List(inner) => format!("[{}]", ty(variant, inner)),
-        Type::Map(key, value) => format!(
-            "{{{}: {}}}",
-            ty(variant, key),
-            ty(variant, value)
-        ),
-        Type::Result(inner) => {
-            let name = crate::lang::result_type_spell(variant);
-            format!("{name}[{}]", ty(variant, inner))
+    /// Compact variants end statements at the newline; the English surface
+    /// keeps explicit semicolons for familiarity.
+    fn stmt_end(&self, out: &mut String) {
+        if !self.variant.compact {
+            out.push(';');
         }
-        Type::Named(name) => name.clone(),
-        Type::Unit => "unit".to_string(),
+        out.push('\n');
     }
-}
 
-fn emit_struct(out: &mut String, variant: &Variant, s: &StructDecl) {
-    out.push_str(kw(variant, Keyword::Struct));
-    out.push(' ');
-    out.push_str(&s.name);
-    out.push_str(" {\n");
-    for field in &s.fields {
-        out.push_str("  ");
-        out.push_str(&field.name);
-        out.push_str(": ");
-        out.push_str(&ty(variant, &field.ty));
-        out.push_str(",\n");
-    }
-    out.push_str("}\n");
-}
-
-fn emit_fn(out: &mut String, checked: &Checked, variant: &Variant, f: &FnDecl) {
-    out.push_str(kw(variant, Keyword::Fn));
-    out.push(' ');
-    out.push_str(&f.name);
-    out.push('(');
-    for (i, p) in f.params.iter().enumerate() {
-        if i > 0 {
-            out.push_str(", ");
-        }
-        out.push_str(&p.name);
-        out.push_str(": ");
-        out.push_str(&ty(variant, &p.ty));
-    }
-    out.push(')');
-    if !matches!(f.ret, Type::Unit) {
-        out.push_str(" -> ");
-        out.push_str(&ty(variant, &f.ret));
-    }
-    out.push_str(" {\n");
-    for s in &f.body {
-        emit_stmt(out, checked, variant, s, 1);
-    }
-    out.push_str("}\n");
-}
-
-fn emit_stmt(out: &mut String, checked: &Checked, variant: &Variant, stmt: &Stmt, depth: usize) {
-    let pad = pad(depth);
-    match &stmt.kind {
-        StmtKind::Let {
-            name,
-            mutable,
-            ty: ann,
-            init,
-        } => {
-            out.push_str(&pad);
-            if *mutable && variant.compact {
-                out.push_str("设");
-            } else {
-                out.push_str(kw(variant, Keyword::Let));
-                if *mutable {
-                    out.push(' ');
-                    out.push_str(kw(variant, Keyword::Mut));
-                }
+    fn ty(&self, t: &Type) -> String {
+        match t {
+            Type::Int => self.kw(Keyword::TypeInt).to_string(),
+            Type::Bool => self.kw(Keyword::TypeBool).to_string(),
+            Type::Str => self.kw(Keyword::TypeString).to_string(),
+            Type::List(inner) => format!("[{}]", self.ty(inner)),
+            Type::Map(key, value) => format!("{{{}: {}}}", self.ty(key), self.ty(value)),
+            Type::Result(inner) => {
+                let name = crate::lang::result_type_spell(self.variant);
+                format!("{name}[{}]", self.ty(inner))
             }
-            out.push(' ');
-            out.push_str(name);
-            // Keep the author's choice: an omitted annotation stays omitted, so
-            // `jian fmt` does not add type tokens the model did not write.
-            if let Some(t) = ann {
-                out.push_str(": ");
-                out.push_str(&ty(variant, t));
-            }
-            out.push_str(" = ");
-            out.push_str(&expr(variant, init));
-            stmt_end(out, variant);
+            Type::Named(name) => name.clone(),
+            Type::Unit => "unit".to_string(),
         }
-        StmtKind::Set { target, value } => {
-            out.push_str(&pad);
-            out.push_str(&expr(variant, target));
-            out.push_str(" = ");
-            out.push_str(&expr(variant, value));
-            stmt_end(out, variant);
+    }
+
+    fn emit_struct(&self, out: &mut String, s: &StructDecl) {
+        out.push_str(self.kw(Keyword::Struct));
+        out.push(' ');
+        out.push_str(&s.name);
+        out.push_str(" {\n");
+        for field in &s.fields {
+            out.push_str("  ");
+            out.push_str(&field.name);
+            out.push_str(": ");
+            out.push_str(&self.ty(&field.ty));
+            out.push_str(",\n");
         }
-        StmtKind::If { .. } => {
-            let rendered = render_if(checked, variant, stmt, depth);
-            out.push_str(&rendered);
-        }
-        StmtKind::While { cond, body } => {
-            out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::While));
-            out.push(' ');
-            out.push_str(&expr(variant, cond));
-            out.push_str(" {\n");
-            for s in body {
-                emit_stmt(out, checked, variant, s, depth + 1);
-            }
-            out.push_str(&pad);
-            out.push_str("}\n");
-        }
-        StmtKind::For {
-            var,
-            start,
-            end,
-            inclusive,
-            body,
-        } => {
-            out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::For));
-            out.push(' ');
-            out.push_str(var);
-            out.push(' ');
-            out.push_str(kw(variant, Keyword::In));
-            out.push(' ');
-            out.push_str(&expr(variant, start));
-            out.push_str(if *inclusive { "..=" } else { ".." });
-            out.push_str(&expr(variant, end));
-            out.push_str(" {\n");
-            for s in body {
-                emit_stmt(out, checked, variant, s, depth + 1);
-            }
-            out.push_str(&pad);
-            out.push_str("}\n");
-        }
-        StmtKind::ForEach {
-            var,
-            var2,
-            iterable,
-            body,
-        } => {
-            out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::For));
-            out.push(' ');
-            out.push_str(var);
-            if let Some(second) = var2 {
+        out.push_str("}\n");
+    }
+
+    fn emit_fn(&self, out: &mut String, f: &FnDecl) {
+        out.push_str(self.kw(Keyword::Fn));
+        out.push(' ');
+        out.push_str(&f.name);
+        out.push('(');
+        for (i, p) in f.params.iter().enumerate() {
+            if i > 0 {
                 out.push_str(", ");
-                out.push_str(second);
             }
-            out.push(' ');
-            out.push_str(kw(variant, Keyword::In));
-            out.push(' ');
-            out.push_str(&expr(variant, iterable));
-            out.push_str(" {\n");
-            for s in body {
-                emit_stmt(out, checked, variant, s, depth + 1);
-            }
-            out.push_str(&pad);
-            out.push_str("}\n");
+            out.push_str(&p.name);
+            out.push_str(": ");
+            out.push_str(&self.ty(&p.ty));
         }
-        StmtKind::Return(value) => {
-            out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::Return));
-            if let Some(e) = value {
-                out.push(' ');
-                out.push_str(&expr(variant, e));
-            }
-            stmt_end(out, variant);
+        out.push(')');
+        if !matches!(f.ret, Type::Unit) {
+            out.push_str(" -> ");
+            out.push_str(&self.ty(&f.ret));
         }
-        StmtKind::Break => {
-            out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::Break));
-            stmt_end(out, variant);
+        out.push_str(" {\n");
+        for s in &f.body {
+            self.emit_stmt(out, s, 1);
         }
-        StmtKind::Continue => {
-            out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::Continue));
-            stmt_end(out, variant);
-        }
-        StmtKind::Print(value) => {
-            out.push_str(&pad);
-            out.push_str(kw(variant, Keyword::Print));
-            if variant.compact {
-                out.push(' ');
-                out.push_str(&expr(variant, value));
-            } else {
-                out.push('(');
-                out.push_str(&expr(variant, value));
-                out.push(')');
-            }
-            stmt_end(out, variant);
-        }
-        StmtKind::ExprStmt(e) => {
-            out.push_str(&pad);
-            out.push_str(&expr(variant, e));
-            stmt_end(out, variant);
-        }
+        out.push_str("}\n");
     }
-}
 
-fn render_if(checked: &Checked, variant: &Variant, stmt: &Stmt, depth: usize) -> String {
-    let StmtKind::If {
-        cond,
-        then_body,
-        else_body,
-    } = &stmt.kind
-    else {
-        return String::new();
-    };
-    let pad = pad(depth);
-    let mut out = String::new();
-    out.push_str(&pad);
-    out.push_str(kw(variant, Keyword::If));
-    out.push(' ');
-    out.push_str(&expr(variant, cond));
-    out.push_str(" {\n");
-    for s in then_body {
-        emit_stmt(&mut out, checked, variant, s, depth + 1);
-    }
-    out.push_str(&pad);
-    out.push('}');
-    match else_body {
-        None => out.push('\n'),
-        Some(ElseBranch::Else(body)) => {
-            out.push_str(&format!(" {} {{\n", kw(variant, Keyword::Else)));
-            for s in body {
-                emit_stmt(&mut out, checked, variant, s, depth + 1);
+    fn emit_stmt(&self, out: &mut String, stmt: &Stmt, depth: usize) {
+        let pad = pad(depth);
+        match &stmt.kind {
+            StmtKind::Let {
+                name,
+                mutable,
+                ty: ann,
+                init,
+            } => {
+                out.push_str(&pad);
+                if *mutable && self.variant.compact {
+                    out.push_str("设");
+                } else {
+                    out.push_str(self.kw(Keyword::Let));
+                    if *mutable {
+                        out.push(' ');
+                        out.push_str(self.kw(Keyword::Mut));
+                    }
+                }
+                out.push(' ');
+                out.push_str(name);
+                // Keep the author's choice: an omitted annotation stays
+                // omitted, so `jian fmt` does not add type tokens the model
+                // did not write.
+                if let Some(t) = ann {
+                    out.push_str(": ");
+                    out.push_str(&self.ty(t));
+                }
+                out.push_str(" = ");
+                out.push_str(&self.expr(init));
+                self.stmt_end(out);
             }
-            out.push_str(&pad);
-            out.push_str("}\n");
-        }
-        Some(ElseBranch::ElseIf(inner)) => {
-            out.push_str(&format!(" {} ", kw(variant, Keyword::Else)));
-            let inner_src = render_if(checked, variant, inner, depth);
-            out.push_str(inner_src.trim_start());
+            StmtKind::Set { target, value } => {
+                out.push_str(&pad);
+                out.push_str(&self.expr(target));
+                out.push_str(" = ");
+                out.push_str(&self.expr(value));
+                self.stmt_end(out);
+            }
+            StmtKind::If { .. } => {
+                let rendered = self.render_if(stmt, depth);
+                out.push_str(&rendered);
+            }
+            StmtKind::While { cond, body } => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::While));
+                out.push(' ');
+                out.push_str(&self.expr(cond));
+                out.push_str(" {\n");
+                for s in body {
+                    self.emit_stmt(out, s, depth + 1);
+                }
+                out.push_str(&pad);
+                out.push_str("}\n");
+            }
+            StmtKind::For {
+                var,
+                start,
+                end,
+                inclusive,
+                body,
+            } => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::For));
+                out.push(' ');
+                out.push_str(var);
+                out.push(' ');
+                out.push_str(self.kw(Keyword::In));
+                out.push(' ');
+                out.push_str(&self.expr(start));
+                out.push_str(if *inclusive { "..=" } else { ".." });
+                out.push_str(&self.expr(end));
+                out.push_str(" {\n");
+                for s in body {
+                    self.emit_stmt(out, s, depth + 1);
+                }
+                out.push_str(&pad);
+                out.push_str("}\n");
+            }
+            StmtKind::ForEach {
+                var,
+                var2,
+                iterable,
+                body,
+            } => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::For));
+                out.push(' ');
+                out.push_str(var);
+                if let Some(second) = var2 {
+                    out.push_str(", ");
+                    out.push_str(second);
+                }
+                out.push(' ');
+                out.push_str(self.kw(Keyword::In));
+                out.push(' ');
+                out.push_str(&self.expr(iterable));
+                out.push_str(" {\n");
+                for s in body {
+                    self.emit_stmt(out, s, depth + 1);
+                }
+                out.push_str(&pad);
+                out.push_str("}\n");
+            }
+            StmtKind::Return(value) => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::Return));
+                if let Some(e) = value {
+                    out.push(' ');
+                    out.push_str(&self.expr(e));
+                }
+                self.stmt_end(out);
+            }
+            StmtKind::Break => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::Break));
+                self.stmt_end(out);
+            }
+            StmtKind::Continue => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::Continue));
+                self.stmt_end(out);
+            }
+            StmtKind::Print(value) => {
+                out.push_str(&pad);
+                out.push_str(self.kw(Keyword::Print));
+                if self.variant.compact {
+                    out.push(' ');
+                    out.push_str(&self.expr(value));
+                } else {
+                    out.push('(');
+                    out.push_str(&self.expr(value));
+                    out.push(')');
+                }
+                self.stmt_end(out);
+            }
+            StmtKind::ExprStmt(e) => {
+                out.push_str(&pad);
+                out.push_str(&self.expr(e));
+                self.stmt_end(out);
+            }
         }
     }
-    out
-}
 
-fn expr(variant: &Variant, e: &Expr) -> String {
-    match &e.kind {
-        ExprKind::Int(n) => n.to_string(),
-        ExprKind::Bool(b) => {
-            kw(variant, if *b { Keyword::True } else { Keyword::False }).to_string()
+    fn render_if(&self, stmt: &Stmt, depth: usize) -> String {
+        let StmtKind::If {
+            cond,
+            then_body,
+            else_body,
+        } = &stmt.kind
+        else {
+            return String::new();
+        };
+        let pad = pad(depth);
+        let mut out = String::new();
+        out.push_str(&pad);
+        out.push_str(self.kw(Keyword::If));
+        out.push(' ');
+        out.push_str(&self.expr(cond));
+        out.push_str(" {\n");
+        for s in then_body {
+            self.emit_stmt(&mut out, s, depth + 1);
         }
-        ExprKind::Str(s) => format!("\"{}\"", escape_string(s)),
-        ExprKind::Var(name) => name.clone(),
-        ExprKind::List(items) => {
-            let mut s = String::from("[");
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
+        out.push_str(&pad);
+        out.push('}');
+        match else_body {
+            None => out.push('\n'),
+            Some(ElseBranch::Else(body)) => {
+                out.push_str(&format!(" {} {{\n", self.kw(Keyword::Else)));
+                for s in body {
+                    self.emit_stmt(&mut out, s, depth + 1);
                 }
-                s.push_str(&expr(variant, item));
+                out.push_str(&pad);
+                out.push_str("}\n");
             }
-            s.push(']');
-            s
+            Some(ElseBranch::ElseIf(inner)) => {
+                out.push_str(&format!(" {} ", self.kw(Keyword::Else)));
+                let inner_src = self.render_if(inner, depth);
+                out.push_str(inner_src.trim_start());
+            }
         }
-        ExprKind::MapLit(pairs) => {
-            let mut s = String::from("{");
-            for (i, (key, value)) in pairs.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
+        out
+    }
+
+    fn expr(&self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Int(n) => n.to_string(),
+            ExprKind::Bool(b) => self
+                .kw(if *b { Keyword::True } else { Keyword::False })
+                .to_string(),
+            ExprKind::Str(s) => format!("\"{}\"", escape_string(s)),
+            ExprKind::Var(name) => name.clone(),
+            ExprKind::List(items) => {
+                let mut s = String::from("[");
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(&self.expr(item));
                 }
-                s.push_str(&expr(variant, key));
-                s.push_str(": ");
-                s.push_str(&expr(variant, value));
+                s.push(']');
+                s
             }
-            s.push('}');
-            s
-        }
-        ExprKind::Index(list, index) => {
-            format!("{}[{}]", expr(variant, list), expr(variant, index))
-        }
-        ExprKind::Field(object, field) => {
-            format!("{}.{}", expr(variant, object), field)
-        }
-        ExprKind::StructLit { name, fields } => {
-            let mut s = format!("{name} {{ ");
-            for (i, (field, value)) in fields.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
+            ExprKind::MapLit(pairs) => {
+                let mut s = String::from("{");
+                for (i, (key, value)) in pairs.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(&self.expr(key));
+                    s.push_str(": ");
+                    s.push_str(&self.expr(value));
                 }
-                s.push_str(field);
-                s.push_str(": ");
-                s.push_str(&expr(variant, value));
+                s.push('}');
+                s
             }
-            s.push_str(" }");
-            s
-        }
-        ExprKind::Unary(UnOp::Not, inner) => format!("!{}", expr(variant, inner)),
-        ExprKind::Unary(UnOp::Neg, inner) => format!("-{}", expr(variant, inner)),
-        ExprKind::Binary(op, l, r) => format!(
-            "({} {} {})",
-            expr(variant, l),
-            op.symbol(),
-            expr(variant, r)
-        ),
-        ExprKind::Call(name, args) => {
-            let spelling = crate::lang::builtin_spell(variant, name);
-            let mut s = format!("{spelling}(");
-            for (i, a) in args.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
+            ExprKind::Index(list, index) => {
+                format!("{}[{}]", self.expr(list), self.expr(index))
+            }
+            ExprKind::Field(object, field) => {
+                format!("{}.{}", self.expr(object), field)
+            }
+            ExprKind::StructLit { name, fields } => {
+                let mut s = format!("{name} {{ ");
+                for (i, (field, value)) in fields.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(field);
+                    s.push_str(": ");
+                    s.push_str(&self.expr(value));
                 }
-                s.push_str(&expr(variant, a));
+                s.push_str(" }");
+                s
             }
-            s.push(')');
-            s
+            ExprKind::Unary(UnOp::Not, inner) => format!("!{}", self.expr(inner)),
+            ExprKind::Unary(UnOp::Neg, inner) => format!("-{}", self.expr(inner)),
+            ExprKind::Binary(op, l, r) => format!(
+                "({} {} {})",
+                self.expr(l),
+                op.symbol(),
+                self.expr(r)
+            ),
+            ExprKind::Call(name, args) => {
+                let spelling = if self.user_fns.contains(name) {
+                    name.clone()
+                } else {
+                    let canonical = match crate::lang::canonical_builtin(name) {
+                        Some(canonical) => canonical,
+                        None => name.as_str(),
+                    };
+                    let spelled = crate::lang::builtin_spell(self.variant, canonical);
+                    // A Chinese builtin spelling can collide with an imported
+                    // user function. Fall back to the written name, which is
+                    // known to be a builtin.
+                    if self.user_fns.contains(&spelled) {
+                        name.clone()
+                    } else {
+                        spelled
+                    }
+                };
+                let mut s = format!("{spelling}(");
+                for (i, a) in args.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(", ");
+                    }
+                    s.push_str(&self.expr(a));
+                }
+                s.push(')');
+                s
+            }
+            ExprKind::Propagate(inner) => format!("{}?", self.expr(inner)),
         }
-        ExprKind::Propagate(inner) => format!("{}?", expr(variant, inner)),
     }
 }
 

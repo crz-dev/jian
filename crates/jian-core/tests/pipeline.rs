@@ -546,8 +546,7 @@ fn main() -> Result[int] {
 "#;
 
 #[test]
-fn prompt_cards_stay_within_budget() {
-    for card in [
+fn prompt_cards_stay_within_budget() {    for card in [
         lang::CHEATSHEET_ZH,
         lang::CHEATSHEET_EN,
         lang::CHEATSHEET_HY,
@@ -689,4 +688,200 @@ fn main_result_exits_nonzero_on_failure() {
     assert!(!run.status.success());
     assert!(String::from_utf8_lossy(&run.stderr).contains("nope"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Compile generated Rust and run it with optional program arguments and stdin.
+fn run_generated(
+    tag: &str,
+    rust: &str,
+    args: &[&str],
+    stdin: Option<&str>,
+) -> std::process::Output {
+    use std::io::Write;
+    let dir = std::env::temp_dir().join(format!("jian-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.rs");
+    let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
+    std::fs::write(&src, rust).unwrap();
+    let status = Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(status.success(), "rustc failed\n{rust}");
+    let mut cmd = Command::new(&exe);
+    cmd.args(args);
+    let out = if let Some(text) = stdin {
+        cmd.stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    } else {
+        cmd.output().unwrap()
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    out
+}
+
+#[test]
+fn block_locals_can_be_reused_without_broken_rust() {
+    let src = "fn main() { for x in [1] { print(x); } let x = 2; print(x); \
+               if true { let y = 3; print(y); } let y = 4; print(y); }";
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("scope", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "1\n2\n3\n4\n");
+}
+
+#[test]
+fn file_env_and_args_io_work() {
+    let src = r#"
+fn main() -> Result[int] {
+  let path = env("TEMP", "/tmp") + "/jian-io-test.txt";
+  write_file(path, "one\n")?;
+  append_file(path, "two\n")?;
+  let text = read_file(path)?;
+  print(len(text));
+  print(contains(text, "two"));
+  print(file_exists(path));
+  print(is_err(read_file(path + ".missing")));
+  print(env("JIAN_NO_SUCH_VAR_XYZ", "fallback"));
+  let a = args();
+  print(len(a));
+  print(a[0]);
+  ok(0)
+}
+"#;
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("io", &out.rust, &["alpha", "beta"], None);
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "8\ntrue\ntrue\ntrue\nfallback\n2\nalpha\n"
+    );
+}
+
+#[test]
+fn stdin_builtins_read_lines_and_everything() {
+    let src = r#"
+fn main() -> Result[int] {
+  let first = read_line()?;
+  print("line:" + first);
+  let rest = read_all()?;
+  print(len(rest));
+  ok(0)
+}
+"#;
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("stdin", &out.rust, &[], Some("hello\nabc\n"));
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "line:hello\n4\n");
+}
+
+#[test]
+fn multi_file_imports_run_and_format() {
+    let dir = std::env::temp_dir().join(format!("jian-imports-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.ji"),
+        "struct Point { x: int, y: int }\n\
+         fn dist2(p: Point) -> int { p.x * p.x + p.y * p.y }\n\
+         fn max(a: int, b: int) -> int { a - b }\n\
+         fn 合(n: int) -> int { n + 100 }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("util.ji"),
+        "import \"lib.ji\"\nfn twice(n: int) -> int { n * 2 }\n",
+    )
+    .unwrap();
+    let main = dir.join("main.ji");
+    std::fs::write(
+        &main,
+        "import \"lib.ji\"\nimport \"util.ji\"\n\
+         fn main() {\n\
+           let p = Point { x: 3, y: 4 };\n\
+           print(dist2(p));\n\
+           print(twice(5));\n\
+           print(max(9, 4));\n\
+           print(大(9, 4));\n\
+           print(合(1));\n\
+           print(join([\"a\", \"b\"], \"-\"));\n\
+         }\n",
+    )
+    .unwrap();
+
+    let out = jian_core::compile_file(&main).unwrap();
+    assert_eq!(out.compiled.module.fns.len(), 5);
+    let run = run_generated("project", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "25\n10\n5\n9\n101\na-b\n"
+    );
+
+    // Formatting preserves imports and does not re-spell user functions or
+    // builtin aliases that collide with a user function.
+    let module = jian_core::parse_file(&main).unwrap();
+    let names = jian_core::project_names(&main).unwrap();
+    let zh = render::render_source_with_names(&module, &lang::ZH, &names);
+    assert!(zh.starts_with("导入 \"lib.ji\""), "{zh}");
+    assert!(zh.contains("max(9, 4)"), "{zh}");
+    assert!(zh.contains("大(9, 4)"), "{zh}");
+    assert!(zh.contains("合(1)"), "{zh}");
+    assert!(zh.contains("join([\"a\", \"b\"], \"-\")"), "{zh}");
+
+    let formatted = dir.join("main_zh.ji");
+    std::fs::write(&formatted, &zh).unwrap();
+    let rerun = jian_core::compile_file(&formatted).unwrap();
+    let run = run_generated("project-zh", &rerun.rust, &[], None);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "25\n10\n5\n9\n101\na-b\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_import_reports_the_importing_file() {
+    let dir = std::env::temp_dir().join(format!("jian-missing-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let main = dir.join("main.ji");
+    std::fs::write(&main, "import \"nope.ji\"\nfn main() { print(1); }\n").unwrap();
+    let errs = jian_core::compile_file(&main).unwrap_err();
+    assert!(errs[0].message.contains("cannot import"), "{:?}", errs[0]);
+    assert!(errs[0]
+        .file
+        .as_deref()
+        .unwrap_or_default()
+        .ends_with("main.ji"));
+    assert_eq!(errs[0].span.line, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn utf8_bom_is_ignored() {
+    compile("\u{feff}fn main() { print(1); }").unwrap();
+}
+
+#[test]
+fn copying_a_list_element_out_of_a_list_clones_it() {
+    let out = compile_to_rust(
+        "fn main() { let xs: [string] = [\"a\", \"b\"]; let s = xs[1]; print(s); print(xs[0]); }",
+    )
+    .unwrap();
+    let run = run_generated("index-clone", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "b\na\n");
 }

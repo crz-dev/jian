@@ -2,8 +2,8 @@
 
 Jian is an experimental typed language that compiles to readable Rust, designed
 for AI agents that write short programs. The goal is a smaller, faster agent
-loop: one file, no imports or Cargo setup, static checking before codegen,
-mutable locals, and a runner that caches compiled binaries by source hash.
+loop: plain files, no Cargo manifest, static checking before codegen, mutable
+locals, and a runner that caches compiled binaries by source hash.
 
 The repository contains the full language implementation (lexer, parser, type
 checker, canonical IR, formatter and Rust backend), a command-line tool, a
@@ -13,8 +13,8 @@ AI-generated programs, evaluated against Rust on the same tasks.
 
 ## What it does
 
-- Compiles one `.ji` file with a literal `main` into a single dependency-free
-  Rust file.
+- Compiles a `.ji` entry file and its `import`ed files with a literal `main`
+  into a single dependency-free Rust file.
 - Rejects unknown names, type mismatches, bad arity, missing or duplicate struct
   fields, recursive structs and invalid assignment targets before code generation.
 - Emits a deterministic S-expression IR with resolved types, so future backends
@@ -51,6 +51,12 @@ order. Errors use `Result[T]`: `ok`, `err`, `is_ok`, `is_err`, `unwrap`,
 `unwrap_or`, `error`, and `f()?` propagates to a `Result`-returning function.
 `main` may declare `-> Result[T]`; an unhandled error prints to stderr and exits
 with status 1.
+
+`import "lib.ji"` adds another file's structs and functions to the same
+namespace; paths are relative to the importing file. `args()`, `read_file`,
+`write_file`, `append_file`, `file_exists`, `read_line`, `read_all`, `env`,
+`exit` and `eprint` cover file, stdin, environment and process work. Fallible
+calls return `Result`.
 
 Builtins cover the common agent tasks: `len`, `push`, `char_at`, `range`,
 `to_string`, `split`, `join`, `trim`, `contains`, `starts_with`, `ends_with`,
@@ -121,6 +127,7 @@ cargo build --release        # or: cargo install --path crates/jian-cli
 jian prompt                  # compact zh grammar card (--variant en)
 jian check prog.ji --json    # {line,col,message,hint} on failure
 jian run prog.ji --json      # compile with rustc, cache, run
+jian run prog.ji -- a b      # arguments become args()
 jian rust prog.ji            # inspect generated Rust
 jian ir prog.ji              # canonical IR
 jian build prog.ji           # emit a standalone Rust crate
@@ -140,9 +147,9 @@ at runtime.
   skeletons used 889 tokens/run versus 971 for the Rust baseline: 8.5% cheaper
   at the same 100% first-attempt pass rate. On first-attempt successes it is
   cheaper on 11 of 12 extended tasks.
-- **Agent loop:** no Cargo manifest, imports or borrow-checker turns. Locals are
-  mutable, `=` is allowed in conditions, redeclaration assigns, and `main` may
-  declare a return value that is discarded.
+- **Agent loop:** no Cargo manifest or borrow-checker turns. Locals are mutable,
+  `=` is allowed in conditions, redeclaration assigns, and `main` may declare a
+  return value that is discarded.
 - **Runtime:** generated Rust is close to hand-written Rust on typical integer
   and list loops. Remaining gaps are string allocation and prepend patterns.
 
@@ -215,11 +222,11 @@ of Rust that compiles and prints expected output.
 
 Working: lists, maps and structs, string operations, functions and recursion,
 `if`/`while`/ranges, `break`/`continue`, `Result` values with `?` propagation,
-static checking, canonical IR, formatter, all three surfaces, cached Rust runner
-and the benchmark harness.
+multi-file imports, file/stdin/env/args I/O, static checking, canonical IR,
+formatter, all three surfaces, cached Rust runner and the benchmark harness.
 
-Not yet: enums/match, floats, modules, struct methods/equality, stdin, file
-I/O, and argv passed to programs.
+Not yet: enums/match, floats, struct methods/equality, packages and external
+crates.
 
 ## Docs
 

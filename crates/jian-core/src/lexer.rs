@@ -110,6 +110,7 @@ fn keyword_name(k: Keyword) -> &'static str {
         Keyword::False => "false",
         Keyword::Print => "print",
         Keyword::Struct => "struct",
+        Keyword::Import => "import",
         Keyword::TypeInt => "int",
         Keyword::TypeBool => "bool",
         Keyword::TypeString => "string",
@@ -199,7 +200,13 @@ fn next_split(word: &str) -> Option<(usize, usize, Split)> {
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, Diag> {
-    Lexer::new(source).run()
+    Lexer::new(source, 1).run()
+}
+
+/// Lex a file that is part of a multi-file project. `start_line` offsets every
+/// span so merged diagnostics stay unique across files.
+pub fn lex_at(source: &str, start_line: u32) -> Result<Vec<Token>, Diag> {
+    Lexer::new(source, start_line).run()
 }
 
 struct Lexer {
@@ -210,11 +217,11 @@ struct Lexer {
 }
 
 impl Lexer {
-    fn new(source: &str) -> Self {
+    fn new(source: &str, start_line: u32) -> Self {
         Lexer {
             chars: source.chars().collect(),
             pos: 0,
-            line: 1,
+            line: start_line,
             col: 1,
         }
     }
@@ -497,6 +504,10 @@ impl Lexer {
         loop {
             match self.peek(0) {
                 Some(c) if c.is_whitespace() => {
+                    self.bump();
+                }
+                // Windows editors often save a UTF-8 BOM; ignore it.
+                Some('\u{feff}') => {
                     self.bump();
                 }
                 Some('#') => {

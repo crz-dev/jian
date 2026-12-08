@@ -50,8 +50,16 @@ impl fmt::Display for Type {
 
 #[derive(Clone, Debug)]
 pub struct Module {
+    /// Import paths as written, retained so the formatter can round-trip them.
+    pub imports: Vec<ImportDecl>,
     pub structs: Vec<StructDecl>,
     pub fns: Vec<FnDecl>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImportDecl {
+    pub path: String,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]

@@ -15,6 +15,29 @@ pub fn emit(checked: &Checked) -> String {
     \x20   s.chars().nth(i as usize).map(|c| c.to_string()).unwrap_or_default()\n\
 }\n\n",
     );
+    out.push_str(
+        "fn __jian_read_line() -> Result<String, String> {\n\
+    \x20   use std::io::BufRead;\n\
+    \x20   let mut line = String::new();\n\
+    \x20   match std::io::stdin().lock().read_line(&mut line) {\n\
+    \x20       Ok(0) => Ok(String::new()),\n\
+    \x20       Ok(_) => {\n\
+    \x20           while line.ends_with('\\n') || line.ends_with('\\r') { line.pop(); }\n\
+    \x20           Ok(line)\n\
+    \x20       }\n\
+    \x20       Err(e) => Err(e.to_string()),\n\
+    \x20   }\n\
+}\n\n",
+    );
+    out.push_str(
+        "fn __jian_read_all() -> Result<String, String> {\n\
+    \x20   let mut s = String::new();\n\
+    \x20   match std::io::Read::read_to_string(&mut std::io::stdin(), &mut s) {\n\
+    \x20       Ok(_) => Ok(s),\n\
+    \x20       Err(e) => Err(e.to_string()),\n\
+    \x20   }\n\
+}\n\n",
+    );
     for s in &checked.module.structs {
         emit_struct(&mut out, s);
         out.push('\n');
@@ -39,6 +62,16 @@ fn emit_struct(out: &mut String, s: &StructDecl) {
         out.push_str(",\n");
     }
     out.push_str("}\n");
+}
+
+type Scopes = Vec<HashSet<String>>;
+
+fn live(scopes: &Scopes, name: &str) -> bool {
+    scopes.iter().any(|scope| scope.contains(name))
+}
+
+fn is_user_fn(checked: &Checked, name: &str) -> bool {
+    checked.module.fns.iter().any(|f| f.name == name)
 }
 
 fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
@@ -70,9 +103,9 @@ fn emit_fn(out: &mut String, checked: &Checked, f: &FnDecl) {
         );
     }
     let depth = if main_result { 2 } else { 1 };
-    let mut declared: HashSet<String> = f.params.iter().map(|p| p.name.clone()).collect();
+    let mut scopes: Scopes = vec![f.params.iter().map(|p| p.name.clone()).collect()];
     for s in &f.body {
-        emit_stmt(out, checked, s, depth, discard_return, &mut declared);
+        emit_stmt(out, checked, s, depth, discard_return, &mut scopes);
     }
     if main_result {
         out.push_str("        Ok(())\n    })();\n");
@@ -90,7 +123,7 @@ fn emit_stmt(
     stmt: &Stmt,
     depth: usize,
     discard_return: bool,
-    declared: &mut HashSet<String>,
+    scopes: &mut Scopes,
 ) {
     let pad = "    ".repeat(depth);
     match &stmt.kind {
@@ -102,15 +135,15 @@ fn emit_stmt(
         } => {
             let resolved = ty.clone().unwrap_or_else(|| checked.expr_type(init));
             out.push_str(&pad);
-            if declared.contains(name) {
+            if live(scopes, name) {
                 // Function-scoped locals: a redeclaration is an assignment,
-                // not a shadowing `let`.
+                // not a shadowing `let`, while the binding is still live.
                 out.push_str(&ident(name));
                 out.push_str(" = ");
                 out.push_str(&owned_expr(checked, init));
                 out.push_str(";\n");
             } else {
-                declared.insert(name.clone());
+                scopes.last_mut().unwrap().insert(name.clone());
                 // Local bindings are mutable in Jian; generated Rust needs
                 // `mut` even when the source used `let`/`令`.
                 out.push_str("let mut ");
@@ -197,12 +230,14 @@ fn emit_stmt(
             out.push_str("if ");
             out.push_str(&expr(checked, cond));
             out.push_str(" {\n");
+            scopes.push(HashSet::new());
             for s in then_body {
-                emit_stmt(out, checked, s, depth + 1, discard_return, &mut *declared);
+                emit_stmt(out, checked, s, depth + 1, discard_return, scopes);
             }
+            scopes.pop();
             out.push_str(&pad);
             out.push('}');
-            emit_else(out, checked, else_body, depth, discard_return, declared);
+            emit_else(out, checked, else_body, depth, discard_return, scopes);
             out.push('\n');
         }
         StmtKind::While { cond, body } => {
@@ -210,9 +245,11 @@ fn emit_stmt(
             out.push_str("while ");
             out.push_str(&expr(checked, cond));
             out.push_str(" {\n");
+            scopes.push(HashSet::new());
             for s in body {
-                emit_stmt(out, checked, s, depth + 1, discard_return, &mut *declared);
+                emit_stmt(out, checked, s, depth + 1, discard_return, scopes);
             }
+            scopes.pop();
             out.push_str(&pad);
             out.push_str("}\n");
         }
@@ -223,7 +260,7 @@ fn emit_stmt(
             inclusive,
             body,
         } => {
-            if let Some(source) = char_loop_source(var, start, end, *inclusive, body) {
+            if let Some(source) = char_loop_source(checked, var, start, end, *inclusive, body) {
                 // `for i in 0..len(s) { char_at(s, i) }` is the idiomatic text
                 // loop. Walk the string's chars once instead of calling an O(n)
                 // `nth` for every index.
@@ -233,11 +270,13 @@ fn emit_stmt(
                     ident(&source)
                 ));
                 out.push_str(&format!("{}    let mut {} = __jian_i as i64;\n", pad, ident(var)));
-                declared.insert(var.clone());
+                scopes.push(HashSet::new());
+                scopes.last_mut().unwrap().insert(var.clone());
                 let transformed = subst_body(body, &source, var);
                 for s in &transformed {
-                    emit_stmt(out, checked, s, depth + 1, discard_return, &mut *declared);
+                    emit_stmt(out, checked, s, depth + 1, discard_return, scopes);
                 }
+                scopes.pop();
                 out.push_str(&pad);
                 out.push_str("}\n");
                 return;
@@ -250,10 +289,12 @@ fn emit_stmt(
             out.push_str(if *inclusive { "..=" } else { ".." });
             out.push_str(&expr(checked, end));
             out.push_str(" {\n");
-            declared.insert(var.clone());
+            scopes.push(HashSet::new());
+            scopes.last_mut().unwrap().insert(var.clone());
             for s in body {
-                emit_stmt(out, checked, s, depth + 1, discard_return, &mut *declared);
+                emit_stmt(out, checked, s, depth + 1, discard_return, scopes);
             }
+            scopes.pop();
             out.push_str(&pad);
             out.push_str("}\n");
         }
@@ -273,6 +314,7 @@ fn emit_stmt(
                     pad,
                     expr(checked, iterable)
                 ));
+                scopes.push(HashSet::new());
                 match var2 {
                     Some(second) => {
                         out.push_str(&format!(
@@ -281,7 +323,7 @@ fn emit_stmt(
                             ident(var),
                             ident(second)
                         ));
-                        declared.insert(second.clone());
+                        scopes.last_mut().unwrap().insert(second.clone());
                     }
                     None => {
                         out.push_str(&format!(
@@ -291,10 +333,11 @@ fn emit_stmt(
                         ));
                     }
                 }
-                declared.insert(var.clone());
+                scopes.last_mut().unwrap().insert(var.clone());
                 for s in body {
-                    emit_stmt(out, checked, s, depth + 2, discard_return, &mut *declared);
+                    emit_stmt(out, checked, s, depth + 2, discard_return, scopes);
                 }
+                scopes.pop();
                 out.push_str(&pad);
                 out.push_str("    }\n");
                 out.push_str(&pad);
@@ -305,17 +348,21 @@ fn emit_stmt(
             out.push_str("for ");
             if let Some(second) = var2 {
                 out.push_str(&format!("(mut {}, mut {})", ident(var), ident(second)));
-                declared.insert(second.clone());
             } else {
                 out.push_str(&format!("mut {}", ident(var)));
             }
             out.push_str(" in ");
             out.push_str(&for_each_iterable(checked, iterable, body));
             out.push_str(" {\n");
-            declared.insert(var.clone());
-            for s in body {
-                emit_stmt(out, checked, s, depth + 1, discard_return, &mut *declared);
+            scopes.push(HashSet::new());
+            scopes.last_mut().unwrap().insert(var.clone());
+            if let Some(second) = var2 {
+                scopes.last_mut().unwrap().insert(second.clone());
             }
+            for s in body {
+                emit_stmt(out, checked, s, depth + 1, discard_return, scopes);
+            }
+            scopes.pop();
             out.push_str(&pad);
             out.push_str("}\n");
         }
@@ -375,23 +422,25 @@ fn emit_else(
     branch: &Option<ElseBranch>,
     depth: usize,
     discard_return: bool,
-    declared: &mut HashSet<String>,
+    scopes: &mut Scopes,
 ) {
     let Some(branch) = branch else { return };
     let pad = "    ".repeat(depth);
     match branch {
         ElseBranch::Else(body) => {
             out.push_str(" else {\n");
+            scopes.push(HashSet::new());
             for s in body {
-                emit_stmt(out, checked, s, depth + 1, discard_return, &mut *declared);
+                emit_stmt(out, checked, s, depth + 1, discard_return, scopes);
             }
+            scopes.pop();
             out.push_str(&pad);
             out.push('}');
         }
         ElseBranch::ElseIf(stmt) => {
             out.push_str(" else ");
             let mut inner = String::new();
-            emit_stmt(&mut inner, checked, stmt, depth, discard_return, &mut *declared);
+            emit_stmt(&mut inner, checked, stmt, depth, discard_return, scopes);
             out.push_str(inner.trim_start().trim_end());
         }
     }
@@ -407,7 +456,15 @@ fn owned_expr(checked: &Checked, e: &Expr) -> String {
     if matches!(&e.kind, ExprKind::Var(name) if name == "__jian_c") {
         return expr(checked, e);
     }
-    if ty.is_owned() && matches!(e.kind, ExprKind::Var(_) | ExprKind::Field(_, _)) {
+    if ty.is_owned()
+        && matches!(
+            &e.kind,
+            ExprKind::Var(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _)
+        )
+    {
+        // A list index is a place expression in Rust; clone it when the value
+        // is moved out. String and map reads already produce fresh values, and
+        // an extra clone there is still correct.
         return format!("{}.clone()", expr(checked, e));
     }
     expr(checked, e)
@@ -431,7 +488,7 @@ fn typed_result_expr(checked: &Checked, e: &Expr) -> Option<String> {
 fn for_each_iterable(checked: &Checked, iterable: &Expr, body: &[Stmt]) -> String {
     // `for i in range(n)` lowers to a lazy Rust range, not a Vec.
     if let ExprKind::Call(name, args) = &iterable.kind {
-        if name == "range" && args.len() == 1 {
+        if name == "range" && args.len() == 1 && !is_user_fn(checked, "range") {
             return format!("0..{}", expr(checked, &args[0]));
         }
     }
@@ -532,6 +589,7 @@ fn root_var(e: &Expr) -> Option<&str> {
 
 /// Recognise `for i in 0..len(s)` when the body inspects `char_at(s, i)`.
 fn char_loop_source(
+    checked: &Checked,
     var: &str,
     start: &Expr,
     end: &Expr,
@@ -539,6 +597,9 @@ fn char_loop_source(
     body: &[Stmt],
 ) -> Option<String> {
     if inclusive || !matches!(start.kind, ExprKind::Int(0)) {
+        return None;
+    }
+    if is_user_fn(checked, "len") || is_user_fn(checked, "char_at") {
         return None;
     }
     let source = match &end.kind {
@@ -969,7 +1030,13 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 )
             }
         }
-        ExprKind::Call(name, args) => match name.as_str() {
+        ExprKind::Call(name, args) => {
+            // User functions shadow builtins, including Chinese aliases.
+            if checked.module.fns.iter().any(|f| &f.name == name) {
+                return user_call(checked, name, args);
+            }
+            let canonical = crate::lang::canonical_builtin(name).unwrap_or(name.as_str());
+            match canonical {
             "len" => match checked.expr_type(&args[0]) {
                 Type::List(_) | Type::Map(_, _) => {
                     format!("({}).len() as i64", expr(checked, &args[0]))
@@ -1097,10 +1164,11 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 "{{ ({m}).remove(&({k})); }}",
                 m = expr(checked, &args[0]),
                 k = owned_expr(checked, &args[1])
-            ),            "keys" | "values" => {
+            ),
+            "keys" | "values" => {
                 let inner = match checked.expr_type(&args[0]) {
                     Type::Map(key, value) => {
-                        if name == "keys" {
+                        if canonical == "keys" {
                             *key
                         } else {
                             *value
@@ -1111,7 +1179,7 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                 format!(
                     "({}).{}().cloned().collect::<Vec<{}>>()",
                     expr(checked, &args[0]),
-                    if name == "keys" { "keys" } else { "values" },
+                    if canonical == "keys" { "keys" } else { "values" },
                     rust_type(&inner)
                 )
             }
@@ -1155,22 +1223,73 @@ fn expr(checked: &Checked, e: &Expr) -> String {
                     owned_expr(checked, &args[0])
                 ),
             },
-            _ => {
-                let mut s = String::new();
-                s.push_str(&ident(name));
-                s.push('(');
-                for (i, a) in args.iter().enumerate() {
-                    if i > 0 {
-                        s.push_str(", ");
-                    }
-                    s.push_str(&owned_expr(checked, a));
+            "args" => "std::env::args().skip(1).collect::<Vec<String>>()".to_string(),
+            "read_file" => format!(
+                "std::fs::read_to_string({}).map_err(|e| e.to_string())",
+                owned_expr(checked, &args[0])
+            ),
+            "write_file" => format!(
+                "std::fs::write({}, {}).map(|_| ()).map_err(|e| e.to_string())",
+                owned_expr(checked, &args[0]),
+                owned_expr(checked, &args[1])
+            ),
+            "append_file" => format!(
+                "(|| -> Result<(), String> {{ let mut __jian_f = std::fs::OpenOptions::new()\
+.create(true).append(true).open({p}).map_err(|e| e.to_string())?; \
+std::io::Write::write_all(&mut __jian_f, {t}.as_bytes()).map_err(|e| e.to_string())?; \
+Ok(()) }})()",
+                p = owned_expr(checked, &args[0]),
+                t = owned_expr(checked, &args[1])
+            ),
+            "file_exists" => format!(
+                "std::path::Path::new(&{}).exists()",
+                owned_expr(checked, &args[0])
+            ),
+            "read_line" => "__jian_read_line()".to_string(),
+            "read_all" => "__jian_read_all()".to_string(),
+            "env" => {
+                let name = owned_expr(checked, &args[0]);
+                if args.len() == 2 {
+                    format!(
+                        "std::env::var({}).unwrap_or_else(|_| {})",
+                        name,
+                        owned_expr(checked, &args[1])
+                    )
+                } else {
+                    format!("std::env::var({}).map_err(|e| e.to_string())", name)
                 }
-                s.push(')');
-                s
             }
-        },
+            "exit" => format!("std::process::exit(({}) as i32)", expr(checked, &args[0])),
+            "eprint" => {
+                let selector = match checked.expr_type(&args[0]) {
+                    Type::List(_) | Type::Map(_, _) | Type::Result(_) | Type::Named(_) => "{:?}",
+                    _ => "{}",
+                };
+                let value = match typed_result_expr(checked, &args[0]) {
+                    Some(text) => text,
+                    None => expr(checked, &args[0]),
+                };
+                format!("{{ eprintln!(\"{}\", {}); }}", selector, value)
+            }
+            _ => user_call(checked, name, args),
+            }
+        }
         ExprKind::Propagate(inner) => format!("({})?", owned_expr(checked, inner)),
     }
+}
+
+fn user_call(checked: &Checked, name: &str, args: &[Expr]) -> String {
+    let mut s = String::new();
+    s.push_str(&ident(name));
+    s.push('(');
+    for (i, a) in args.iter().enumerate() {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        s.push_str(&owned_expr(checked, a));
+    }
+    s.push(')');
+    s
 }
 
 fn rust_type(ty: &Type) -> String {

@@ -10,8 +10,12 @@ pub mod diag;
 pub mod ir;
 pub mod lang;
 pub mod lexer;
+pub mod load;
 pub mod parser;
 pub mod render;
+
+use std::fs;
+use std::path::Path;
 
 pub use ast::{Expr, ExprKind, FnDecl, Module, Stmt, StmtKind, Type};
 pub use check::Checked;
@@ -52,4 +56,55 @@ pub fn compile_to_rust(source: &str) -> Result<CompiledRust, Vec<Diag>> {
 pub struct CompiledRust {
     pub compiled: Compiled,
     pub rust: String,
+}
+
+/// Compile one file plus every file it imports, in one namespace.
+pub fn compile_file(path: &Path) -> Result<CompiledRust, Vec<Diag>> {
+    let project = load::load(path)?;
+    let checked = match check::check(project.module) {
+        Ok(checked) => checked,
+        Err(mut diags) => {
+            load::remap(&mut diags, &project.files);
+            return Err(diags);
+        }
+    };
+    let ir = ir::emit(&checked);
+    let rust = codegen::emit(&checked);
+    let module = checked.module.clone();
+    Ok(CompiledRust {
+        compiled: Compiled {
+            module,
+            checked,
+            ir,
+        },
+        rust,
+    })
+}
+
+/// Every function name reachable from `path`, used by the formatter so a call
+/// to an imported user function is not re-spelled as a builtin alias.
+pub fn project_names(
+    path: &Path,
+) -> Result<std::collections::HashSet<String>, Vec<Diag>> {
+    let project = load::load(path)?;
+    Ok(project
+        .module
+        .fns
+        .iter()
+        .map(|f| f.name.clone())
+        .collect())
+}
+
+/// Parse one file without resolving imports or checking types. `jian fmt` uses
+/// this so a file can be formatted even when its imports are not available.
+pub fn parse_file(path: &Path) -> Result<Module, Vec<Diag>> {    let file = path.display().to_string();
+    let source = fs::read_to_string(path).map_err(|e| {
+        vec![Diag::new(
+            Span::new(1, 1),
+            format!("cannot read `{file}`: {e}"),
+        )
+        .with_file(file.clone())]
+    })?;
+    let tokens = lexer::lex(&source).map_err(|d| vec![d.with_file(file.clone())])?;
+    parser::parse(&tokens).map_err(|d| vec![d.with_file(file)])
 }

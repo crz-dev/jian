@@ -22,6 +22,7 @@ pub enum Keyword {
     False,
     Print,
     Struct,
+    Import,
     TypeInt,
     TypeBool,
     TypeString,
@@ -66,6 +67,7 @@ pub const EN: Variant = Variant {
         (Keyword::False, "false"),
         (Keyword::Print, "print"),
         (Keyword::Struct, "struct"),
+        (Keyword::Import, "import"),
         (Keyword::TypeInt, "int"),
         (Keyword::TypeBool, "bool"),
         (Keyword::TypeString, "string"),
@@ -92,6 +94,7 @@ pub const ZH: Variant = Variant {
         (Keyword::False, "假"),
         (Keyword::Print, "印"),
         (Keyword::Struct, "构"),
+        (Keyword::Import, "导入"),
         (Keyword::TypeInt, "整"),
         (Keyword::TypeBool, "布"),
         (Keyword::TypeString, "串"),
@@ -121,6 +124,7 @@ pub const HYBRID: Variant = Variant {
         (Keyword::False, "假"),
         (Keyword::Print, "print"),
         (Keyword::Struct, "struct"),
+        (Keyword::Import, "import"),
         (Keyword::TypeInt, "整"),
         (Keyword::TypeBool, "bool"),
         (Keyword::TypeString, "串"),
@@ -136,10 +140,11 @@ pub fn variants() -> &'static [&'static Variant] {
 pub const CHEATSHEET_ZH: &str = "\
 Jian(zh) cheat sheet
 fn=函 let=令 let-mut=设 if=若 else=否则 while=当 for=逐 in=于 return=返 print=印 struct=构 int=整 bool=布 string=串 break=停 continue=续 true=真/是 false=假/否
-Types 整 布 串 [整] [串] {串:整} 结果[整]. 设/令/let declare mutable locals; newline or ; ends a statement; last expression returns.
+Types 整 布 串 [整] [串] {串:整} 结果[串]; 设/令 mutable locals; newline/; ends stmt; last expr returns.
 若 c { } 否则 { }; 当 c { }; 逐 x 于 xs { }; 逐 k,v 于 m { }; 于 0..n / 0..=n.
 构 P { x: 整 }; P { x: 1 }; p.x; p.x=2; xs[0]=9; {\"a\":1}; m[\"a\"]=1; [] needs a type.
-长 推 字 分 合 转串 修 含 转整 倒串 换 升 降 绝 小 大; 置 有 取值 删 键 值; 好 错 解包 解包或 成功 失败 错误; f()? propagates; // comment.
+Calls use (): 长 推 字 分 合 转串 修 含 转整 倒串; 置 有 取值 删 键 值; 好 错 解包 解包或.
+IO: 参数 读文件 写文件 追加文件 有文件 读行 读全部 环境 退出 误印; fallible -> 结果; 导入 \"x.ji\". // comment.
 ";
 
 pub const CHEATSHEET_EN: &str = "\
@@ -147,9 +152,10 @@ Jian(en) grammar card
 fn f(xs: [int]) -> int { let mut t = 0
   for x in xs { t = t + x }
   t }
-let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n; print e; return e. Locals are mutable.
+let/let mut, if/else, while, break/continue; 0..n / 0..=n; print e; return e; locals mutable.
 Types int bool string [int] {string: int} Result[int]; struct P { x: int }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
-get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/is_ok/is_err/error; r? propagates; main may return Result. Statements end at newline or ;. The last expression is returned.
+get/has/set/delete/keys/values; ok/err/unwrap/unwrap_or/is_ok/is_err/error; r? propagates; main may return Result; statements end at newline/;.
+I/O: args read_file write_file append_file file_exists read_line read_all env exit eprint (Result); import \"x.ji\".
 ";
 
 pub const CHEATSHEET_HY: &str = "\
@@ -160,6 +166,7 @@ fn f(xs: [整]) -> 整 { let mut t = 0
 let/let mut, if/else, while, break/continue; 0..n excludes n, 0..=n; print e; return e. Locals are mutable.
 Types 整 bool 串 [整] {串: 整} Result[整]; struct P { x: 整 }; P { x: 1 }; p.x = 2; xs[0] = 9; {\"a\": 1}; m[\"a\"] = 1; for k, v in m.
 get/has/set/delete/keys/values, ok/err/unwrap/unwrap_or/is_ok/is_err/error, r? propagates; main may return Result. Statements end at newline or ;. The last expression is returned.
+I/O: 参数 读文件 写文件 追加文件 有文件 读行 读全部 环境 退出 误印; fallible calls return Result; 导入 \"x.ji\".
 ";
 
 pub fn variant(id: &str) -> Option<&'static Variant> {
@@ -203,6 +210,16 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "unwrap" | "解包" => Some("unwrap"),
         "unwrap_or" | "解包或" => Some("unwrap_or"),
         "error" | "错误" => Some("error"),
+        "args" | "参数" => Some("args"),
+        "read_file" | "读文件" => Some("read_file"),
+        "write_file" | "写文件" => Some("write_file"),
+        "append_file" | "追加文件" => Some("append_file"),
+        "file_exists" | "有文件" => Some("file_exists"),
+        "read_line" | "读行" => Some("read_line"),
+        "read_all" | "读全部" => Some("read_all"),
+        "env" | "环境" => Some("env"),
+        "exit" | "退出" => Some("exit"),
+        "eprint" | "误印" => Some("eprint"),
         _ => None,
     }
 }
@@ -255,6 +272,16 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "unwrap" => return "解包".to_string(),
             "unwrap_or" => return "解包或".to_string(),
             "error" => return "错误".to_string(),
+            "args" => return "参数".to_string(),
+            "read_file" => return "读文件".to_string(),
+            "write_file" => return "写文件".to_string(),
+            "append_file" => return "追加文件".to_string(),
+            "file_exists" => return "有文件".to_string(),
+            "read_line" => return "读行".to_string(),
+            "read_all" => return "读全部".to_string(),
+            "env" => return "环境".to_string(),
+            "exit" => return "退出".to_string(),
+            "eprint" => return "误印".to_string(),
             _ => {}
         }
     }
@@ -283,6 +310,9 @@ pub fn lookup(word: &str) -> Option<Keyword> {
     }
     if word == "打印" || word == "输出" {
         return Some(Keyword::Print);
+    }
+    if word == "use" || word == "引入" {
+        return Some(Keyword::Import);
     }
     for v in variants() {
         for (kw, spelling) in v.keywords {
