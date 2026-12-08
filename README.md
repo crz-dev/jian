@@ -83,6 +83,19 @@ fn area(s: Shape) -> float {
 }
 ```
 
+Structs and enums can declare methods with `self` as the receiver; fields are
+mutable through it, and calls dispatch on the receiver's type:
+
+```jian
+struct Counter {
+  n: int,
+  fn add(self, k: int) -> int { self.n = self.n + k; self.n }
+}
+```
+
+`assert` and `assert_eq` back `jian test`, which runs every `test_*` function
+with no parameters.
+
 Builtins cover the common agent tasks: `len`, `push`, `char_at`, `range`,
 `to_string`, `split`, `join`, `trim`, `contains`, `starts_with`, `ends_with`,
 `replace`, `upper`, `lower`, `str_reverse`, `to_int`, `abs`, `min` and `max`.
@@ -187,6 +200,7 @@ jian run prog.ji --json      # compile with rustc, cache, run
 jian run prog.ji -- a b      # arguments become args()
 jian rust prog.ji            # inspect generated Rust
 jian ir prog.ji              # canonical IR
+jian test prog.ji            # run functions named test_*
 jian build prog.ji           # emit a Rust crate (with jian.toml deps)
 jian fmt prog.ji --variant en --write
 ```
@@ -279,14 +293,16 @@ of Rust that compiles and prints expected output.
 ## Status
 
 Working: lists, maps and structs, enums with `match`, floats, string operations,
+struct/enum methods and equality, `assert`/`assert_eq` with `jian test`,
 functions and recursion, `if`/`while`/ranges, `break`/`continue`, `Result` values
 with `?` propagation, multi-file imports, file/stdin/env/args I/O, `extern fn`
 interop through `rust/shim.rs` with Cargo dependencies,
 `map`/`filter`/`reduce` closures, static checking, canonical IR, formatter, all
 three surfaces, cached Rust runner and the benchmark harness.
 
-Not yet: first-class functions, struct methods/equality, direct crate calls,
-generics in extern signatures, and pattern matching beyond enums.
+Not yet: first-class functions, static/associated methods, traits/interfaces,
+direct crate calls, generics in extern signatures, and pattern matching beyond
+enums.
 
 ## Docs
 

@@ -147,8 +147,14 @@ impl<'a> Parser<'a> {
         let (name, _) = self.expect_ident()?;
         self.expect(Punct::LBrace)?;
         let mut variants = Vec::new();
+        let mut methods = Vec::new();
         while !self.at(Punct::RBrace) {
             if self.eat(Punct::Comma) {
+                continue;
+            }
+            if self.at_kw(Keyword::Fn) {
+                methods.push(self.parse_method(&name)?);
+                self.eat(Punct::Comma);
                 continue;
             }
             let (vname, vspan) = self.expect_ident()?;
@@ -172,14 +178,13 @@ impl<'a> Parser<'a> {
                 payload,
                 span: vspan,
             });
-            if !self.eat(Punct::Comma) {
-                break;
-            }
+            self.eat(Punct::Comma);
         }
         self.expect(Punct::RBrace)?;
         Ok(EnumDecl {
             name,
             variants,
+            methods,
             span,
         })
     }
@@ -265,21 +270,112 @@ impl<'a> Parser<'a> {
         let (name, _) = self.expect_ident()?;
         self.expect(Punct::LBrace)?;
         let mut fields = Vec::new();
+        let mut methods = Vec::new();
         while !self.at(Punct::RBrace) {
-            let (fname, fspan) = self.expect_ident()?;
-            self.expect(Punct::Colon)?;
-            let ty = self.parse_type()?;
-            fields.push(Field {
-                name: fname,
-                ty,
-                span: fspan,
-            });
-            if !self.eat(Punct::Comma) {
-                break;
+            if self.eat(Punct::Comma) {
+                continue;
             }
+            if self.at_kw(Keyword::Fn) {
+                methods.push(self.parse_method(&name)?);
+            } else {
+                let (fname, fspan) = self.expect_ident()?;
+                self.expect(Punct::Colon)?;
+                let ty = self.parse_type()?;
+                fields.push(Field {
+                    name: fname,
+                    ty,
+                    span: fspan,
+                });
+            }
+            self.eat(Punct::Comma);
         }
         self.expect(Punct::RBrace)?;
-        Ok(StructDecl { name, fields, span })
+        Ok(StructDecl {
+            name,
+            fields,
+            methods,
+            span,
+        })
+    }
+
+    /// Parse `fn name(self, arg: T) -> R { ... }` inside a struct or enum.
+    /// The receiver is written as a bare `self`.
+    fn parse_method(&mut self, owner: &str) -> Result<FnDecl, Diag> {
+        let span = self.span();
+        self.bump(); // fn
+        let (name, _) = self.expect_ident()?;
+        self.expect(Punct::LParen)?;
+        let mut params = Vec::new();
+        if self.at(Punct::RParen) {
+            return Err(Diag::new(
+                self.span(),
+                "a method must start with `self`",
+            ));
+        }
+        match self.peek() {
+            Tok::Ident(first) if first == "self" => {
+                let (_, pspan) = self.expect_ident()?;
+                if self.at(Punct::Colon) {
+                    return Err(Diag::new(self.span(), "`self` takes no type annotation"));
+                }
+                params.push(Param {
+                    name: "self".to_string(),
+                    ty: Type::Named(owner.to_string()),
+                    span: pspan,
+                });
+            }
+            other => {
+                return Err(Diag::new(
+                    self.span(),
+                    format!(
+                        "a method must start with `self`, found {}",
+                        other.describe()
+                    ),
+                ));
+            }
+        }
+        while self.eat(Punct::Comma) {
+            if self.at(Punct::RParen) {
+                break;
+            }
+            let (pname, pspan) = self.expect_ident()?;
+            self.expect(Punct::Colon)?;
+            let ty = self.parse_type()?;
+            params.push(Param {
+                name: pname,
+                ty,
+                span: pspan,
+            });
+        }
+        self.expect(Punct::RParen)?;
+        let ret = if self.eat(Punct::Arrow) {
+            self.parse_type()?
+        } else {
+            Type::Unit
+        };
+        let mut body = self.parse_block()?;
+        // The last expression of a value-returning method is its result.
+        if !matches!(ret, Type::Unit) {
+            if let Some(last) = body.pop() {
+                match last.kind {
+                    StmtKind::ExprStmt(value) => body.push(Stmt {
+                        kind: StmtKind::Return(Some(value)),
+                        span: last.span,
+                    }),
+                    kind => body.push(Stmt {
+                        kind,
+                        span: last.span,
+                    }),
+                }
+            }
+        }
+        Ok(FnDecl {
+            name,
+            params,
+            ret,
+            body,
+            span,
+        })
     }
 
     fn parse_fn(&mut self) -> Result<FnDecl, Diag> {

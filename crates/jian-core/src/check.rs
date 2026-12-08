@@ -34,11 +34,13 @@ struct FnSig {
 #[derive(Clone, Debug)]
 struct StructInfo {
     fields: Vec<(String, Type)>,
+    methods: HashMap<String, FnSig>,
 }
 
 #[derive(Clone, Debug)]
 struct EnumInfo {
     variants: Vec<(String, Vec<Type>)>,
+    methods: HashMap<String, FnSig>,
 }
 
 /// Names that would collide with Rust types emitted by codegen.
@@ -103,6 +105,12 @@ fn root_var(e: &Expr) -> Option<&str> {
 }
 
 pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
+    check_with_entry(module, true)
+}
+
+/// `require_main` is false for `jian test`, where tests live in a file that may
+/// not have an entry point.
+pub fn check_with_entry(module: Module, require_main: bool) -> Result<Checked, Vec<Diag>> {
     let mut module = module;
     let mut checker = Checker {
         fns: HashMap::new(),
@@ -116,6 +124,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         loop_depth: 0,
         main_fn: false,
         in_closure: false,
+        in_method: false,
     };
 
     // First reserve every struct and function name, so field and parameter
@@ -135,7 +144,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         } else {
             checker
                 .structs
-                .insert(s.name.clone(), StructInfo { fields: Vec::new() });
+                .insert(s.name.clone(), StructInfo { fields: Vec::new(), methods: HashMap::new() });
         }
     }
     for e in &module.enums {
@@ -162,7 +171,7 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         } else {
             checker
                 .enums
-                .insert(e.name.clone(), EnumInfo { variants: Vec::new() });
+                .insert(e.name.clone(), EnumInfo { variants: Vec::new(), methods: HashMap::new() });
         }
     }
     for f in &module.fns {
@@ -254,9 +263,65 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
             info.variants = variants;
         }
     }
+
+    // Resolve method signatures now that every type exists.
+    for s in &module.structs {
+        let mut methods = HashMap::new();
+        let fields: HashSet<String> = s.fields.iter().map(|f| f.name.clone()).collect();
+        for m in &s.methods {
+            if fields.contains(&m.name) {
+                checker.error(
+                    m.span,
+                    format!(
+                        "method `{}` has the same name as a field of `{}`",
+                        m.name, s.name
+                    ),
+                );
+            }
+            let mut params = Vec::new();
+            for p in m.params.iter().skip(1) {
+                params.push(checker.resolve_type(&p.ty, p.span).unwrap_or(Type::Int));
+            }
+            let ret = checker.resolve_type(&m.ret, m.span).unwrap_or(Type::Unit);
+            if methods
+                .insert(m.name.clone(), FnSig { params, ret })
+                .is_some()
+            {
+                checker.error(
+                    m.span,
+                    format!("method `{}` is defined twice on `{}`", m.name, s.name),
+                );
+            }
+        }
+        if let Some(info) = checker.structs.get_mut(&s.name) {
+            info.methods = methods;
+        }
+    }
+    for e in &module.enums {
+        let mut methods = HashMap::new();
+        for m in &e.methods {
+            let mut params = Vec::new();
+            for p in m.params.iter().skip(1) {
+                params.push(checker.resolve_type(&p.ty, p.span).unwrap_or(Type::Int));
+            }
+            let ret = checker.resolve_type(&m.ret, m.span).unwrap_or(Type::Unit);
+            if methods
+                .insert(m.name.clone(), FnSig { params, ret })
+                .is_some()
+            {
+                checker.error(
+                    m.span,
+                    format!("method `{}` is defined twice on `{}`", m.name, e.name),
+                );
+            }
+        }
+        if let Some(info) = checker.enums.get_mut(&e.name) {
+            info.methods = methods;
+        }
+    }
     checker.check_cycles(&module);
 
-    if !checker.fns.contains_key("main") {
+    if require_main && !checker.fns.contains_key("main") {
         checker.error(Span::new(1, 1), "missing entry point `fn main()`");
     }
 
@@ -268,13 +333,45 @@ pub fn check(module: Module) -> Result<Checked, Vec<Diag>> {
         .iter()
         .map(|f| f.name.clone())
         .chain(module.externs.iter().map(|e| e.name.clone()))
+        .chain(
+            module
+                .structs
+                .iter()
+                .flat_map(|s| s.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            module
+                .enums
+                .iter()
+                .flat_map(|e| e.methods.iter().map(|m| m.name.clone())),
+        )
         .collect();
     for f in &mut module.fns {
         canonicalize_stmts(&mut f.body, &fn_names);
     }
+    for s in &mut module.structs {
+        for m in &mut s.methods {
+            canonicalize_stmts(&mut m.body, &fn_names);
+        }
+    }
+    for e in &mut module.enums {
+        for m in &mut e.methods {
+            canonicalize_stmts(&mut m.body, &fn_names);
+        }
+    }
 
     for f in &module.fns {
         checker.check_fn(f);
+    }
+    for s in &module.structs {
+        for m in &s.methods {
+            checker.check_method(&s.name, m);
+        }
+    }
+    for e in &module.enums {
+        for m in &e.methods {
+            checker.check_method(&e.name, m);
+        }
     }
 
     if checker.errors.is_empty() {
@@ -300,6 +397,7 @@ struct Checker {
     loop_depth: usize,
     main_fn: bool,
     in_closure: bool,
+    in_method: bool,
 }
 
 impl Checker {
@@ -407,6 +505,7 @@ impl Checker {
     fn check_fn(&mut self, f: &FnDecl) {
         self.ret = self.resolve_type(&f.ret, f.span).unwrap_or(Type::Unit);
         self.main_fn = f.name == "main";
+        self.in_method = false;
         self.loop_depth = 0;
         self.scopes.clear();
         self.scopes.push(HashMap::new());
@@ -436,6 +535,37 @@ impl Checker {
         }
     }
 
+    fn check_method(&mut self, owner: &str, m: &FnDecl) {
+        self.ret = self.resolve_type(&m.ret, m.span).unwrap_or(Type::Unit);
+        self.main_fn = false;
+        self.in_method = true;
+        self.loop_depth = 0;
+        self.in_closure = false;
+        self.scopes.clear();
+        self.scopes.push(HashMap::new());
+        let mut seen = HashSet::new();
+        for p in &m.params {
+            if !seen.insert(p.name.clone()) {
+                self.error(
+                    p.span,
+                    format!("parameter `{}` appears more than once", p.name),
+                );
+            }
+            let ty = if p.name == "self" {
+                Type::Named(owner.to_string())
+            } else {
+                self.resolve_type(&p.ty, p.span).unwrap_or(Type::Int)
+            };
+            self.scopes
+                .last_mut()
+                .unwrap()
+                .insert(p.name.clone(), Var { ty });
+        }
+        self.check_stmts(&m.body);
+        self.scopes.clear();
+        self.in_method = false;
+    }
+
     fn check_stmts(&mut self, stmts: &[Stmt]) {
         // Locals are function-scoped. A declaration of a name that already
         // exists is an assignment, so a loop body cannot accidentally shadow
@@ -453,6 +583,9 @@ impl Checker {
                 ty,
                 init,
             } => {
+                if self.in_method && name == "self" {
+                    self.error(stmt.span, "cannot redeclare `self`; assign to `self.field`");
+                }
                 let init_ty = self.check_expr(init);
                 let final_ty = match ty {
                     Some(ann) => match self.resolve_type(ann, stmt.span) {
@@ -521,6 +654,15 @@ impl Checker {
                     );
                 }
                 if let Some(name) = root_var(target) {
+                    if self.in_method
+                        && name == "self"
+                        && matches!(&target.kind, ExprKind::Var(_))
+                    {
+                        self.error(
+                            target.span,
+                            "cannot assign to `self`; assign to a field instead",
+                        );
+                    }
                     if self.lookup(name).is_none() {
                         self.error(target.span, format!("unknown variable `{name}`"));
                     }
@@ -1197,7 +1339,7 @@ impl Checker {
                             );
                         } else {
                             let comparable = lt.is_scalar()
-                                || matches!(&lt, Type::Named(name) if self.enums.contains_key(name));
+                                || matches!(&lt, Type::Named(name) if self.structs.contains_key(name) || self.enums.contains_key(name));
                             if !comparable {
                                 self.error(
                                     expr.span,
@@ -1310,21 +1452,56 @@ impl Checker {
     }
 
     fn check_call(&mut self, expr: &Expr, name: &str, args: &[Expr]) -> Type {
+        // Check the receiver/list first: methods are dispatched on its type and
+        // higher-order builtins need its element type.
+        let first_ty = if args.is_empty() {
+            None
+        } else {
+            Some(self.check_expr(&args[0]))
+        };
+        // Methods win over functions and builtins when the receiver has one.
+        if let Some(Type::Named(owner)) = &first_ty {
+            if let Some(sig) = self.method_sig(owner, name).cloned() {
+                let mut arg_types = Vec::new();
+                for arg in args.iter().skip(1) {
+                    arg_types.push(self.check_expr(arg));
+                }
+                return self.check_method_call(expr, name, owner, &sig, args, &arg_types);
+            }
+        }
         // User functions shadow builtins, including Chinese aliases.
         if self.fns.contains_key(name) {
-            let arg_types: Vec<Type> = args.iter().map(|a| self.check_expr(a)).collect();
+            let mut arg_types = Vec::new();
+            if let Some(ty) = &first_ty {
+                arg_types.push(ty.clone());
+            }
+            for arg in args.iter().skip(1) {
+                arg_types.push(self.check_expr(arg));
+            }
             return self.check_user_call(expr, name, &arg_types, args);
         }
         let Some(canonical) = crate::lang::canonical_builtin(name) else {
-            self.error(expr.span, format!("unknown function `{name}`"));
+            match &first_ty {
+                Some(Type::Named(owner)) => self.error(
+                    expr.span,
+                    format!("`{name}` is not a function or a method on `{owner}`"),
+                ),
+                _ => self.error(expr.span, format!("unknown function `{name}`")),
+            }
             return Type::Int;
         };
         // Closures get their parameter types from the list, so these builtins
         // check their arguments in a fixed order instead of up front.
         if matches!(canonical, "map" | "filter" | "reduce") {
-            return self.check_higher_order(expr, canonical, args);
+            return self.check_higher_order(expr, canonical, args, first_ty);
         }
-        let arg_types: Vec<Type> = args.iter().map(|a| self.check_expr(a)).collect();
+        let mut arg_types = Vec::new();
+        if let Some(ty) = &first_ty {
+            arg_types.push(ty.clone());
+        }
+        for arg in args.iter().skip(1) {
+            arg_types.push(self.check_expr(arg));
+        }
         match canonical {
             "len" => {
                 if arg_types.len() != 1 {
@@ -1791,11 +1968,79 @@ impl Checker {
                 }
                 Type::Unit
             }
+            "assert" => {
+                self.expect_args(expr, name, &arg_types, 1);
+                if arg_types.len() == 1 && arg_types[0] != Type::Bool {
+                    self.error(
+                        args[0].span,
+                        format!("`assert` needs a `bool`, found `{}`", arg_types[0]),
+                    );
+                }
+                Type::Unit
+            }
+            "assert_eq" => {
+                self.expect_args(expr, name, &arg_types, 2);
+                if arg_types.len() == 2 {
+                    if arg_types[0] != arg_types[1] {
+                        self.error(
+                            expr.span,
+                            format!(
+                                "`assert_eq` needs two values of one type, found `{}` and `{}`",
+                                arg_types[0], arg_types[1]
+                            ),
+                        );
+                    } else if arg_types[0].is_unit() {
+                        self.error(args[0].span, "`assert_eq` cannot compare unit values");
+                    }
+                }
+                Type::Unit
+            }
             _ => {
                 self.error(expr.span, format!("unknown function `{name}`"));
                 Type::Int
             }
         }
+    }
+
+    fn method_sig(&self, owner: &str, name: &str) -> Option<&FnSig> {
+        self.structs
+            .get(owner)
+            .and_then(|info| info.methods.get(name))
+            .or_else(|| self.enums.get(owner).and_then(|info| info.methods.get(name)))
+    }
+
+    fn check_method_call(
+        &mut self,
+        expr: &Expr,
+        name: &str,
+        owner: &str,
+        sig: &FnSig,
+        args: &[Expr],
+        arg_types: &[Type],
+    ) -> Type {
+        if sig.params.len() != arg_types.len() {
+            self.error(
+                expr.span,
+                format!(
+                    "method `{name}` on `{owner}` takes {} argument(s), found {}",
+                    sig.params.len(),
+                    arg_types.len()
+                ),
+            );
+        } else {
+            for (i, (expected, got)) in sig.params.iter().zip(arg_types.iter()).enumerate() {
+                if !fits(expected, got) {
+                    self.error(
+                        args[i + 1].span,
+                        format!(
+                            "argument {} of `{name}` must be `{expected}`, found `{got}`",
+                            i + 1
+                        ),
+                    );
+                }
+            }
+        }
+        sig.ret.clone()
     }
 
     fn check_user_call(
@@ -1834,13 +2079,19 @@ impl Checker {
         sig.ret
     }
 
-    fn check_higher_order(&mut self, expr: &Expr, name: &str, args: &[Expr]) -> Type {
+    fn check_higher_order(
+        &mut self,
+        expr: &Expr,
+        name: &str,
+        args: &[Expr],
+        first_ty: Option<Type>,
+    ) -> Type {
         let wanted = if name == "reduce" { 3 } else { 2 };
         if args.len() != wanted {
             self.error(expr.span, format!("`{name}` takes {wanted} arguments"));
             return Type::Int;
         }
-        let list_ty = self.check_expr(&args[0]);
+        let list_ty = first_ty.unwrap_or(Type::Int);
         let elem = match &list_ty {
             Type::List(inner) => (**inner).clone(),
             other => {

@@ -94,7 +94,51 @@ pub fn project_names(
         .iter()
         .map(|f| f.name.clone())
         .chain(project.module.externs.iter().map(|e| e.name.clone()))
+        .chain(
+            project
+                .module
+                .structs
+                .iter()
+                .flat_map(|s| s.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            project
+                .module
+                .enums
+                .iter()
+                .flat_map(|e| e.methods.iter().map(|m| m.name.clone())),
+        )
         .collect())
+}
+
+/// Compile a project for `jian test`: like `compile_file`, but `main` is
+/// optional and no Rust is generated here.
+pub fn compile_for_tests(path: &Path) -> Result<Compiled, Vec<Diag>> {
+    let project = load::load(path)?;
+    let checked = match check::check_with_entry(project.module, false) {
+        Ok(checked) => checked,
+        Err(mut diags) => {
+            load::remap(&mut diags, &project.files);
+            return Err(diags);
+        }
+    };
+    let ir = ir::emit(&checked);
+    let module = checked.module.clone();
+    Ok(Compiled {
+        module,
+        checked,
+        ir,
+    })
+}
+
+/// Every top-level function that `jian test` should run.
+pub fn test_functions(module: &Module) -> Vec<String> {
+    module
+        .fns
+        .iter()
+        .filter(|f| f.name.starts_with("test_") && f.params.is_empty())
+        .map(|f| f.name.clone())
+        .collect()
 }
 
 /// Parse one file without resolving imports or checking types. `jian fmt` uses

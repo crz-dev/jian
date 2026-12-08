@@ -240,6 +240,8 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "map" | "映射" => Some("map"),
         "filter" | "过滤" | "筛选" => Some("filter"),
         "reduce" | "归约" | "聚合" => Some("reduce"),
+        "assert" | "断言" => Some("assert"),
+        "assert_eq" | "断言等" => Some("assert_eq"),
         _ => None,
     }
 }
@@ -306,6 +308,8 @@ pub fn builtin_spell(variant: &Variant, canonical: &str) -> String {
             "map" => return "映射".to_string(),
             "filter" => return "过滤".to_string(),
             "reduce" => return "归约".to_string(),
+            "assert" => return "断言".to_string(),
+            "assert_eq" => return "断言等".to_string(),
             _ => {}
         }
     }

@@ -10,10 +10,10 @@ pub fn emit(checked: &Checked) -> String {
     let mut out = String::new();
     out.push_str("; jian-ir v1\n(module\n");
     for s in &checked.module.structs {
-        emit_struct(&mut out, s, 1);
+        emit_struct(&mut out, checked, s, 1);
     }
     for e in &checked.module.enums {
-        emit_enum(&mut out, e, 1);
+        emit_enum(&mut out, checked, e, 1);
     }
     for f in &checked.module.fns {
         emit_fn(&mut out, checked, f, 1);
@@ -22,11 +22,11 @@ pub fn emit(checked: &Checked) -> String {
     out
 }
 
-fn emit_struct(out: &mut String, s: &StructDecl, depth: usize) {
+fn emit_struct(out: &mut String, checked: &Checked, s: &StructDecl, depth: usize) {
     out.push_str(&pad(depth));
     out.push_str("(struct ");
     out.push_str(&s.name);
-    if s.fields.is_empty() {
+    if s.fields.is_empty() && s.methods.is_empty() {
         out.push_str(")\n");
         return;
     }
@@ -35,15 +35,18 @@ fn emit_struct(out: &mut String, s: &StructDecl, depth: usize) {
         out.push_str(&pad(depth + 1));
         out.push_str(&format!("(field {} {})\n", field.name, field.ty));
     }
+    for m in &s.methods {
+        emit_method(out, checked, m, depth + 1);
+    }
     out.push_str(&pad(depth));
     out.push_str(")\n");
 }
 
-fn emit_enum(out: &mut String, e: &EnumDecl, depth: usize) {
+fn emit_enum(out: &mut String, checked: &Checked, e: &EnumDecl, depth: usize) {
     out.push_str(&pad(depth));
     out.push_str("(enum ");
     out.push_str(&e.name);
-    if e.variants.is_empty() {
+    if e.variants.is_empty() && e.methods.is_empty() {
         out.push_str(")\n");
         return;
     }
@@ -55,6 +58,31 @@ fn emit_enum(out: &mut String, e: &EnumDecl, depth: usize) {
             out.push_str(&format!(" {ty}"));
         }
         out.push_str(")\n");
+    }
+    for m in &e.methods {
+        emit_method(out, checked, m, depth + 1);
+    }
+    out.push_str(&pad(depth));
+    out.push_str(")\n");
+}
+
+fn emit_method(out: &mut String, checked: &Checked, m: &FnDecl, depth: usize) {
+    out.push_str(&pad(depth));
+    out.push_str(&format!("(method {} (", m.name));
+    for (i, p) in m.params.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(&format!("({} {})", p.name, p.ty));
+    }
+    out.push_str(&format!(") {}", m.ret));
+    if m.body.is_empty() {
+        out.push_str(")\n");
+        return;
+    }
+    out.push('\n');
+    for s in &m.body {
+        emit_stmt(out, checked, s, depth + 1);
     }
     out.push_str(&pad(depth));
     out.push_str(")\n");

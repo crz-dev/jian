@@ -21,10 +21,11 @@ them. The formatter (`jian fmt`) renders a canonical program in any variant.
 
 ## Files and entry point
 
-A file is a sequence of imports, struct declarations and function declarations.
-Exactly one function named `main` with no parameters and no return value is
-required in the project that is compiled. Functions may be declared in any order;
-calls may refer to later functions.
+A file is a sequence of imports, struct declarations, enum declarations and
+function declarations. Exactly one function named `main` with no parameters and
+no return value is required in the project that is compiled (`jian test` does not
+require one). Functions may be declared in any order; calls may refer to later
+functions.
 
 `import "path.ji"` includes another file's structs and functions in the same
 flat namespace. Paths are resolved relative to the importing file. A file may be
@@ -154,9 +155,13 @@ not the `join` builtin.
 file     := (import_decl | extern_decl | struct_decl | enum_decl | fn_decl)*
 import_decl := "import" STRING ";"?
 extern_decl := "extern" "fn" IDENT "(" params? ")" ("->" type)? ";"?
-struct_decl := "struct" IDENT "{" (field ("," field)* ","?)? "}"
-enum_decl := "enum" IDENT "{" (variant ("," variant)* ","?)? "}"
+struct_decl := "struct" IDENT "{" (struct_member ("," struct_member)* ","?)? "}"
+struct_member := field | method
+field    := IDENT ":" type
+enum_decl := "enum" IDENT "{" (enum_member ("," enum_member)* ","?)? "}"
+enum_member := variant | method
 variant  := IDENT ("(" (type ("," type)*)? ")")?
+method   := "fn" IDENT "(" "self" ("," param)* ")" ("->" type)? block
 field    := IDENT ":" type
 fn_decl  := "fn" IDENT "(" params? ")" ("->" type)? block
 params   := param ("," param)*
@@ -318,8 +323,8 @@ must be `bool`.
   back the inner map instead.
 - Structs are value types. A struct literal must name every field exactly once.
   Fields can be assigned with `p.x = e`. Lists can be assigned with
-  `xs[i] = e`. Struct equality is not supported. A struct cannot contain itself
-  by value.
+  `xs[i] = e`. Structs and enums support `==`/`!=`. A struct cannot contain
+  itself by value.
 - Functions must return a value of their declared type on every path; `return;`
   is only valid in unit functions. (Path completeness is currently enforced by
   rustc, not by the Jian checker.)
@@ -363,6 +368,38 @@ must be `bool`.
   accumulator.
 - `print` uses debug formatting for lists, maps, results and structs, and normal
   display for ints, bools and strings.
+
+| `assert(cond);` | `断言(cond);` | `bool -> unit` | panic when false |
+| `assert_eq(a, b);` | `断言等(a, b);` | `T, T -> unit` | panic and show both values |
+
+## Methods and testing
+
+Methods are declared in a struct or enum body and must start with `self`:
+
+```jian
+struct Counter {
+  n: int,
+  fn add(self, k: int) -> int {
+    self.n = self.n + k;
+    self.n
+  }
+}
+
+fn main() {
+  let c = Counter { n: 1 };
+  print(c.add(4));   // 5
+}
+```
+
+`self` is a mutable reference to the receiver: fields can be read and assigned
+(`self.n = ...`), but `self` itself cannot be reassigned. Calls are resolved on
+the receiver's type (`value.add(4)`), so two types may share a method name.
+Structs and enums compare with `==`/`!=` by field or variant value.
+
+`assert(cond)` and `assert_eq(a, b)` panic on failure. `jian test file.ji` runs
+every top-level function named `test_*` that takes no parameters, prints
+`ok name` / `FAIL name`, and exits with status 1 if any test fails. `main` is
+optional in a test file and is not run.
 
 ## Canonical IR
 
@@ -453,7 +490,8 @@ fn main() -> Result[int] {
 ## Known limitations (v0.1)
 
 - No generics beyond lists/maps, or contracts.
-- No methods or struct equality.
+- Methods are instance-only: no static/associated methods, overloads, or
+  interfaces/traits.
 - `match` is a statement over enums only: no matching on ints/strings, guards,
   ranges, or in expression position. Float literals have no exponent form.
 - No string slicing; `s[i]` returns one character and `for c in s` walks

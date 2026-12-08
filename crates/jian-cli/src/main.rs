@@ -19,6 +19,7 @@ Usage:
   jian rust <file.ji>                  Print generated Rust
   jian ir <file.ji>                    Print canonical IR
   jian fmt <file.ji> [--variant ID]    Canonical source (en, zh, hy)
+  jian test <file.ji>                  Run functions named `test_*`
   jian build <file.ji> [--out DIR]     Emit a Rust crate
   jian help
 
@@ -55,7 +56,7 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
             Ok(())
         }
         "prompt" | "grammar" => cmd_prompt(args),
-        "check" | "ir" | "fmt" | "build" | "run" | "rust" => {
+        "check" | "ir" | "fmt" | "build" | "run" | "rust" | "test" => {
             let Some(file) = args.get(1) else {
                 eprintln!("jian: `{cmd}` needs a .ji file\n\n{HELP}");
                 return Err(2);
@@ -67,6 +68,7 @@ fn dispatch(args: &[String]) -> Result<(), u8> {
                 "build" => cmd_build(file, args),
                 "run" => cmd_run(file, args),
                 "rust" => cmd_rust(file),
+                "test" => cmd_test(file),
                 _ => unreachable!(),
             }
         }
@@ -207,7 +209,7 @@ fn cmd_build(path: &str, args: &[String]) -> Result<(), u8> {
         .clone()
         .unwrap_or_default()
         .cargo_toml(&name);
-    let shim = shim_source(&project, &out)?;
+    let shim = shim_source(&project, !out.compiled.module.externs.is_empty())?;
     let out_dir = flag(args, "--out")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("build").join(&name));
@@ -262,8 +264,8 @@ fn crate_name(path: &str, project: &Project) -> String {
     sanitize_crate_name(raw)
 }
 
-fn shim_source(project: &Project, out: &CompiledRust) -> Result<Option<String>, u8> {
-    if out.compiled.module.externs.is_empty() {
+fn shim_source(project: &Project, has_externs: bool) -> Result<Option<String>, u8> {
+    if !has_externs {
         return Ok(None);
     }
     match &project.shim {
@@ -355,7 +357,7 @@ fn build_with_cargo(
     path: &str,
 ) -> Result<PathBuf, u8> {
     let name = crate_name(path, project);
-    let shim = shim_source(project, out)?;
+    let shim = shim_source(project, !out.compiled.module.externs.is_empty())?;
     let cargo = project
         .manifest
         .clone()
@@ -428,6 +430,97 @@ fn run_exe(exe: &Path, program_args: &[String], json: bool) -> Result<(), u8> {
                 eprintln!("jian: failed to run program: {e}");
                 1
             })?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(status.code().unwrap_or(1).clamp(1, 255) as u8)
+        }
+    }
+}
+
+fn cmd_test(path: &str) -> Result<(), u8> {
+    let compiled = jian_core::compile_for_tests(Path::new(path)).map_err(|ds| {
+        eprintln!("{}", render(&ds));
+        1
+    })?;
+    let tests = jian_core::test_functions(&compiled.module);
+    if tests.is_empty() {
+        println!("no tests found (a test is a function named `test_*` with no parameters)");
+        return Ok(());
+    }
+    let rust = jian_core::codegen::emit_tests(&compiled.checked, &tests);
+    let project = project(path)?;
+    let needs_cargo = !compiled.module.externs.is_empty()
+        || project
+            .manifest
+            .as_ref()
+            .is_some_and(|manifest| manifest.has_deps());
+    let mut hasher = DefaultHasher::new();
+    env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    rust.hash(&mut hasher);
+    let key = format!("{:016x}", hasher.finish());
+    if needs_cargo {
+        let name = crate_name(path, &project);
+        let shim = shim_source(&project, !compiled.module.externs.is_empty())?;
+        let cargo = project
+            .manifest
+            .clone()
+            .unwrap_or_default()
+            .cargo_toml(&name);
+        let dir = env::temp_dir().join("jian-test-cargo").join(key);
+        write_crate(&dir, &rust, &cargo, shim.as_deref())?;
+        let status = Command::new("cargo")
+            .arg("run")
+            .arg("--quiet")
+            .arg("--manifest-path")
+            .arg(dir.join("Cargo.toml"))
+            .status()
+            .map_err(|e| {
+                eprintln!("jian: failed to run cargo: {e}");
+                1
+            })?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(status.code().unwrap_or(1).clamp(1, 255) as u8)
+        }
+    } else {
+        let dir = env::temp_dir().join("jian-test").join(key);
+        let exe = dir.join(if cfg!(windows) { "tests.exe" } else { "tests" });
+        if !exe.exists() {
+            fs::create_dir_all(&dir).map_err(|e| {
+                eprintln!("jian: cannot create {}: {e}", dir.display());
+                1
+            })?;
+            let source = dir.join("main.rs");
+            fs::write(&source, &rust).map_err(|e| {
+                eprintln!("jian: cannot write test source: {e}");
+                1
+            })?;
+            let status = Command::new("rustc")
+                .arg("--edition")
+                .arg("2021")
+                .arg("-O")
+                .arg("-o")
+                .arg(&exe)
+                .arg(&source)
+                .status()
+                .map_err(|e| {
+                    eprintln!("jian: failed to run rustc: {e}");
+                    1
+                })?;
+            if !status.success() {
+                eprintln!(
+                    "jian: rustc failed for tests; source kept at {}",
+                    source.display()
+                );
+                return Err(1);
+            }
+        }
+        let status = Command::new(&exe).status().map_err(|e| {
+            eprintln!("jian: failed to run tests: {e}");
+            1
+        })?;
         if status.success() {
             Ok(())
         } else {

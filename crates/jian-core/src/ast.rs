@@ -65,6 +65,7 @@ pub struct Module {
 pub struct EnumDecl {
     pub name: String,
     pub variants: Vec<EnumVariant>,
+    pub methods: Vec<FnDecl>,
     pub span: Span,
 }
 
@@ -93,6 +94,7 @@ pub struct ImportDecl {
 pub struct StructDecl {
     pub name: String,
     pub fields: Vec<Field>,
+    pub methods: Vec<FnDecl>,
     pub span: Span,
 }
 

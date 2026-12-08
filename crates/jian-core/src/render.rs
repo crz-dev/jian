@@ -18,6 +18,18 @@ pub fn render_source(module: &Module, variant: &Variant) -> String {
         .iter()
         .map(|f| f.name.clone())
         .chain(module.externs.iter().map(|e| e.name.clone()))
+        .chain(
+            module
+                .structs
+                .iter()
+                .flat_map(|s| s.methods.iter().map(|m| m.name.clone())),
+        )
+        .chain(
+            module
+                .enums
+                .iter()
+                .flat_map(|e| e.methods.iter().map(|m| m.name.clone())),
+        )
         .collect();
     render_source_with_names(module, variant, &names)
 }
@@ -153,6 +165,9 @@ impl Renderer<'_> {
             out.push_str(&self.ty(&field.ty));
             out.push_str(",\n");
         }
+        for m in &s.methods {
+            self.emit_method(out, m, 1);
+        }
         out.push_str("}\n");
     }
 
@@ -176,6 +191,40 @@ impl Renderer<'_> {
             }
             out.push_str(",\n");
         }
+        for m in &e.methods {
+            self.emit_method(out, m, 1);
+        }
+        out.push_str("}\n");
+    }
+
+    fn emit_method(&self, out: &mut String, m: &FnDecl, depth: usize) {
+        let pad = pad(depth);
+        out.push_str(&pad);
+        out.push_str(self.kw(Keyword::Fn));
+        out.push(' ');
+        out.push_str(&m.name);
+        out.push('(');
+        for (i, p) in m.params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&p.name);
+            // The receiver is written as a bare `self`.
+            if p.name != "self" {
+                out.push_str(": ");
+                out.push_str(&self.ty(&p.ty));
+            }
+        }
+        out.push(')');
+        if !matches!(m.ret, Type::Unit) {
+            out.push_str(" -> ");
+            out.push_str(&self.ty(&m.ret));
+        }
+        out.push_str(" {\n");
+        for s in &m.body {
+            self.emit_stmt(out, s, depth + 1);
+        }
+        out.push_str(&pad);
         out.push_str("}\n");
     }
 

@@ -1173,3 +1173,147 @@ fn multi_file_projects_keep_expression_ids_unique() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const METHODS: &str = r#"
+struct Point {
+  x: float,
+  y: float,
+  fn norm2(self) -> float { self.x * self.x + self.y * self.y }
+}
+
+struct Counter {
+  n: int,
+  fn add(self, k: int) -> int {
+    self.n = self.n + k;
+    self.n
+  }
+  fn copy(self) -> Counter { self }
+}
+
+enum Choice {
+  A(int),
+  B,
+  fn value(self) -> int {
+    match self {
+      A(x) => { return x }
+      B => { return 0 }
+    }
+  }
+}
+
+fn main() {
+  let p = Point { x: 1.0, y: 2.0 };
+  print(p.norm2());
+  let mut c = Counter { n: 1 };
+  print(c.add(4));
+  print(c.copy().n);
+  print(Choice::A(7).value());
+  print(Choice::A(1) == Choice::A(1));
+  print(p == Point { x: 1.0, y: 2.0 });
+}
+"#;
+
+#[test]
+fn methods_and_struct_equality_run() {
+    let out = compile_to_rust(METHODS).unwrap();
+    let run = run_generated("methods", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", out.rust);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "5\n5\n5\n7\ntrue\ntrue\n"
+    );
+}
+
+#[test]
+fn methods_round_trip_in_every_variant() {
+    let compiled = compile(METHODS).unwrap();
+    assert!(compiled.ir.contains("(method norm2"), "{}", compiled.ir);
+    for v in jian_core::lang::variants() {
+        let rendered = render::render_module(&compiled.checked, v);
+        let reparsed = compile(&rendered).unwrap();
+        assert_eq!(
+            compiled.ir, reparsed.ir,
+            "method round-trip failed for {}:\n{rendered}",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn method_errors_are_reported() {
+    let no_self = compile("struct S { fn f() -> int { 1 } }\nfn main() { print(1); }").unwrap_err();
+    assert!(no_self
+        .iter()
+        .any(|e| e.message.contains("must start with `self`")));
+
+    let dup = compile(
+        "struct S { x: int, fn f(self) -> int { 1 } fn f(self) -> int { 2 } }\nfn main() { print(1); }",
+    )
+    .unwrap_err();
+    assert!(dup.iter().any(|e| e.message.contains("defined twice")));
+
+    let clash = compile(
+        "struct S { x: int, fn x(self) -> int { 1 } }\nfn main() { print(1); }",
+    )
+    .unwrap_err();
+    assert!(clash
+        .iter()
+        .any(|e| e.message.contains("same name as a field")));
+
+    let assign = compile(
+        "struct S { x: int, fn f(self) { self = S { x: 1 } } }\nfn main() { print(1); }",
+    )
+    .unwrap_err();
+    assert!(assign
+        .iter()
+        .any(|e| e.message.contains("cannot assign to `self`")));
+
+    let unknown = compile(
+        "struct S { x: int }\nfn main() { let s = S { x: 1 }; print(s.nope()); }",
+    )
+    .unwrap_err();
+    assert!(unknown
+        .iter()
+        .any(|e| e.message.contains("is not a function or a method")));
+}
+
+#[test]
+fn test_runner_reports_pass_and_fail_without_main() {
+    let dir = std::env::temp_dir().join(format!("jian-tests-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tests.ji");
+    std::fs::write(
+        &path,
+        "fn test_add() { assert_eq(1 + 1, 2) }\n\
+         fn test_hello() { assert(contains(\"hello\", \"ell\")) }\n\
+         fn test_bad() { assert_eq(1, 2) }\n",
+    )
+    .unwrap();
+
+    // A file without `main` is fine for tests but not for `jian run`.
+    assert!(jian_core::compile_file(&path).is_err());
+    let compiled = jian_core::compile_for_tests(&path).unwrap();
+    let tests = jian_core::test_functions(&compiled.module);
+    assert_eq!(tests, vec!["test_add", "test_hello", "test_bad"]);
+
+    let rust = jian_core::codegen::emit_tests(&compiled.checked, &tests);
+    let run = run_generated("test-runner", &rust, &[], None);
+    assert!(!run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("ok test_add"), "{stdout}");
+    assert!(stdout.contains("ok test_hello"), "{stdout}");
+    assert!(stdout.contains("FAIL test_bad"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn assert_builtins_are_checked() {
+    let cond = compile("fn main() { assert(1) }").unwrap_err();
+    assert!(cond.iter().any(|e| e.message.contains("needs a `bool`")));
+
+    let pair = compile("fn main() { assert_eq(1, \"x\") }").unwrap_err();
+    assert!(pair
+        .iter()
+        .any(|e| e.message.contains("two values of one type")));
+}

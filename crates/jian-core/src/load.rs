@@ -179,6 +179,16 @@ fn renumber_module(module: &mut Module, next: &mut u32) {
     for f in &mut module.fns {
         renumber_stmts(&mut f.body, next);
     }
+    for s in &mut module.structs {
+        for m in &mut s.methods {
+            renumber_stmts(&mut m.body, next);
+        }
+    }
+    for e in &mut module.enums {
+        for m in &mut e.methods {
+            renumber_stmts(&mut m.body, next);
+        }
+    }
 }
 
 fn renumber_stmts(stmts: &mut [Stmt], next: &mut u32) {
