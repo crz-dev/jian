@@ -23,6 +23,14 @@ pub struct Task {
     pub skeleton_zh: Option<String>,
     pub max_attempts: u32,
     pub timeout_ms: u64,
+    /// Extra process arguments passed to the compiled program. Lets app-shaped
+    /// tasks exercise real CLI parsing without a shell wrapper.
+    pub args: Vec<String>,
+    /// Optional stdin text fed to the compiled program.
+    pub stdin: Option<String>,
+    /// Read-only modules staged next to the entry file so `import "x.xn"`
+    /// works. The model edits only the entry file.
+    pub modules: Vec<(String, String)>,
 }
 
 impl Task {
@@ -153,6 +161,39 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         None
     };
 
+    let args = match json.get("args").and_then(Json::as_array) {
+        Some(values) => values
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| format!("{manifest:?}: args must contain strings"))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    let stdin = json
+        .get("stdin")
+        .and_then(Json::as_str)
+        .map(str::to_string);
+
+    let modules = match json.get("modules").and_then(Json::as_array) {
+        Some(values) => values
+            .iter()
+            .map(|value| {
+                let name = value
+                    .as_str()
+                    .ok_or_else(|| format!("{manifest:?}: modules must contain strings"))?;
+                let path = dir.join(name);
+                let text = fs::read_to_string(&path)
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                Ok((name.to_string(), text))
+            })
+            .collect::<Result<Vec<_>, String>>()?,
+        None => Vec::new(),
+    };
+
     Ok(Task {
         id,
         title,
@@ -171,6 +212,9 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
             .get("timeout_ms")
             .and_then(Json::as_u64)
             .unwrap_or(5000),
+        args,
+        stdin,
+        modules,
     })
 }
 

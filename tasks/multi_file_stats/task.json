@@ -1,0 +1,12 @@
+{
+  "id": "multi_file_stats",
+  "title": "Two-module stats report",
+  "kind": "implement",
+  "suite": "project",
+  "tags": ["imports"],
+  "spec": "The file `stats.xn` already exists next to your program and defines `total(xs: [int]) -> int` and `biggest(xs: [int]) -> int`. Import it with 导入 and use both functions on the list `[3, 1, 4, 1, 5]`. Print the total on the first line, then the biggest value on the second line.",
+  "expected_stdout": ["14", "5"],
+  "modules": ["stats.xn"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

@@ -1,0 +1,21 @@
+函 main() -> 结果[整] {
+  ?("scores.txt", "ada 12\ngrace 7\nlin 20\n")?
+  ? text = 读文件("scores.txt")?
+  ? total = 0
+  ? top = ""
+  ? best = 0
+  ? line 于 分行(修(text)) {
+    ? parts = 分(line, " ")
+    ? name = parts[0]
+    ? score = 转整(parts[1])
+    ? = total + score
+    ? score > best {
+      ? = score
+      ? = name
+    }
+    ?(name + "=" + 转串(score))
+  }
+  ?("total=" + 转串(total))
+  ?("top=" + top)
+  ?(0)
+}

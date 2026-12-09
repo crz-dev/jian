@@ -1,0 +1,18 @@
+构 Item {
+  name: 串
+  region: 串
+  qty: 整
+  price: 整
+}
+
+fn line_total(it: Item) -> 整 {
+  it.qty * it.price
+}
+
+fn test_line_total() {
+  断言等(line_total(Item{name:"x",region:"east",qty:2,price:3}), 6)
+}
+
+fn 测试_quantity() {
+  断言等(Item{name:"y",region:"west",qty:4,price:2}.qty, 4)
+}

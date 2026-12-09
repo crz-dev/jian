@@ -99,6 +99,9 @@ Chinese variant. `主`/`入口` are normalized to `main` before checking.
   `to_string`); `{{`, `}}` and an empty `{}` are literal braces. `"hi {name}"`
   is shorthand for `"hi " + to_string(name)`. Curly quotes (`“ ”`) are accepted
   as string delimiters, and a raw newline inside a string is kept as `\n`.
+- Raw strings use backticks: `` `...` `` has no escapes and no interpolation, so
+  `` `{"a":1}` `` and `` `C:\tmp\x` `` stay literal. A literal brace inside a
+  normal string is written `{{` / `}}`.
 - Statements end with `;` **or at the end of a line**. A newline is a valid
   terminator when the next token starts on a later line; a statement keyword
   (`设`, `若`, `印`, `返`, ...) also starts a new statement on the same line.
@@ -108,14 +111,16 @@ Chinese variant. `主`/`入口` are normalized to `main` before checking.
   prefix from a non-ASCII word; `设备` stays a single identifier. ASCII words
   are never split (`inner` is not `in` + `ner`).
 - Natural synonyms are accepted: `归`/`返回` (return), `如`/`如果` (if),
-  `不然` (else), `打印`/`输出` (print), `是`/`否` (true/false). `或`/`或者`,
-  `且`/`并且` and `非` are `||`, `&&` and `!`. The formatter emits the canonical
-  short spellings.
+  `不然` (else), `打印`/`输出` (print), `是`/`否` (true/false), `断`/`跳出`/
+  `停止` (break), `继续`/`继` (continue). `或`/`或者`, `且`/`并且` and `非` are
+  `||`, `&&` and `!`. The formatter emits the canonical short spellings.
 - Type aliases `整数`, `布尔`, `字符串` mean `int`, `bool`, `string`. The result
-  type is `Result[T]`, spelled `结果[T]` by the Chinese formatter. A single
-  `=` in an `if`/`while` condition is accepted as `==`.
+  type is `Result[T]`, spelled `结果[T]` by the Chinese formatter; the
+  Rust-style `Result<T>` is accepted as an alias. A single `=` in an `if`/`while`
+  condition is accepted as `==`.
 - The last expression of a value-returning function is the return value:
-  `函 f() -> 整 { 1 }` is `return 1;`. An explicit `返 e` is equivalent.
+  `函 f() -> 整 { 1 }` is `return 1;`. An explicit `返 e` is equivalent; a bare
+  `返` before `}` or at end of file returns unit.
 - `main` may declare a return type (`fn main() -> int`); the value is discarded
   in codegen. `main` still takes no parameters.
 - `设 x = e;` is a one-token shorthand for `令 变 x = e;`; the lexer expands it
@@ -356,10 +361,10 @@ must be `bool`.
 | `json_path(v, p)` | `JSON路径(v, p)` | `Json, string -> Json` | dotted/bracket path, or `null` |
 | `json_path_has(v, p)` | `JSON有路(v, p)` | `Json, string -> bool` | true when the path exists, even for `null` |
 | `json_path_set(v, p, x)` | `JSON设路(v, p, x)` | `Json, string, Json -> Json` | updated copy; creates missing objects/arrays |
-| `json_as_int(v)` | `JSON转整(v)` | `Json -> int` | number as int (panics on another type) |
-| `json_as_float(v)` | `JSON转浮(v)` | `Json -> float` | number as float |
-| `json_as_str(v)` | `JSON转串(v)` | `Json -> string` | string payload; other values are serialized |
-| `json_as_bool(v)` | `JSON转真假(v)` | `Json -> bool` | bool payload |
+| `json_as_int(v)` | `JSON转整(v)` / `JSON取整` | `Json -> int`; also `(v, path)` | number as int (panics on another type); the two-argument form is `json_as_int(json_path(v, path))` |
+| `json_as_float(v)` | `JSON转浮(v)` | `Json -> float`; also `(v, path)` | number as float |
+| `json_as_str(v)` | `JSON转串(v)` / `JSON取串` | `Json -> string`; also `(v, path)` | string payload; other values are serialized |
+| `json_as_bool(v)` | `JSON转真假(v)` / `JSON取布` | `Json -> bool`; also `(v, path)` | bool payload |
 | `json_null()` | `JSON空()` | `() -> Json` | null value |
 | `json_bool(b)` / `json_int(n)` / `json_float(f)` / `json_str(s)` | `JSON布尔` / `JSON整数` / `JSON小数` / `JSON文本` | scalar -> `Json` | scalar values |
 | `json_array(xs)` | `JSON列(xs)` | `[Json]` or a plain list literal -> `Json` | array value; plain elements are converted |
@@ -537,9 +542,9 @@ may share a method name. Structs and enums compare with `==`/`!=` by field or
 variant value.
 
 `assert(cond)` and `assert_eq(a, b)` panic on failure. `xuan test file.xn` runs
-every top-level function named `test_*` that takes no parameters, prints
-`ok name` / `FAIL name`, and exits with status 1 if any test fails. `main` is
-optional in a test file and is not run.
+every top-level function named `test_*` or `测试_*` that takes no parameters,
+prints `ok name` / `FAIL name`, and exits with status 1 if any test fails. `main`
+is optional in a test file and is not run.
 
 ## Generics and traits
 

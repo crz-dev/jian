@@ -277,10 +277,10 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "json_float" | "JSON小数" => Some("json_float"),
         "json_str" | "JSON文本" => Some("json_str"),
         "json_bool" | "JSON布尔" => Some("json_bool"),
-        "json_as_int" | "JSON转整" => Some("json_as_int"),
+        "json_as_int" | "JSON转整" | "JSON取整" => Some("json_as_int"),
         "json_as_float" | "JSON转浮" => Some("json_as_float"),
-        "json_as_str" | "JSON转串" | "JSON串" => Some("json_as_str"),
-        "json_as_bool" | "JSON转真假" => Some("json_as_bool"),
+        "json_as_str" | "JSON转串" | "JSON串" | "JSON取串" => Some("json_as_str"),
+        "json_as_bool" | "JSON转真假" | "JSON取布" => Some("json_as_bool"),
         "json_null" | "JSON空" => Some("json_null"),
         "json_array" | "JSON列" => Some("json_array"),
         "json_object" | "JSON表" => Some("json_object"),
@@ -437,10 +437,10 @@ pub fn lookup(word: &str) -> Option<Keyword> {
     if word == "打印" || word == "输出" {
         return Some(Keyword::Print);
     }
-    if word == "断" || word == "跳出" {
+    if word == "断" || word == "跳出" || word == "停止" {
         return Some(Keyword::Break);
     }
-    if word == "继续" {
+    if word == "继续" || word == "继" {
         return Some(Keyword::Continue);
     }
     if word == "枚" {

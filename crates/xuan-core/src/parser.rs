@@ -891,11 +891,25 @@ impl<'a> Parser<'a> {
                 "字符串" => Type::Str,
                 "浮点" | "小数" | "浮点数" => Type::Float,
                 "Json" | "json" | "JSON" => Type::Json,
-                "Result" | "result" | "结果" if matches!(self.peek_n(1), Tok::Punct(Punct::LBracket)) => {
+                "Result" | "result" | "结果"
+                    if matches!(self.peek_n(1), Tok::Punct(Punct::LBracket)) =>
+                {
                     self.bump(); // Result
                     self.expect(Punct::LBracket)?;
                     let inner = self.parse_type()?;
                     self.expect(Punct::RBracket)?;
+                    return Ok(Type::Result(Box::new(inner)));
+                }
+                // Accept the Rust-style `Result<int>` as an alias.
+                "Result" | "result" | "结果"
+                    if matches!(self.peek_n(1), Tok::Punct(Punct::Lt)) =>
+                {
+                    self.bump(); // Result
+                    let args = self.parse_type_args()?;
+                    let inner = args
+                        .into_iter()
+                        .next()
+                        .unwrap_or(Type::Unit);
                     return Ok(Type::Result(Box::new(inner)));
                 }
                 _ if matches!(self.peek_n(1), Tok::Punct(Punct::Lt)) => {
@@ -1104,7 +1118,10 @@ impl<'a> Parser<'a> {
             }
             Tok::Kw(Keyword::Return) => {
                 self.bump();
-                let value = if self.at(Punct::Semi) {
+                let value = if self.at(Punct::Semi)
+                    || self.at(Punct::RBrace)
+                    || matches!(self.peek(), Tok::Eof)
+                {
                     None
                 } else {
                     Some(self.parse_expr()?)

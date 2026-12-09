@@ -2165,10 +2165,24 @@ __xuan_v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); 
                 expr(checked, &args[1]),
                 owned_expr(checked, &args[2])
             ),
-            "json_as_int" => format!("({}).__xuan_as_int()", expr(checked, &args[0])),
-            "json_as_float" => format!("({}).__xuan_as_float()", expr(checked, &args[0])),
-            "json_as_str" => format!("({}).__xuan_as_str()", expr(checked, &args[0])),
-            "json_as_bool" => format!("({}).__xuan_as_bool()", expr(checked, &args[0])),
+            "json_as_int" | "json_as_float" | "json_as_str" | "json_as_bool" => {
+                let method = match name.as_str() {
+                    "json_as_int" => "__xuan_as_int",
+                    "json_as_float" => "__xuan_as_float",
+                    "json_as_str" => "__xuan_as_str",
+                    _ => "__xuan_as_bool",
+                };
+                if args.len() == 2 {
+                    format!(
+                        "(({}).__xuan_path(&({}))).{}()",
+                        expr(checked, &args[0]),
+                        expr(checked, &args[1]),
+                        method
+                    )
+                } else {
+                    format!("({}).{}()", expr(checked, &args[0]), method)
+                }
+            }
             "json_null" => "__XuanJson::Null".to_string(),
             "json_bool" => format!(
                 "__XuanJson::Bool({})",

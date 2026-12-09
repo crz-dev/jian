@@ -21,7 +21,21 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     if let Err(e) = fs::create_dir_all(dir) {
         return fail(false, format!("cannot create work dir: {e}"));
     }
-    let out = match xuan_core::compile_to_rust(code) {
+    for (name, text) in &task.modules {
+        if let Err(e) = fs::write(dir.join(name), text) {
+            return fail(false, format!("cannot stage module {name}: {e}"));
+        }
+    }
+    let compiled = if task.modules.is_empty() {
+        xuan_core::compile_to_rust(code)
+    } else {
+        let entry = dir.join("candidate.xn");
+        if let Err(e) = fs::write(&entry, code) {
+            return fail(false, format!("cannot write entry file: {e}"));
+        }
+        xuan_core::compile_file(&entry)
+    };
+    let out = match compiled {
         Ok(out) => out,
         Err(diags) => {
             return fail(
@@ -65,7 +79,7 @@ fn execute_rust(task: &Task, dir: &Path, compiled: bool) -> ExecResult {
         .arg(exe_name)
         .arg("main.rs")
         .current_dir(dir);
-    let rustc_result = match run_proc(&mut rustc, 60_000, &rustc_out, &rustc_err) {
+    let rustc_result = match run_proc(&mut rustc, 60_000, &rustc_out, &rustc_err, None) {
         Ok(r) => r,
         Err(e) => return fail(compiled, format!("cannot launch rustc: {e}")),
     };
@@ -92,7 +106,14 @@ fn execute_rust(task: &Task, dir: &Path, compiled: bool) -> ExecResult {
     let run_err = dir.join("stderr.txt");
     let mut run = Command::new(&exe);
     run.current_dir(dir);
-    let run_result = match run_proc(&mut run, task.timeout_ms, &run_out, &run_err) {
+    run.args(&task.args);
+    let run_result = match run_proc(
+        &mut run,
+        task.timeout_ms,
+        &run_out,
+        &run_err,
+        task.stdin.as_deref(),
+    ) {
         Ok(r) => r,
         Err(e) => {
             return ExecResult {
@@ -186,12 +207,20 @@ fn run_proc(
     timeout_ms: u64,
     out_path: &Path,
     err_path: &Path,
+    stdin_text: Option<&str>,
 ) -> Result<ProcResult, String> {
     let stdout_file = File::create(out_path).map_err(|e| e.to_string())?;
     let stderr_file = File::create(err_path).map_err(|e| e.to_string())?;
     cmd.stdout(Stdio::from(stdout_file))
-        .stderr(Stdio::from(stderr_file))
-        .stdin(Stdio::null());
+        .stderr(Stdio::from(stderr_file));
+    if let Some(text) = stdin_text {
+        let stdin_path = out_path.with_file_name("stdin.txt");
+        fs::write(&stdin_path, text).map_err(|e| e.to_string())?;
+        let stdin_file = File::open(&stdin_path).map_err(|e| e.to_string())?;
+        cmd.stdin(Stdio::from(stdin_file));
+    } else {
+        cmd.stdin(Stdio::null());
+    }
 
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let started = Instant::now();
@@ -261,6 +290,9 @@ mod tests {
             skeleton_zh: None,
             max_attempts: 1,
             timeout_ms: 5000,
+            args: Vec::new(),
+            stdin: None,
+            modules: Vec::new(),
         }
     }
 

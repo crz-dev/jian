@@ -280,6 +280,17 @@ impl Lexer {
                 continue;
             }
 
+            // A backtick string is raw: no escape processing and no
+            // interpolation, so JSON braces and Windows paths stay literal.
+            if raw == '`' {
+                let value = self.read_raw_string(span)?;
+                tokens.push(Token {
+                    tok: Tok::Str(value),
+                    span,
+                });
+                continue;
+            }
+
             if raw.is_ascii_digit() || fw_digit(raw).is_some() {
                 let tok = self.read_number(span)?;
                 tokens.push(Token { tok, span });
@@ -630,6 +641,28 @@ impl Lexer {
             raw.parse::<i64>()
                 .map(Tok::Int)
                 .map_err(|_| Diag::new(span, format!("integer literal `{raw}` does not fit in 64 bits")))
+        }
+    }
+
+    fn read_raw_string(&mut self, start: Span) -> Result<String, Diag> {
+        self.bump(); // opening backtick
+        let mut value = String::new();
+        loop {
+            match self.bump() {
+                Some('`') => return Ok(value),
+                // `{{`/`}}` are the parser's literal-brace escape, so double
+                // braces here to keep them literal.
+                Some('{') => {
+                    value.push('{');
+                    value.push('{');
+                }
+                Some('}') => {
+                    value.push('}');
+                    value.push('}');
+                }
+                Some(c) => value.push(c),
+                None => return Err(Diag::new(start, "unterminated raw string literal")),
+            }
         }
     }
 

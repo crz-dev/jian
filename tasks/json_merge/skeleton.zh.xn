@@ -1,0 +1,10 @@
+函 main() -> 结果[整] {
+  ? base = 解包(解JSON("{...}"))
+  ? patch = 解包(解JSON("{...}"))
+  ? out = base
+  ? k 于 JSON键(patch) {
+    ? = JSON设路(out, k, JSON路径(patch, k))
+  }
+  ?(串JSON(out))
+  ?(0)
+}

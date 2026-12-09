@@ -1,0 +1,10 @@
+fn main() -> 结果[整] {
+  let base = 解包(解JSON("{{\"name\":\"app\",\"workers\":2,\"debug\":true}}"))
+  let patch = 解包(解JSON("{{\"workers\":4,\"debug\":false,\"ports\":[80,443]}}"))
+  let mut out = base
+  逐 k 于 JSON键(patch) {
+    out = JSON设路(out, k, JSON路径(patch, k))
+  }
+  印(串JSON(out))
+  好(0)
+}

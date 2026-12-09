@@ -100,13 +100,37 @@ impl Provider {
                 let fixture = task.fixture.as_ref().ok_or_else(|| {
                     format!("task `{}` has no fixture.xn for the mock provider", task.id)
                 })?;
-                let compiled = xuan_core::compile(fixture).map_err(|ds| {
-                    format!(
-                        "mock fixture does not compile:\n{}",
-                        xuan_core::diag::render(&ds)
-                    )
-                })?;
-                let code = xuan_core::render::render_module(&compiled.checked, variant);
+                let code = if task.modules.is_empty() {
+                    let compiled = xuan_core::compile_to_rust(fixture).map_err(|ds| {
+                        format!(
+                            "mock fixture does not compile:\n{}",
+                            xuan_core::diag::render(&ds)
+                        )
+                    })?;
+                    xuan_core::render::render_module(&compiled.compiled.checked, variant)
+                } else {
+                    // Validate the import graph, but return the source verbatim:
+                    // rendering a loaded project inlines imported functions, and
+                    // recompiling that next to the staged modules would define
+                    // them twice.
+                    let dir = work.join(format!("{tag}-mock-fixture"));
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|e| format!("cannot create mock fixture dir: {e}"))?;
+                    for (name, text) in &task.modules {
+                        std::fs::write(dir.join(name), text)
+                            .map_err(|e| format!("cannot write mock module {name}: {e}"))?;
+                    }
+                    let entry = dir.join("candidate.xn");
+                    std::fs::write(&entry, fixture)
+                        .map_err(|e| format!("cannot write mock fixture: {e}"))?;
+                    xuan_core::compile_file(&entry).map_err(|ds| {
+                        format!(
+                            "mock fixture does not compile:\n{}",
+                            xuan_core::diag::render(&ds)
+                        )
+                    })?;
+                    fixture.clone()
+                };
                 Ok(Generation {
                     code,
                     input_tokens: 0,

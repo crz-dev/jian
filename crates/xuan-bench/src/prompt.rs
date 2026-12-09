@@ -98,7 +98,6 @@ fn xuan_initial_zh_skeleton(task: &Task) -> String {
     p.push_str("Calls use parentheses (推(xs,v), 长(xs)); read elements with xs[i]; newline or `;` ends a statement; last expression returns.\n");
     p.push_str(task.skeleton_zh.as_deref().unwrap_or_default());
     push_feature_notes(&mut p, task);
-    p.push_str("\nOnly the program.\n");
     p
 }
 
@@ -127,7 +126,7 @@ fn feature_notes(task: &Task) -> String {
         parts.push("过滤(xs, 函(x){x%2==0}); 映射; 归约(xs,0,函(a,b){a+b}); 排序按(xs,函(a,b){a>b}); 查找(xs,函(x){x>7}) gives an index; 位置(xs,8) gives an index.");
     }
     if has("json") {
-        parts.push("JSON: j=解包(解JSON(s)); JSON转整(JSON路径(j, \"[1]\")); j=JSON设路(j, \"[1]\", JSON整数(20)); o=JSON表({\"name\":\"xuan\",\"ok\":真,\"items\":[1,2]}); JSON类(o); JSON转串(JSON路径(o, \"name\")); JSON有路(o, \"items[1]\"); 串JSON(o).");
+        parts.push("JSON: j=解包(解JSON(s)); JSON转整(JSON路径(j, \"[1]\")); j=JSON设路(j, \"[1]\", JSON整数(20)); o=JSON表({\"name\":\"xuan\",\"ok\":真,\"items\":[1,2]}); JSON类(o); JSON转串(JSON路径(o, \"name\")); JSON有路(o, \"items[1]\"); 串JSON(o). merge: 逐 k 于 JSON键(p){ j=JSON设路(j,k,JSON路径(p,k)) }. Raw: `{\"a\":1}`.");
     }
     if has("time") {
         parts.push("时间: call these builtins, do not define them: ISO时间(ts,off); ISO日期(ts,off); 时钟(ts,off); 时间戳(y,mo,d,h,mi,s,off).");
@@ -138,6 +137,12 @@ fn feature_notes(task: &Task) -> String {
     if has("methods") || has("struct") {
         parts.push("方法写在构内: 构 P{x:整 函 add(self,n:整)->整{self.x=self.x+n self.x}}; p.add(2).");
     }
+    if has("io") {
+        parts.push("IO: 参数() is [串] and excludes the program name. Append ? to every 读文件(p)/写文件(p,s) call; do not inspect the Result. main()->结果[整]{...好(0)}. Raw path: `C:\\tmp\\f`.");
+    }
+    if has("imports") {
+        parts.push("模块: 导入 \"stats.xn\" at top; imported functions and types are global, no prefix.");
+    }
     if parts.is_empty() {
         String::new()
     } else {
@@ -146,9 +151,7 @@ fn feature_notes(task: &Task) -> String {
 }
 
 fn push_feature_notes(p: &mut String, task: &Task) {
-    if task.suite == "feature" {
-        p.push_str(&feature_notes(task));
-    }
+    p.push_str(&feature_notes(task));
 }
 
 fn xuan_initial(task: &Task, v: &Variant) -> String {
@@ -198,13 +201,13 @@ fn task_section(task: &Task, v: &Variant) -> String {
             );
         }
     }
-    p.push_str("\nReturn the complete program source only.\n");
+    p.push_str("\nOnly the program.\n");
     p
 }
 
 fn xuan_initial_zh_edit(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
-    p.push_str("Fix this Xuan program. Only the complete corrected program, no fences.\n");
+    p.push_str("Fix this Xuan program. Keep the program only.\n");
     p.push_str("Calls use (); newline or `;` ends a statement; last expression returns. Range 1..n excludes n; 1..=n includes it. Change at least one line.\n");
     push_feature_notes(&mut p, task);
     p.push_str("\n");
@@ -214,11 +217,10 @@ fn xuan_initial_zh_edit(task: &Task, v: &Variant) -> String {
 
 fn xuan_initial_compact_zh(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
-    p.push_str("Write Xuan. Only the program, no fences. Use Chinese keywords, but keep the task's function and type names. Never redefine a builtin.\n");
+    p.push_str("Write Xuan. Use Chinese keywords, but keep the task's function and type names. Never redefine a builtin.\n");
     p.push_str("函 f(xs:[整])->整{设 t=0 逐 x 于 xs{t=t+x} t} 函 main(){设 xs=[1,2] 印 f(xs)}\n");
     p.push_str("设 x=e; 若 c{}否则{}; 当 c{}; 逐 x 于 xs{}; 逐 i 于 0..n (0..=n includes n); 返 e; 印 e; 构 P{x:整}; P{x:1}; p.x=2; xs[i]=v; 整 布 串 浮 [整] {串:整} 结果[整]; newline/`;` ends a statement; last expr returns.\n");
     p.push_str("长 推 字 分 合 转串 转整 修 含 词 片 拼 重 大写 小写 求和 排序 排序按 过滤 映射 归约 查找 位置 解包.\n");
-    p.push_str("Range: 逐 i 于 1..=20 includes 20; 1..20 excludes 20.\n");
     p.push_str("String loop: 逐 c 于 s { 印 c } visits one-character strings; reverse with 设 r=\"\" 逐 c 于 s { r=c+r } 返 r.\n");
     push_feature_notes(&mut p, task);
     p.push_str(&task_section(task, v));
@@ -395,6 +397,9 @@ mod tests {
             skeleton_zh: None,
             max_attempts: 2,
             timeout_ms: 1000,
+            args: Vec::new(),
+            stdin: None,
+            modules: Vec::new(),
         };
         for v in xuan_core::lang::variants() {
             let p = xuan_initial(&task, v);
@@ -439,6 +444,9 @@ mod tests {
             skeleton_zh: None,
             max_attempts: 2,
             timeout_ms: 1000,
+            args: Vec::new(),
+            stdin: None,
+            modules: Vec::new(),
         };
         for v in xuan_core::lang::variants() {
             let p = xuan_initial_compact(&task, v);
@@ -456,6 +464,7 @@ mod tests {
         assert!(zh.contains("分"), "{zh}");
         assert!(zh.contains("p.x=2"), "{zh}");
         assert!(zh.contains("last expr returns"), "{zh}");
+        assert!(!zh.contains("Range: 逐 i"), "range rule must not repeat: {zh}");
     }
 
     #[test]

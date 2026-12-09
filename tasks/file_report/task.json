@@ -1,0 +1,11 @@
+{
+  "id": "file_report",
+  "title": "Sales file report",
+  "kind": "implement",
+  "suite": "project",
+  "tags": ["io", "strings"],
+  "spec": "Write the three lines `ada 12`, `grace 7` and `lin 20` to `scores.txt` with 写文件, read the file back with 读文件, and parse each line into a name and an integer score. Print one `<name>=<score>` line per record in file order, then `total=<sum>` and `top=<name of the highest score>`. Use 分行 to split the file into lines and 分 to split a line on one space. main returns 结果[整].",
+  "expected_stdout": ["ada=12", "grace=7", "lin=20", "total=39", "top=lin"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

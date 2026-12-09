@@ -1,0 +1,11 @@
+fn main() -> 结果[整] {
+  let data = 解包(解JSON("[{{\"qty\":2}},{{\"qty\":3}},{{\"qty\":5}}]"))
+  let mut total = 0
+  let mut i = 0
+  while i < JSON长(data) {
+    total = total + JSON转整(JSON路径(data, "[" + 转串(i) + "].qty"))
+    i = i + 1
+  }
+  印(total)
+  好(0)
+}

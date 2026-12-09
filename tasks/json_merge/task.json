@@ -1,0 +1,11 @@
+{
+  "id": "json_merge",
+  "title": "Merge JSON config",
+  "kind": "implement",
+  "suite": "feature",
+  "tags": ["json"],
+  "spec": "Parse the base object `{\"name\":\"app\",\"workers\":2,\"debug\":true}` and the patch object `{\"workers\":4,\"debug\":false,\"ports\":[80,443]}` with 解JSON and 解包. Apply every key from the patch over the base (patch wins) using JSON键 and JSON设路 with JSON路径, then print the compact serialized result with 串JSON. Keys are sorted in the output.",
+  "expected_stdout": ["{\"debug\":false,\"name\":\"app\",\"ports\":[80,443],\"workers\":4}"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

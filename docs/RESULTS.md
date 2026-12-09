@@ -10,6 +10,37 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
+## v0.4 result: zh medium-app upgrade (2026-12-09)
+
+Model: `opencode-go/deepseek-v4.1-flash#no-think`, temperature 0, OpenCode agent
+provider, from scratch (`--no-skeleton`). 30 tasks (24 original + 6 new
+app-shaped tasks), two seeds, 120 runs (zh + Rust). Prices: $0.15/M input,
+$0.60/M output; estimates, not bills. Raw data:
+`docs/benchmarks/v0.4-final-zh-rust.jsonl`; baseline:
+`docs/benchmarks/v0.4-baseline-zh-rust.jsonl`; full batch evidence:
+`docs/UPGRADE-zh.md`.
+
+| Variant | Runs | Pass | Pass@1 | Attempts/run | Tokens/run | In/run | Out/run | Cost/success | Gen/run | Wall/run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| current zh | 60 | 93% | 90% | 1.10 | 1,631 | 1,515 | 116 | $0.000318 | 4,355ms | 7,470ms |
+| **final zh** | 60 | **98%** | 90% | 1.10 | **1,605** | 1,489 | 116 | **$0.000298** | **4,312ms** | 7,604ms |
+| Rust | 60 | 98% | 90% | 1.10 | 1,697 | 1,393 | 304 | $0.000398 | 5,385ms | 8,421ms |
+
+Changes measured: a leaner zh card (856→752 chars), app feature notes,
+backtick raw strings, bare `返` and `Result<T>`, JSON scalar aliases with a
+two-argument path form, the JSON merge pattern, a lean repair prompt, and
+`测试_*` tests. The app tasks moved the most: `json_merge` 3,200→1,584,
+`file_report` 3,295 (fail)→2,526, `result_parse` 3,142→2,341. `json_merge` and
+`file_report` now pass; the baseline failed both.
+
+Caveats: first-try rate and attempts/run are flat (90%, 1.10); the win is final
+pass, tokens, cost and generation time. One `fizzbuzz` run failed because the
+card no longer repeats the inclusive-range example. The medium-app capstone was
+**not** cheaper for zh: 6,219 tokens and one repair versus Rust 3,670 tokens and
+no repair, due to `拼`/`合` confusion, `空` as a unit type and keyword-prefixed
+Chinese identifiers. Those are the next fixes. Do not quote the capstone as a
+zh win.
+
 ## v0.3 result: Chinese Xuan vs Rust, from scratch (2026-12-08)
 
 Model: `opencode-go/deepseek-v4.1-flash#no-think`, thinking disabled,

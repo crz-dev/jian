@@ -459,7 +459,7 @@ fn cmd_test(path: &str) -> Result<(), u8> {
     })?;
     let tests = xuan_core::test_functions(&compiled.module);
     if tests.is_empty() {
-        println!("no tests found (a test is a function named `test_*` with no parameters)");
+        println!("no tests found (a test is a function named `test_*` or `测试_*` with no parameters)");
         return Ok(());
     }
     let rust = xuan_core::codegen::emit_tests(&compiled.checked, &tests);

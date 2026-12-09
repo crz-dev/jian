@@ -1,0 +1,11 @@
+{
+  "id": "modify_region_report",
+  "title": "Fix the region totals",
+  "kind": "modify",
+  "suite": "feature",
+  "tags": ["struct", "maps"],
+  "spec": "The starting program groups sales by region and should print the summed amount per region in sorted region order: `east:55`, `north:30`, `west:72`. It currently overwrites each region's total with the last sale instead of adding to it. Fix the aggregation while keeping the struct, the fixed sale list and the sorted output.",
+  "expected_stdout": ["east:55", "north:30", "west:72"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

@@ -1,0 +1,23 @@
+导入 "model.xn"
+
+fn render(xs: [Item]) -> 串 {
+  let mut lines: [串] = []
+  let mut total = 0
+  逐 it 于 xs {
+    let lt = line_total(it)
+    total = total + lt
+    推(lines, it.name + " " + 转串(it.qty) + " " + 转串(lt))
+  }
+  推(lines, "total " + 转串(total))
+  合(lines, "\n")
+}
+
+fn write_report(xs: [Item], path: 串) -> 结果[整] {
+  写文件(path, render(xs) + "\n")?
+  好(0)
+}
+
+fn test_render() {
+  let xs = [Item{name:"a",region:"east",qty:2,price:3}]
+  断言(含(render(xs), "total 6"))
+}

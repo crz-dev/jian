@@ -1,0 +1,12 @@
+{
+  "id": "cli_report",
+  "title": "CLI flag report",
+  "kind": "implement",
+  "suite": "project",
+  "tags": ["io"],
+  "spec": "Parse the command-line arguments as `--name value` pairs (the program is run with `--region east --count 3`). Use the builtin 参数() to read the argument list and 转整 to parse the count. Print `region=<value>`, then `count=<n>`, then `total=<sum of 1..=n>` on separate lines. Assume the arguments are well formed.",
+  "expected_stdout": ["region=east", "count=3", "total=6"],
+  "args": ["--region", "east", "--count", "3"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}

@@ -1,0 +1,21 @@
+fn main() -> 结果[整] {
+  写文件("scores.txt", "ada 12\ngrace 7\nlin 20\n")?
+  let text = 读文件("scores.txt")?
+  let mut total = 0
+  let mut top = ""
+  let mut best = 0
+  逐 line 于 分行(修(text)) {
+    let parts = 分(line, " ")
+    let name = parts[0]
+    let score = 转整(parts[1])
+    total = total + score
+    if score > best {
+      best = score
+      top = name
+    }
+    印(name + "=" + 转串(score))
+  }
+  印("total=" + 转串(total))
+  印("top=" + top)
+  好(0)
+}

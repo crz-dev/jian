@@ -358,7 +358,7 @@ fn run_once(
                 task,
                 target,
                 &generation.code,
-                last_failure.as_deref().unwrap_or("unknown failure"),
+                &repair_failure(last_failure.as_deref().unwrap_or("unknown failure")),
                 opts.compact_prompt,
             );
         }
@@ -563,12 +563,26 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// Keep only the first error(s) from a failure: a full rustc dump is the most
+/// expensive part of a repair prompt and the later lines are rarely actionable.
+fn repair_failure(text: &str) -> String {
+    let head = text.lines().take(14).collect::<Vec<_>>().join("\n");
+    truncate(&head, 1100)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn task(id: &str, suite: &str, tags: &[&str]) -> Task {
-        Task {
+    #[test]
+    fn repair_failure_keeps_only_the_head() {
+        let text = (0..40).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let kept = repair_failure(&text);
+        assert!(kept.lines().count() <= 14);
+        assert!(kept.starts_with("line 0"));
+    }
+
+    fn task(id: &str, suite: &str, tags: &[&str]) -> Task {        Task {
             id: id.to_string(),
             title: id.to_string(),
             kind: "implement".to_string(),
@@ -583,6 +597,9 @@ mod tests {
             skeleton_zh: None,
             max_attempts: 1,
             timeout_ms: 1000,
+            args: Vec::new(),
+            stdin: None,
+            modules: Vec::new(),
         }
     }
 

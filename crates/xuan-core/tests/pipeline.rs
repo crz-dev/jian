@@ -39,6 +39,45 @@ fn full_width_punctuation_is_normalized() {
 }
 
 #[test]
+fn bare_return_and_angle_result_alias_run() {
+    let src = r#"
+fn f() -> Result<int> { return ok(1) }
+fn done() { 返 }
+fn main() { 返; }
+"#;
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("bare-return", &out.rust, &[], None);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}
+
+#[test]
+fn continue_and_break_synonyms_compile() {
+    compile("fn main() { 逐 i 于 0..3 { 若 i == 1 { 继 } 若 i == 2 { 停止 } 印 i } }").unwrap();
+}
+
+#[test]
+fn json_scalar_aliases_compile() {
+    let src = "fn main() { let j = 解包(解JSON(`{\"n\":1}`)); 印 JSON取整(JSON路径(j, \"n\")); 印 JSON取串(j, \"n\"); 印 JSON取整(j, \"n\"); }";
+    compile(src).unwrap();
+}
+
+#[test]
+fn raw_strings_keep_braces_and_backslashes() {
+    let src = "fn main() { print(`{\"a\":1}`); print(`C:\\tmp`); }";
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("raw-string", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "{\"a\":1}\nC:\\tmp\n"
+    );
+}
+
+#[test]
 fn inclusive_ranges_and_full_width_digits_work() {
     let src = "fn main() { let mut sum: int = 0; for i in １..=５ { sum = sum + i; } print(sum); }";
     let out = compile_to_rust(src).unwrap();
@@ -1288,6 +1327,7 @@ fn test_runner_reports_pass_and_fail_without_main() {
         &path,
         "fn test_add() { assert_eq(1 + 1, 2) }\n\
          fn test_hello() { assert(contains(\"hello\", \"ell\")) }\n\
+         fn 测试_two() { assert_eq(2 + 2, 4) }\n\
          fn test_bad() { assert_eq(1, 2) }\n",
     )
     .unwrap();
@@ -1296,7 +1336,7 @@ fn test_runner_reports_pass_and_fail_without_main() {
     assert!(xuan_core::compile_file(&path).is_err());
     let compiled = xuan_core::compile_for_tests(&path).unwrap();
     let tests = xuan_core::test_functions(&compiled.module);
-    assert_eq!(tests, vec!["test_add", "test_hello", "test_bad"]);
+    assert_eq!(tests, vec!["test_add", "test_hello", "测试_two", "test_bad"]);
 
     let rust = xuan_core::codegen::emit_tests(&compiled.checked, &tests);
     let run = run_generated("test-runner", &rust, &[], None);
@@ -1304,6 +1344,7 @@ fn test_runner_reports_pass_and_fail_without_main() {
     let stdout = String::from_utf8_lossy(&run.stdout);
     assert!(stdout.contains("ok test_add"), "{stdout}");
     assert!(stdout.contains("ok test_hello"), "{stdout}");
+    assert!(stdout.contains("ok 测试_two"), "{stdout}");
     assert!(stdout.contains("FAIL test_bad"), "{stdout}");
     let _ = std::fs::remove_dir_all(&dir);
 }

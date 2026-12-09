@@ -1,0 +1,28 @@
+导入 "model.xn"
+
+fn load(text: 串) -> 结果[[Item]] {
+  let data = 解包(解JSON(text))
+  let mut out: [Item] = []
+  let mut i = 0
+  while i < JSON长(data) {
+    let obj = JSON路径(data, "[" + 转串(i) + "]")
+    let it = Item{
+      name: JSON转串(JSON路径(obj, "name")),
+      region: JSON转串(JSON路径(obj, "region")),
+      qty: JSON转整(JSON路径(obj, "qty")),
+      price: JSON转整(JSON路径(obj, "price")),
+    }
+    推(out, it)
+    i = i + 1
+  }
+  好(out)
+}
+
+fn in_region(xs: [Item], region: 串) -> [Item] {
+  过滤(xs, 函(it: Item) { it.region == region })
+}
+
+fn test_load() {
+  let xs = 解包(load("[{{\"name\":\"a\",\"region\":\"east\",\"qty\":1,\"price\":2}}]"))
+  断言等(长(xs), 1)
+}

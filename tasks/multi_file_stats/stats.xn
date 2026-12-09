@@ -1,0 +1,17 @@
+fn total(xs: [int]) -> int {
+  let mut t = 0
+  for x in xs {
+    t = t + x
+  }
+  t
+}
+
+fn biggest(xs: [int]) -> int {
+  let mut m = xs[0]
+  for x in xs {
+    if x > m {
+      m = x
+    }
+  }
+  m
+}

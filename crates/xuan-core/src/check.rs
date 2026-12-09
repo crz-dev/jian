@@ -1394,6 +1394,36 @@ impl Checker {
         }
     }
 
+    /// Accept both `json_as_int(j)` and the convenient `json_as_int(j, path)`,
+    /// which is sugar for `json_as_int(json_path(j, path))`.
+    fn check_json_scalar_args(
+        &mut self,
+        expr: &Expr,
+        name: &str,
+        arg_types: &[Type],
+        args: &[Expr],
+    ) {
+        match arg_types.len() {
+            1 => {
+                if arg_types[0] != Type::Json {
+                    self.error(args[0].span, format!("`{name}` needs a `Json` value"));
+                }
+            }
+            2 => {
+                if arg_types[0] != Type::Json || arg_types[1] != Type::Str {
+                    self.error(
+                        args[0].span,
+                        format!("`{name}` needs a `Json` value and a `string` path"),
+                    );
+                }
+            }
+            _ => self.error(
+                expr.span,
+                format!("`{name}` takes a `Json` value and an optional `string` path"),
+            ),
+        }
+    }
+
     fn map_parts(&mut self, ty: &Type, span: Span, name: &str) -> (Type, Type) {
         match ty {
             Type::Map(key, value) => ((**key).clone(), (**value).clone()),
@@ -3145,31 +3175,19 @@ impl Checker {
                 Type::Json
             }
             "json_as_int" => {
-                self.expect_args(expr, name, &arg_types, 1);
-                if arg_types.len() == 1 && arg_types[0] != Type::Json {
-                    self.error(args[0].span, "`json_as_int` needs a `Json` number");
-                }
+                self.check_json_scalar_args(expr, name, &arg_types, args);
                 Type::Int
             }
             "json_as_float" => {
-                self.expect_args(expr, name, &arg_types, 1);
-                if arg_types.len() == 1 && arg_types[0] != Type::Json {
-                    self.error(args[0].span, "`json_as_float` needs a `Json` number");
-                }
+                self.check_json_scalar_args(expr, name, &arg_types, args);
                 Type::Float
             }
             "json_as_str" => {
-                self.expect_args(expr, name, &arg_types, 1);
-                if arg_types.len() == 1 && arg_types[0] != Type::Json {
-                    self.error(args[0].span, "`json_as_str` needs a `Json` string");
-                }
+                self.check_json_scalar_args(expr, name, &arg_types, args);
                 Type::Str
             }
             "json_as_bool" => {
-                self.expect_args(expr, name, &arg_types, 1);
-                if arg_types.len() == 1 && arg_types[0] != Type::Json {
-                    self.error(args[0].span, "`json_as_bool` needs a `Json` bool");
-                }
+                self.check_json_scalar_args(expr, name, &arg_types, args);
                 Type::Bool
             }
             "json_null" => {

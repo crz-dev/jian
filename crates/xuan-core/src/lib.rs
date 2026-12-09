@@ -174,7 +174,9 @@ pub fn test_functions(module: &Module) -> Vec<String> {
     module
         .fns
         .iter()
-        .filter(|f| f.name.starts_with("test_") && f.params.is_empty())
+        .filter(|f| {
+            (f.name.starts_with("test_") || f.name.starts_with("测试_")) && f.params.is_empty()
+        })
         .map(|f| f.name.clone())
         .collect()
 }

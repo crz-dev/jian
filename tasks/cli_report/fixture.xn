@@ -1,0 +1,22 @@
+fn main() {
+  let a = 参数()
+  let mut region = ""
+  let mut count = 0
+  let mut i = 0
+  while i < 长(a) {
+    if a[i] == "--region" {
+      region = a[i + 1]
+    }
+    if a[i] == "--count" {
+      count = 转整(a[i + 1])
+    }
+    i = i + 1
+  }
+  印("region=" + region)
+  印("count=" + 转串(count))
+  let mut total = 0
+  逐 n 于 1..=count {
+    total = total + n
+  }
+  印("total=" + 转串(total))
+}

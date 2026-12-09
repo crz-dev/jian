@@ -1,0 +1,15 @@
+构 Sale {
+  region: 串
+  amount: 整
+}
+
+fn main() {
+  let xs = [Sale{region:"west",amount:30}, Sale{region:"east",amount:20}, Sale{region:"north",amount:30}, Sale{region:"east",amount:35}, Sale{region:"west",amount:42}]
+  let mut m: {串:整} = {}
+  逐 s 于 xs {
+    置(m, s.region, 取值(m, s.region, 0) + s.amount)
+  }
+  逐 k 于 排序(键(m)) {
+    印(k + ":" + 转串(取值(m, k, 0)))
+  }
+}

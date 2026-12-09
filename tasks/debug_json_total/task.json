@@ -1,0 +1,11 @@
+{
+  "id": "debug_json_total",
+  "title": "Fix the JSON total",
+  "kind": "debug",
+  "suite": "feature",
+  "tags": ["json"],
+  "spec": "The starting program parses a JSON array of objects and should print the sum of every `qty` field, which is 10. It has an off-by-one bug that skips the last element. Fix it so it prints exactly 10 on one line.",
+  "expected_stdout": ["10"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}
