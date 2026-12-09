@@ -58,39 +58,44 @@ const TEMPLATE: &str = r####"
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0e0d0b">
-<meta name="description" content="Chinese Jian vs plain Rust across 24 tasks: 11.4% fewer tokens, 3.0x fewer output tokens, and 33.4% lower cost per success.">
-<title>Jian 简 · language benchmark</title>
+<meta name="theme-color" content="#101714">
+<meta name="description" content="Jian is a typed language for DeepSeek subagents: one file, readable Rust out. Across 24 tasks: 11.4% fewer tokens, 200% more output from Rust, and 33.4% lower cost per success.">
+<title>Jian 简 · the language for DeepSeek subagents</title>
 <link rel="icon" id="favicon" href="data:,">
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0e0d0b;
-    --bg-2: #13120f;
-    --panel: #171611;
-    --panel-2: #1b1a14;
-    --ink: #f1ece1;
-    --ink-2: #d8d2c4;
-    --muted: #a49d8f;
-    --faint: #8b8477;
-    --rule: rgba(241, 236, 225, 0.12);
-    --rule-strong: rgba(241, 236, 225, 0.23);
-    --cinnabar: #d8654f;
-    --cinnabar-soft: #f28a72;
-    --blue: #7a9df5;
-    --blue-soft: #a8bdff;
-    --ochre: #c9a15a;
-    --graphite: #979184;
-    --pine: #82c3a3;
-    --warn: #ef8268;
-    --code-bg: #090908;
-    --code-ink: #e8e4da;
+    --bg: #101714;
+    --bg-2: #141c18;
+    --panel: #192720;
+    --panel-2: #1f3027;
+    --ink: #D9E8DC;
+    --ink-2: #C6D8CC;
+    --muted: #9DB3A5;
+    --faint: #7E9586;
+    --rule: rgba(217, 232, 220, 0.12);
+    --rule-strong: rgba(217, 232, 220, 0.23);
+    --cinnabar: #65B891;
+    --cinnabar-soft: #8FD8B8;
+    --accent: #65B891;
+    --accent-soft: #8FD8B8;
+    --secondary: #284B3B;
+    --surface: #192720;
+    --on-accent: #101714;
+    --blue: #A7D8C2;
+    --blue-soft: #C6E9D8;
+    --ochre: #4F8A6D;
+    --graphite: #7E9586;
+    --pine: #65B891;
+    --warn: #C6D8CC;
+    --code-bg: #0B120F;
+    --code-ink: #D9E8DC;
     --radius: 4px;
     --maxw: 1180px;
     --ease: cubic-bezier(.22, 1, .36, 1);
     --ease-out: cubic-bezier(.16, 1, .3, 1);
-    --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
-    --display: "Iowan Old Style", "Palatino Linotype", "Palatino", "Book Antiqua", "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, "SimSun", serif;
+    --sans: "Segoe UI Variable Text", "Segoe UI", "Bahnschrift", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    --display: "Segoe UI Variable Display", "Bahnschrift", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
     --mono: "Cascadia Code", "Cascadia Mono", "Sarasa Mono SC", "Microsoft YaHei UI", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   }
   * { box-sizing: border-box; }
@@ -111,9 +116,9 @@ const TEMPLATE: &str = r####"
     z-index: -2;
     pointer-events: none;
     background:
-      radial-gradient(820px 620px at 82% -8%, rgba(63, 101, 196, 0.18), transparent 68%),
-      radial-gradient(680px 540px at -8% 12%, rgba(210, 88, 67, 0.10), transparent 70%),
-      linear-gradient(180deg, #0e0d0b 0%, #100f0c 56%, #0e0d0b 100%);
+      radial-gradient(820px 620px at 82% -8%, rgba(101, 184, 145, 0.12), transparent 68%),
+      radial-gradient(680px 540px at -8% 12%, rgba(101, 184, 145, 0.08), transparent 70%),
+      linear-gradient(180deg, #101714 0%, #101714 56%, #101714 100%);
   }
   .page-texture {
     position: fixed;
@@ -122,13 +127,13 @@ const TEMPLATE: &str = r####"
     pointer-events: none;
     opacity: .5;
     background-image:
-      radial-gradient(rgba(241, 236, 225, .12) .6px, transparent .6px),
-      linear-gradient(rgba(241, 236, 225, .025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(241, 236, 225, .025) 1px, transparent 1px);
+      radial-gradient(rgba(217, 232, 220, .12) .6px, transparent .6px),
+      linear-gradient(rgba(217, 232, 220, .025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(217, 232, 220, .025) 1px, transparent 1px);
     background-size: 28px 28px, 112px 112px, 112px 112px;
     mask-image: radial-gradient(120% 82% at 50% 0%, #000 0 52%, transparent 92%);
   }
-  ::selection { background: var(--cinnabar); color: #fff; }
+  ::selection { background: var(--cinnabar); color: #101714; }
   a { color: var(--blue-soft); text-underline-offset: 3px; }
   a:hover { color: var(--ink); }
   button { font: inherit; }
@@ -162,7 +167,7 @@ const TEMPLATE: &str = r####"
     transition: background .35s, border-color .35s, backdrop-filter .35s;
   }
   .topbar.scrolled {
-    background: rgba(14, 13, 11, .86);
+    background: rgba(16, 23, 20, .86);
     border-bottom-color: var(--rule);
     backdrop-filter: blur(18px) saturate(140%);
   }
@@ -172,7 +177,7 @@ const TEMPLATE: &str = r####"
     border: 1px solid var(--cinnabar); color: var(--cinnabar-soft); border-radius: 2px;
     font: 500 16px/1 "Microsoft YaHei UI", var(--sans);
   }
-  .brand-word { font: 400 21px/1 var(--display); letter-spacing: -.015em; }
+  .brand-word { font: 500 21px/1 var(--display); letter-spacing: -.02em; }
   .nav { display: flex; align-items: center; gap: 26px; margin-left: auto; }
   .nav a {
     position: relative; padding: 9px 0; color: var(--muted); text-decoration: none;
@@ -193,27 +198,168 @@ const TEMPLATE: &str = r####"
     color: var(--muted); background: transparent;
     transition: color .18s, border-color .18s, background .18s;
   }
-  .icon-btn:hover { color: var(--ink); border-color: var(--rule-strong); background: rgba(241, 236, 225, .04); }
-  .icon-btn[aria-pressed="true"] { color: var(--cinnabar-soft); border-color: rgba(210, 88, 67, .55); }
+  .icon-btn:hover { color: var(--ink); border-color: var(--rule-strong); background: rgba(217, 232, 220, .04); }
+  .icon-btn[aria-pressed="true"] { color: var(--cinnabar-soft); border-color: rgba(101, 184, 145, .55); }
+  #amb-toggle:disabled { opacity: .35; cursor: not-allowed; }
+  #amb-toggle[aria-pressed="true"] { color: var(--accent); border-color: rgba(101, 184, 145, .55); background: rgba(101, 184, 145, .06); }
+  #amb-toggle[aria-pressed="true"] svg { animation: padPulse 3.2s ease-in-out infinite; }
+  #amb-toggle[data-pending="true"] { border-style: dashed; }
+  @keyframes padPulse { 50% { opacity: .55; } }
   .repo {
     display: inline-flex; align-items: center; gap: 7px; padding: 8px 10px;
     border: 1px solid var(--rule-strong); border-radius: 2px;
     color: var(--ink); text-decoration: none; font: 600 11px/1 var(--mono);
     transition: border-color .18s, background .18s;
   }
-  .repo:hover { border-color: var(--ink); background: rgba(241, 236, 225, .05); }
+  .repo:hover { border-color: var(--ink); background: rgba(217, 232, 220, .05); }
   .menu-btn { display: none; }
   .mobile-nav { display: none; }
 
+  .lang-gate {
+    position: fixed; inset: 0; z-index: 300; display: none; place-items: center;
+    padding: clamp(20px, 5vw, 56px); overflow: auto;
+    background:
+      radial-gradient(760px 560px at 78% 8%, rgba(101, 184, 145, .14), transparent 70%),
+      radial-gradient(640px 520px at 6% 92%, rgba(40, 75, 59, .4), transparent 72%),
+      #0b120f;
+  }
+  .lang-gate.on { display: grid; animation: gateIn .32s var(--ease-out) both; }
+  .lang-gate.closing { animation: gateOut .28s var(--ease) forwards; pointer-events: none; }
+  html.gate-open, html.gate-open body { overflow: hidden; }
+  .lang-panel { position: relative; width: min(860px, 100%); border-top: 1px solid var(--rule-strong); padding-top: 28px; }
+  .lang-close { position: absolute; right: 0; top: 0; }
+  .lang-mark {
+    display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 20px;
+    border: 1px solid var(--accent); border-radius: 50%; color: var(--accent);
+  }
+  .lang-panel .kicker { margin-bottom: 12px; }
+  .lang-panel h1 {
+    margin: 0; font: 600 clamp(34px, 5vw, 56px)/1 var(--display);
+    letter-spacing: -.045em; text-wrap: balance;
+  }
+  .lang-sub { max-width: 520px; margin: 14px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+  .lang-options {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 1px;
+    margin-top: 32px; border: 1px solid var(--rule); background: var(--rule);
+  }
+  .lang-option {
+    display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; align-items: baseline;
+    padding: 20px 18px; text-align: left; cursor: pointer; border: 0; border-radius: 0;
+    color: var(--ink); background: var(--panel); transition: background .2s, color .2s;
+  }
+  .lang-option:hover, .lang-option:focus-visible { background: var(--panel-2); }
+  .lang-option[aria-current="true"] { background: rgba(101, 184, 145, .07); box-shadow: inset 2px 0 0 var(--accent); }
+  .lang-option .lang-code { color: var(--accent); font: 600 10px/1 var(--mono); letter-spacing: .12em; }
+  .lang-option b { font: 600 20px/1.1 var(--display); letter-spacing: -.02em; }
+  .lang-option small { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .lang-hint { margin: 18px 0 0; color: var(--faint); font: 600 9.5px/1.4 var(--mono); }
+  .lang-btn { width: auto; padding: 0 8px; gap: 6px; }
+  .lang-code { font: 600 9.5px/1 var(--mono); letter-spacing: .08em; }
+
+  .intro {
+    position: relative; min-height: 100svh; display: grid; place-items: center;
+    padding: 116px 24px 96px; overflow: clip; border-bottom: 1px solid var(--rule);
+    background: radial-gradient(720px 520px at 50% 42%, rgba(101, 184, 145, .13), transparent 72%);
+  }
+  .intro-ghost {
+    position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+    color: transparent; -webkit-text-stroke: 1px rgba(217, 232, 220, .075);
+    font: 600 46vw/1 var(--display); letter-spacing: -.08em;
+    pointer-events: none; user-select: none;
+  }
+  .intro-inner {
+    position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center;
+    text-align: center; max-width: 980px; opacity: 0; transform: translateY(18px);
+  }
+  html.intro-ready .intro-inner { opacity: 1; transform: none; transition: opacity .8s .1s var(--ease), transform .8s .1s var(--ease); }
+  .intro-status {
+    display: inline-flex; align-items: center; gap: 8px; margin: 0 0 26px;
+    color: var(--accent); font: 600 9.5px/1 var(--mono); letter-spacing: .13em; text-transform: uppercase;
+  }
+  .intro-status i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(101, 184, 145, .12); }
+  .intro-status span { color: var(--faint); letter-spacing: .06em; text-transform: none; }
+  .intro-mark { position: relative; width: clamp(160px, 19vw, 220px); aspect-ratio: 1; display: grid; place-items: center; margin-bottom: 32px; }
+  .intro-ring { position: absolute; inset: 4%; border: 1px solid rgba(101, 184, 145, .32); border-radius: 50%; opacity: 0; transform: scale(.82); }
+  html.intro-ready .intro-ring { animation: introRing 1.2s .12s var(--ease-out) both; }
+  .intro-seal {
+    width: 72%; height: 72%; object-fit: contain; opacity: 0; transform: scale(.82) rotate(-7deg);
+    filter: drop-shadow(0 0 46px rgba(101, 184, 145, .22));
+  }
+  html.intro-ready .intro-seal { animation: introSeal 1.05s .22s var(--ease-out) both; }
+  .intro-eyebrow { margin: 0 0 18px; }
+  .intro h1 {
+    margin: 0; max-width: 1000px; font: 600 clamp(44px, 6.6vw, 88px)/.96 var(--display);
+    letter-spacing: -.065em; text-wrap: balance;
+  }
+  .intro-accent { color: var(--accent); }
+  .intro-sub { max-width: 650px; margin: 24px 0 0; color: var(--muted); font-size: clamp(15px, 1.5vw, 18px); line-height: 1.65; }
+  .intro-stats { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 30px; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
+  .intro-stats div { padding: 13px 22px; border-left: 1px solid var(--rule); }
+  .intro-stats div:first-child { border-left: 0; }
+  .intro-stats b { display: block; color: var(--ink); font: 600 28px/1 var(--display); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .intro-stats span { display: block; margin-top: 7px; color: var(--faint); font: 600 9px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .intro-badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 24px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px;
+    border: 1px solid var(--rule); border-radius: 2px; color: var(--muted);
+    background: rgba(25, 39, 32, .55); font: 600 9.5px/1 var(--mono); letter-spacing: .04em;
+  }
+  .badge .i { width: 13px; height: 13px; color: var(--accent); }
+  .intro-cue {
+    display: inline-flex; align-items: center; gap: 12px; margin-top: 38px;
+    color: var(--faint); text-decoration: none; font: 600 9.5px/1 var(--mono);
+    letter-spacing: .14em; text-transform: uppercase;
+  }
+  .intro-cue i { position: relative; width: 1px; height: 38px; background: var(--rule-strong); overflow: hidden; }
+  .intro-cue i::after { content: ""; position: absolute; left: 0; top: -40%; width: 1px; height: 40%; background: var(--accent); animation: scrollLine 2.1s ease-in-out infinite; }
+  .intro-cue:hover { color: var(--ink); }
+  html.intro-ready .intro-eyebrow, html.intro-ready .intro h1,
+  html.intro-ready .intro-sub, html.intro-ready .intro-stats,
+  html.intro-ready .intro-badges, html.intro-ready .intro-cue {
+    animation: riseIn .75s var(--ease-out) both;
+  }
+  html.intro-ready .intro-eyebrow { animation-delay: .34s; }
+  html.intro-ready .intro h1 { animation-delay: .42s; }
+  html.intro-ready .intro-sub { animation-delay: .52s; }
+  html.intro-ready .intro-stats { animation-delay: .62s; }
+  html.intro-ready .intro-badges { animation-delay: .7s; }
+  html.intro-ready .intro-cue { animation-delay: .8s; }
+
+  @keyframes gateIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes gateOut { to { opacity: 0; visibility: hidden; } }
+  @keyframes introRing { to { opacity: 1; transform: scale(1); } }
+  @keyframes introSeal { to { opacity: 1; transform: none; } }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+
+  .hero-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .deepseek-strip {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 28px; align-items: center;
+    margin-top: 42px; padding: 24px 0;
+    border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule);
+  }
+  .ds-icon {
+    display: grid; place-items: center; width: 52px; height: 52px;
+    border: 1px solid rgba(101, 184, 145, .35); border-radius: 2px;
+    color: var(--accent); background: rgba(101, 184, 145, .06);
+  }
+  .ds-icon .i { width: 26px; height: 26px; }
+  .ds-copy h3 { margin: 2px 0 8px; font: 600 24px/1.1 var(--display); letter-spacing: -.025em; }
+  .ds-copy p { margin: 0; max-width: 640px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .ds-facts { display: flex; flex-wrap: wrap; gap: 24px; }
+  .ds-facts div { min-width: 92px; }
+  .ds-facts b { display: block; color: var(--ink); font: 600 21px/1 var(--display); letter-spacing: -.03em; }
+  .ds-facts span { display: block; margin-top: 6px; color: var(--faint); font: 600 8.5px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+
+
   .hero {
-    position: relative; min-height: 92svh; padding: 132px 0 92px;
+    position: relative; min-height: 0; padding: 104px 0 72px;
     display: flex; flex-direction: column; justify-content: center;
     overflow: clip; border-bottom: 1px solid var(--rule);
   }
   .hero-ghost {
     position: absolute; right: 4vw; top: 15vh; z-index: 0; pointer-events: none;
-    color: transparent; -webkit-text-stroke: 1px rgba(241, 236, 225, .075);
-    font: 500 34vw/1 var(--display); letter-spacing: -.08em;
+    color: transparent; -webkit-text-stroke: 1px rgba(217, 232, 220, .075);
+    font: 600 34vw/1 var(--display); letter-spacing: -.08em;
   }
   .hero-grid {
     position: relative; z-index: 1;
@@ -226,17 +372,19 @@ const TEMPLATE: &str = r####"
     color: var(--muted); font: 600 10.5px/1.3 var(--mono);
     letter-spacing: .14em; text-transform: uppercase;
   }
-  .eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cinnabar); box-shadow: 0 0 0 3px rgba(210, 88, 67, .13); }
+  .eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cinnabar); box-shadow: 0 0 0 3px rgba(101, 184, 145, .13); }
   .eyebrow-dim { color: var(--faint); letter-spacing: .08em; }
   .hero h1 {
     margin: 24px 0 0; max-width: 720px;
-    font: 400 clamp(44px, 4.9vw, 72px)/.98 var(--display);
+    font: 600 clamp(38px, 4.2vw, 64px)/.98 var(--display);
     letter-spacing: -.045em; text-wrap: balance;
   }
   .hero h1 .line { display: block; overflow: hidden; padding-bottom: .09em; margin-bottom: -.09em; }
   .hero h1 .line > span { display: block; animation: lineUp .8s var(--ease-out) both; }
   .hero h1 .line:nth-child(2) > span { animation-delay: .11s; }
-  .hero h1 em { font-style: italic; color: var(--cinnabar-soft); }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  html[lang="es"] .hero h1 { font-size: clamp(34px, 3.2vw, 48px); }
+  html[lang="fr"] .hero h1 { font-size: clamp(36px, 3.6vw, 54px); }
   .lede {
     max-width: 600px; margin: 26px 0 0; color: var(--muted);
     font-size: clamp(15px, 1.35vw, 17.5px); line-height: 1.68;
@@ -248,7 +396,7 @@ const TEMPLATE: &str = r####"
   .ledger div { padding: 14px 15px 14px 0; border-right: 1px solid var(--rule); min-width: 0; }
   .ledger div:last-child { border-right: 0; padding-right: 0; }
   .ledger b {
-    display: block; font: 500 clamp(24px, 2.5vw, 32px)/1 var(--display);
+    display: block; font: 600 clamp(24px, 2.5vw, 32px)/1 var(--display);
     letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .ledger span {
@@ -256,7 +404,8 @@ const TEMPLATE: &str = r####"
     font: 600 9.5px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase;
   }
   .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-  .hero-meta { margin: 20px 0 0; color: var(--faint); font: 600 10px/1.4 var(--mono); letter-spacing: .04em; }
+  .hero-meta { display: flex; align-items: center; gap: 7px; margin: 20px 0 0; color: var(--faint); font: 600 10px/1.4 var(--mono); letter-spacing: .04em; }
+  .hero-meta .i { color: var(--accent); width: 15px; height: 15px; }
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     padding: 11px 15px; border: 1px solid var(--rule-strong); border-radius: 2px;
@@ -264,29 +413,33 @@ const TEMPLATE: &str = r####"
     font: 600 12px/1 var(--sans); cursor: pointer;
     transition: color .18s, border-color .18s, background .18s, transform .18s;
   }
-  .btn:hover { border-color: var(--ink); background: rgba(241, 236, 225, .05); transform: translateY(-1px); }
+  .btn:hover { border-color: var(--ink); background: rgba(217, 232, 220, .05); transform: translateY(-1px); }
   .btn-primary { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-  .btn-primary:hover { background: var(--cinnabar); border-color: var(--cinnabar); color: #fff; }
+  .btn-primary:hover { background: var(--cinnabar-soft); border-color: var(--cinnabar-soft); color: #101714; }
 
   .specimen {
     position: relative; margin: 0; min-width: 0;
     background: var(--code-bg); border: 1px solid var(--rule-strong); border-radius: 3px;
-    transform: rotate(.45deg); box-shadow: 0 34px 90px rgba(0, 0, 0, .42);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
     animation: specimenIn .9s .2s var(--ease-out) both;
   }
   .specimen figcaption {
     display: flex; justify-content: space-between; gap: 12px; padding: 11px 78px 11px 16px;
-    border-bottom: 1px solid rgba(232, 228, 218, .13);
-    color: #a39c8d; font: 600 9.5px/1.2 var(--mono); letter-spacing: .09em; text-transform: uppercase;
+    border-bottom: 1px solid rgba(217, 232, 220, .13);
+    color: #8FA99A; font: 600 9.5px/1.2 var(--mono); letter-spacing: .09em; text-transform: uppercase;
   }
-  .specimen figcaption span:first-child { color: var(--cinnabar-soft); }
+  .specimen figcaption span:nth-child(2) { color: var(--ink-2); }
+  .code-dots { display: flex; gap: 4px; align-items: center; }
+  .code-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: .9; }
+  .code-dots i:nth-child(2) { background: var(--secondary, #284B3B); opacity: 1; }
+  .code-dots i:nth-child(3) { background: var(--faint); opacity: .7; }
   .spec-code {
     margin: 0; padding: 16px 18px; max-height: 250px; overflow: auto;
     color: var(--code-ink); font: 500 11.5px/1.72 var(--mono); tab-size: 2;
   }
   .spec-foot {
     display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px;
-    border-top: 1px solid rgba(232, 228, 218, .13);
+    border-top: 1px solid rgba(217, 232, 220, .13);
     color: var(--pine); font: 600 9.5px/1.2 var(--mono);
   }
   .seal {
@@ -320,13 +473,13 @@ const TEMPLATE: &str = r####"
   .kicker span { color: var(--cinnabar-soft); }
   .section h2 {
     margin: 0; max-width: 820px;
-    font: 400 clamp(32px, 4.4vw, 50px)/1.04 var(--display);
+    font: 600 clamp(32px, 4.4vw, 50px)/1.04 var(--display);
     letter-spacing: -.035em; text-wrap: balance;
   }
   .section-note { margin: 0 0 4px; color: var(--muted); font-size: 13px; line-height: 1.62; }
   .panel { position: relative; min-width: 0; padding: 26px 0 0; border-top: 1px solid var(--rule-strong); background: transparent; }
   .panel-kicker { margin: 0 0 9px; color: var(--faint); font: 600 10px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
-  .panel h3 { margin: 0; font: 400 25px/1.08 var(--display); letter-spacing: -.022em; text-wrap: balance; }
+  .panel h3 { margin: 0; font: 600 25px/1.08 var(--display); letter-spacing: -.022em; text-wrap: balance; }
   .panel p { color: var(--muted); font-size: 13.5px; line-height: 1.64; }
   .panel p strong { color: var(--ink); font-weight: 650; }
   .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 22px; flex-wrap: wrap; }
@@ -347,11 +500,11 @@ const TEMPLATE: &str = r####"
   .kpi-k { color: var(--faint); font: 600 10px/1.35 var(--mono); letter-spacing: .09em; text-transform: uppercase; }
   .kpi-value {
     display: block; margin-top: 12px; color: var(--ink);
-    font: 500 clamp(29px, 3vw, 37px)/1 var(--display);
+    font: 600 clamp(29px, 3vw, 37px)/1 var(--display);
     letter-spacing: -.035em; font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .kpi-value.good { color: var(--ink); }
-  .kpi-value.bad { color: var(--cinnabar-soft); }
+  .kpi-value.bad { color: var(--warn); }
   .kpi-value.gray { color: var(--graphite); }
   .kpi-s { margin-top: 9px; color: var(--muted); font-size: 11.5px; line-height: 1.42; }
   .kpi-s b { color: var(--ink); font-weight: 650; }
@@ -365,7 +518,7 @@ const TEMPLATE: &str = r####"
   .duo-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 118px; gap: 14px; align-items: center; }
   .duo-label { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 600 10.5px/1 var(--mono); }
   .duo-label i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
-  .duo-track { height: 8px; border-radius: 2px; background: rgba(241, 236, 225, .07); overflow: hidden; }
+  .duo-track { height: 8px; border-radius: 2px; background: rgba(217, 232, 220, .07); overflow: hidden; }
   .duo-fill {
     height: 100%; border-radius: 2px; background: var(--c);
     transform: scaleX(0); transform-origin: left;
@@ -394,19 +547,19 @@ const TEMPLATE: &str = r####"
     transition: color .2s, background .2s;
   }
   .surface-tab:last-child { border-right: 0; padding-right: 0; }
-  .surface-tab:hover { background: rgba(241, 236, 225, .028); color: var(--ink); }
+  .surface-tab:hover { background: rgba(217, 232, 220, .028); color: var(--ink); }
   .surface-tab[aria-selected="true"] { color: var(--ink); }
   .surface-tab[aria-selected="true"]::before {
     content: ""; position: absolute; top: -1px; left: 0; right: 19px; height: 2px; background: var(--c);
   }
   .surface-tab .num { color: var(--c); font: 600 10px/1 var(--mono); letter-spacing: .1em; }
-  .surface-tab strong { display: block; margin: 10px 0 5px; font: 400 22px/1 var(--display); letter-spacing: -.02em; }
+  .surface-tab strong { display: block; margin: 10px 0 5px; font: 600 22px/1 var(--display); letter-spacing: -.02em; }
   .surface-tab .role { display: block; color: var(--faint); font: 600 9.5px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
   .surface-tab small { display: block; margin-top: 9px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 
   .surfaces-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .65fr); gap: 40px; align-items: start; }
   .surface-why { position: sticky; top: 96px; min-width: 0; padding-top: 26px; border-top: 1px solid var(--rule-strong); }
-  .surface-why h3 { margin: 0; font: 400 27px/1.05 var(--display); letter-spacing: -.02em; }
+  .surface-why h3 { margin: 0; font: 600 27px/1.05 var(--display); letter-spacing: -.02em; }
   .surface-why h3 .role { display: block; margin-top: 6px; color: var(--faint); font: 600 9.5px/1.3 var(--mono); letter-spacing: .09em; text-transform: uppercase; }
   .surface-why p { color: var(--muted); font-size: 13px; line-height: 1.6; }
   .diff-label { margin: 20px 0 8px; color: var(--faint); font: 600 9.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
@@ -414,7 +567,7 @@ const TEMPLATE: &str = r####"
   .diff-chip {
     display: inline-flex; align-items: center; gap: 7px; padding: 6px 8px;
     border: 1px solid var(--rule); border-radius: 2px; color: var(--muted);
-    background: rgba(241, 236, 225, .025); font: 600 10px/1 var(--mono);
+    background: rgba(217, 232, 220, .025); font: 600 10px/1 var(--mono);
   }
   .diff-chip b { color: var(--ink); font-weight: 700; }
   .diff-chip i { color: var(--faint); font-style: normal; }
@@ -427,47 +580,47 @@ const TEMPLATE: &str = r####"
     padding: 0; overflow: hidden; border: 1px solid var(--rule-strong); border-radius: 3px;
     background: var(--code-bg);
   }
-  .code-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid rgba(232, 228, 218, .12); background: rgba(255, 255, 255, .018); }
+  .code-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid rgba(217, 232, 220, .12); background: rgba(255, 255, 255, .018); }
   .code-file { display: flex; align-items: center; gap: 8px; color: var(--code-ink); font: 600 10.5px/1 var(--mono); }
   .code-file i { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--cinnabar)); flex: 0 0 auto; }
-  .code-role { margin-left: auto; color: #8f8879; font: 600 9.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .code-role { margin-left: auto; color: #7E9586; font: 600 9.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
   .code-actions { display: flex; align-items: center; gap: 8px; }
   .ghost-btn {
     display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
-    border: 1px solid rgba(232, 228, 218, .18); border-radius: 2px; color: #c9c2b4;
+    border: 1px solid rgba(217, 232, 220, .18); border-radius: 2px; color: #C6D8CC;
     background: transparent; padding: 6px 9px; font: 600 9.5px/1 var(--mono);
     transition: color .18s, border-color .18s, background .18s;
   }
-  .ghost-btn:hover { color: var(--ink); border-color: rgba(232, 228, 218, .4); background: rgba(255, 255, 255, .04); }
-  .ghost-btn.copied { color: var(--pine); border-color: rgba(130, 195, 163, .45); }
+  .ghost-btn:hover { color: var(--ink); border-color: rgba(217, 232, 220, .4); background: rgba(255, 255, 255, .04); }
+  .ghost-btn.copied { color: var(--pine); border-color: rgba(101, 184, 145, .45); }
   .code {
     margin: 0; padding: 22px 20px; overflow: auto; max-height: 520px;
     background: var(--code-bg); color: var(--code-ink);
     font: 500 12.5px/1.75 var(--mono); tab-size: 2;
   }
-  .code .kw, .spec-code .kw { color: #e06a55; }
-  .code .ty, .spec-code .ty { color: #8fb0e8; }
-  .code .str, .spec-code .str { color: #c9b98a; }
-  .code .num, .spec-code .num { color: #d8d2c4; }
-  .code .com, .spec-code .com { color: #837c6e; font-style: italic; }
-  .code .fn, .spec-code .fn { color: #e8e4da; }
-  .runbar { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid rgba(232, 228, 218, .12); }
+  .code .kw, .spec-code .kw { color: #65B891; }
+  .code .ty, .spec-code .ty { color: #A7D8C2; }
+  .code .str, .spec-code .str { color: #C6D8CC; }
+  .code .num, .spec-code .num { color: #D9E8DC; }
+  .code .com, .spec-code .com { color: #758B7C; font-style: italic; }
+  .code .fn, .spec-code .fn { color: #D9E8DC; }
+  .runbar { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid rgba(217, 232, 220, .12); }
   .run-btn {
     display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
     border: 0; border-radius: 2px; padding: 8px 10px;
-    color: #fff; background: var(--cinnabar); font: 600 9.5px/1 var(--mono);
+    color: #101714; background: var(--cinnabar); font: 600 9.5px/1 var(--mono);
     transition: background .18s, transform .18s;
   }
   .run-btn:hover { background: var(--cinnabar-soft); transform: translateY(-1px); }
-  .run-note { color: #8f8879; font: 600 9.5px/1.3 var(--mono); }
+  .run-note { color: #7E9586; font: 600 9.5px/1.3 var(--mono); }
   .sample-output {
     margin: 0; padding: 0 16px; max-height: 0; overflow: hidden;
-    border-top: 0 solid rgba(232, 228, 218, .12); background: #080807;
+    border-top: 0 solid rgba(217, 232, 220, .12); background: #0B120F;
     color: var(--pine); font: 500 11.5px/1.75 var(--mono);
     transition: max-height .45s var(--ease), padding .45s var(--ease), border-top-width .45s;
   }
   .sample-output.on { max-height: 180px; padding: 13px 16px; border-top-width: 1px; }
-  .sample-output .dim { color: #8f8879; }
+  .sample-output .dim { color: #7E9586; }
   .sample-output .out { color: var(--ink); }
 
   .bench-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .65fr); gap: 48px; align-items: start; }
@@ -484,15 +637,15 @@ const TEMPLATE: &str = r####"
   .bars { display: grid; gap: 8px; margin-top: 22px; }
   .bar-row {
     display: grid; grid-template-columns: 150px minmax(0, 1fr) 112px; gap: 12px; align-items: center;
-    padding: 7px 0; border-bottom: 1px solid rgba(241, 236, 225, .07);
+    padding: 7px 0; border-bottom: 1px solid rgba(217, 232, 220, .07);
     transition: background .18s;
   }
-  .bar-row:hover { background: rgba(241, 236, 225, .025); }
+  .bar-row:hover { background: rgba(217, 232, 220, .025); }
   .bar-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .bar-label i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
   .bar-label b { font-size: 12px; font-weight: 650; white-space: nowrap; }
   .bar-label small { color: var(--faint); font: 600 9.5px/1 var(--mono); white-space: nowrap; }
-  .bar-track { position: relative; height: 16px; border-radius: 2px; background: rgba(241, 236, 225, .06); }
+  .bar-track { position: relative; height: 16px; border-radius: 2px; background: rgba(217, 232, 220, .06); }
   .bar-track .mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--rule-strong); z-index: 2; }
   .bar-fill {
     position: absolute; top: 3px; bottom: 3px; border-radius: 2px; background: var(--c);
@@ -506,7 +659,7 @@ const TEMPLATE: &str = r####"
   .bar-value b { display: block; color: var(--ink); font-weight: 700; }
   .bar-value small { display: block; margin-top: 4px; color: var(--faint); font-size: 9.5px; }
   .bar-value.good b { color: var(--pine); }
-  .bar-value.bad b { color: var(--cinnabar-soft); }
+  .bar-value.bad b { color: var(--warn); }
   .bar-axis { display: flex; justify-content: space-between; margin: 9px 124px 0 162px; color: var(--faint); font: 600 9.5px/1 var(--mono); }
   .chart-note { margin: 16px 0 0 !important; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 11px !important; }
   .chart-note b { color: var(--ink); font-weight: 650; }
@@ -516,7 +669,7 @@ const TEMPLATE: &str = r####"
     padding: 16px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
   }
   .output-callout b {
-    font: 500 clamp(38px, 4.3vw, 54px)/1 var(--display);
+    font: 600 clamp(38px, 4.3vw, 54px)/1 var(--display);
     color: var(--cinnabar-soft); letter-spacing: -.04em; font-variant-numeric: tabular-nums;
   }
   .output-callout span { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
@@ -525,8 +678,8 @@ const TEMPLATE: &str = r####"
   .anatomy-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) 126px; gap: 12px; align-items: center; }
   .anatomy-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font: 600 10px/1 var(--mono); }
   .anatomy-label i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
-  .anatomy-track { height: 10px; display: flex; border-radius: 2px; overflow: hidden; background: rgba(241, 236, 225, .06); }
-  .anatomy-in { height: 100%; background: #5a554b; transform-origin: left; transform: scaleX(0); transition: transform .7s var(--ease-out); }
+  .anatomy-track { height: 10px; display: flex; border-radius: 2px; overflow: hidden; background: rgba(217, 232, 220, .06); }
+  .anatomy-in { height: 100%; background: #3D6B55; transform-origin: left; transform: scaleX(0); transition: transform .7s var(--ease-out); }
   .anatomy-out { height: 100%; background: var(--cinnabar); transform-origin: left; transform: scaleX(0); transition: transform .7s var(--ease-out) .08s; }
   .reveal.in .anatomy-in, .reveal.in .anatomy-out { transform: scaleX(1); }
   .anatomy-total { text-align: right; color: var(--muted); font: 600 10px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
@@ -557,7 +710,7 @@ const TEMPLATE: &str = r####"
   th small { display: block; margin-top: 3px; color: var(--faint); font: 600 9px/1 var(--mono); letter-spacing: .03em; text-transform: none; }
   td { color: var(--muted); font: 500 10.5px/1.25 var(--mono); }
   td b { color: var(--ink); font-weight: 650; }
-  tbody tr:hover td { background: rgba(241, 236, 225, .025); }
+  tbody tr:hover td { background: rgba(217, 232, 220, .025); }
   .task-cell { display: flex; flex-direction: column; gap: 2px; }
   .task-cell b { color: var(--ink); font-weight: 650; font-size: 11px; }
   .task-cell small { color: var(--faint); font: 600 9px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
@@ -569,7 +722,7 @@ const TEMPLATE: &str = r####"
   .delta { font-weight: 700; }
   .delta small { display: block; margin-top: 3px; color: var(--faint); font: 500 9px/1 var(--mono); }
   .delta.good { color: var(--pine); }
-  .delta.bad { color: var(--cinnabar-soft); }
+  .delta.bad { color: var(--warn); }
   .delta.flat { color: var(--faint); }
 
   .evidence-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 48px; align-items: start; }
@@ -581,7 +734,7 @@ const TEMPLATE: &str = r####"
   .task-name { min-width: 0; }
   .task-name b { display: block; color: var(--ink); font-size: 11.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .task-name small { display: block; margin-top: 3px; color: var(--faint); font: 600 9.5px/1.3 var(--mono); letter-spacing: .04em; }
-  .task-track { height: 8px; border-radius: 2px; background: rgba(241, 236, 225, .06); overflow: hidden; }
+  .task-track { height: 8px; border-radius: 2px; background: rgba(217, 232, 220, .06); overflow: hidden; }
   .task-fill {
     display: block; height: 100%; border-radius: 2px; background: var(--c);
     transform: scaleX(0); transform-origin: left; transition: transform .7s var(--ease-out);
@@ -589,7 +742,7 @@ const TEMPLATE: &str = r####"
   .reveal.in .task-fill { transform: scaleX(1); }
   .task-val { text-align: right; color: var(--muted); font: 600 10px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
   .task-val b { display: block; color: var(--pine); font-weight: 700; }
-  .task-row.loss .task-val b { color: var(--cinnabar-soft); }
+  .task-row.loss .task-val b { color: var(--warn); }
   .task-val small { display: block; margin-top: 3px; color: var(--faint); font-size: 9.5px; white-space: nowrap; }
   .insight { margin: 24px 0 0 !important; font-size: 14px !important; color: var(--ink-2) !important; }
   .insight b { color: var(--cinnabar-soft); }
@@ -598,24 +751,24 @@ const TEMPLATE: &str = r####"
     display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
     margin: 0 0 42px; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule);
   }
-  .pipe-node { position: relative; padding: 18px 16px 18px 0; border-right: 1px solid var(--rule); min-width: 0; }
+  .pipe-node { position: relative; padding: 16px 28px 16px 0; border-right: 1px solid var(--rule); min-width: 0; overflow-wrap: anywhere; }
   .pipe-node:last-child { border-right: 0; padding-right: 0; }
   .pipe-node::after {
-    content: "→"; position: absolute; right: -7px; top: 50%; transform: translateY(-50%);
-    padding: 0 3px; background: var(--bg); color: var(--faint); font: 500 12px/1 var(--mono);
+    content: "→"; position: absolute; right: 8px; top: 16px;
+    padding: 0; background: none; color: var(--accent); font: 500 12px/1 var(--mono);
   }
   .pipe-node:last-child::after { display: none; }
   .pipe-node .n { color: var(--cinnabar-soft); font: 600 9.5px/1 var(--mono); letter-spacing: .1em; }
-  .pipe-node b { display: block; margin-top: 8px; color: var(--ink); font: 400 17px/1.1 var(--display); }
+  .pipe-node b { display: block; margin-top: 8px; color: var(--ink); font: 600 17px/1.1 var(--display); }
   .pipe-node span { display: block; margin-top: 5px; color: var(--faint); font-size: 10.5px; line-height: 1.35; }
   .loop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
   .loop-stats { display: grid; margin-top: 18px; }
   .loop-stat { display: grid; grid-template-columns: 100px 1fr; gap: 14px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--rule); }
   .loop-stat:last-child { border-bottom: 0; padding-bottom: 0; }
-  .loop-stat b { color: var(--ink); font: 500 19px/1 var(--display); letter-spacing: -.02em; }
+  .loop-stat b { color: var(--ink); font: 600 19px/1 var(--display); letter-spacing: -.02em; }
   .loop-stat span { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
   .term { margin-top: 16px; border: 1px solid var(--rule); border-radius: 2px; background: var(--code-bg); padding: 13px 15px; }
-  .term div { color: #b8b1a3; font: 500 10.5px/1.9 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .term div { color: #A7BFB1; font: 500 10.5px/1.9 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .term b { color: var(--pine); font-weight: 600; }
   .term .prompt { color: var(--cinnabar-soft); }
   .language-row { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 42px; padding-top: 26px; border-top: 1px solid var(--rule-strong); }
@@ -629,6 +782,7 @@ const TEMPLATE: &str = r####"
 
   .method-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; }
   .method-grid .panel h3 { font-size: 22px; }
+  .method-grid .panel-kicker .i { color: var(--accent); margin-right: 4px; vertical-align: -2px; }
   .method-grid .panel p { margin-bottom: 0; }
   .model-id { display: block; margin-top: 10px; color: var(--faint); font: 600 9.5px/1.4 var(--mono); overflow-wrap: anywhere; }
   .provenance { margin-top: 26px; color: var(--faint); font: 600 9.5px/1.6 var(--mono); letter-spacing: .02em; }
@@ -644,7 +798,7 @@ const TEMPLATE: &str = r####"
     padding: 38px 0; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule);
     display: flex; align-items: center; justify-content: space-between; gap: 30px; flex-wrap: wrap;
   }
-  .cta-band h2 { margin: 8px 0 0; max-width: 660px; font: 400 clamp(26px, 3vw, 36px)/1.1 var(--display); letter-spacing: -.03em; }
+  .cta-band h2 { margin: 8px 0 0; max-width: 660px; font: 600 clamp(26px, 3vw, 36px)/1.1 var(--display); letter-spacing: -.03em; }
   .cta-actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .foot {
     width: min(var(--maxw), calc(100% - 48px)); margin: 0 auto; padding: 22px 0 40px;
@@ -665,7 +819,7 @@ const TEMPLATE: &str = r####"
   .empty { color: var(--muted); padding: 18px 0; font-size: 12px; }
 
   @keyframes lineUp { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
-  @keyframes specimenIn { from { opacity: 0; transform: translateY(18px) rotate(1.4deg); } to { opacity: 1; transform: rotate(.45deg); } }
+  @keyframes specimenIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
   @keyframes scrollLine { 0% { left: -30%; } 70%, 100% { left: 110%; } }
 
   @media (min-width: 1100px) {
@@ -677,6 +831,8 @@ const TEMPLATE: &str = r####"
     .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(330px, .85fr); gap: 38px; }
     .ledger b { font-size: 26px; }
     .headline-grid, .bench-grid, .evidence-grid { grid-template-columns: 1fr; gap: 38px; }
+    .deepseek-strip { grid-template-columns: auto minmax(0, 1fr); }
+    .ds-facts { grid-column: 2; }
     .explain { border-left: 0; padding-left: 0; }
     .surfaces-grid { grid-template-columns: 1fr; }
     .surface-why { position: static; }
@@ -700,10 +856,14 @@ const TEMPLATE: &str = r####"
     }
     .mobile-nav[hidden] { display: none; }
     .mobile-nav a { padding: 11px 12px; color: var(--ink); text-decoration: none; font: 600 13px/1.2 var(--sans); border-radius: 2px; }
-    .mobile-nav a:hover { background: rgba(241, 236, 225, .05); }
-    .hero { min-height: 0; padding: 118px 0 76px; }
+    .mobile-nav a:hover { background: rgba(217, 232, 220, .05); }
+    .hero { min-height: 0; padding: 96px 0 66px; }
     .hero-grid { grid-template-columns: 1fr; gap: 44px; }
     .hero-ghost { display: none; }
+    .intro { padding: 96px 18px 72px; }
+    .intro-ghost { display: none; }
+    .intro h1 { font-size: clamp(42px, 10.5vw, 64px); }
+    .intro-sub { font-size: 15px; }
     .specimen { transform: none; max-width: 620px; animation-name: none; }
     .scroll-cue { display: none; }
     .kpis { grid-template-columns: 1fr 1fr; }
@@ -714,6 +874,7 @@ const TEMPLATE: &str = r####"
     .section-head { grid-template-columns: 1fr; gap: 14px; }
     .section-note { max-width: 620px; }
     .surface-tabs { grid-template-columns: 1fr 1fr; }
+    .lang-options { grid-template-columns: 1fr; }
     .surface-tab:nth-child(2) { border-right: 0; }
     .surface-tab:nth-child(3), .surface-tab:nth-child(4) { border-top: 1px solid var(--rule); }
   }
@@ -721,6 +882,21 @@ const TEMPLATE: &str = r####"
     .wrap, .section, .cta-band, .foot { width: calc(100% - 32px); }
     .topbar { padding: 0 16px; gap: 12px; }
     .brand-word { font-size: 19px; }
+    .deepseek-strip { grid-template-columns: 1fr; gap: 16px; }
+    .ds-facts { grid-column: auto; }
+    .intro { padding: 80px 16px 48px; }
+    .intro-status { margin-bottom: 14px; }
+    .intro-mark { width: 132px; margin-bottom: 18px; }
+    .intro h1 { font-size: clamp(38px, 9.5vw, 50px); }
+    html[lang="es"] .intro h1, html[lang="fr"] .intro h1 { font-size: clamp(34px, 8.4vw, 46px); }
+    .intro-sub { margin-top: 16px; font-size: 14px; line-height: 1.55; }
+    .intro-stats { margin-top: 20px; }
+    .intro-stats div { padding: 10px 12px; }
+    .intro-stats b { font-size: 23px; }
+    .intro-badges { gap: 4px; margin-top: 18px; }
+    .intro-cue { margin-top: 20px; }
+    .lang-btn .lang-code { display: none; }
+    .lang-btn, #sound-toggle, #amb-toggle { width: 32px; padding: 0; }
     .hero { padding-top: 104px; }
     .hero h1 { font-size: clamp(42px, 11vw, 56px); }
     .lede { font-size: 15px; }
@@ -744,9 +920,9 @@ const TEMPLATE: &str = r####"
     .anatomy-row { grid-template-columns: 58px minmax(0, 1fr) 104px; gap: 8px; }
     .task-row { grid-template-columns: 110px minmax(0, 1fr) 92px; gap: 8px; }
     .task-name small { display: none; }
-    .pipeline { grid-template-columns: 1fr 1fr; }
-    .pipe-node:nth-child(2n)::after { display: none; }
-    .pipe-node:nth-child(3)::after { display: block; }
+    .pipeline { display: grid; grid-template-columns: 1fr 1fr; margin-right: 0; padding-right: 0; }
+    .pipe-node { flex: none; }
+    .pipeline .pipe-node::after { display: none; }
     .loop-grid, .language-row, .method-grid { grid-template-columns: 1fr; }
     .method-grid .panel:last-child { grid-column: auto; }
     .cta-band { align-items: flex-start; flex-direction: column; }
@@ -772,6 +948,7 @@ const TEMPLATE: &str = r####"
     .specimen figcaption span:last-child { display: none; }
   }
   @media (max-width: 520px) {
+    .intro-badges .badge:nth-child(n+3) { display: none; }
     .eyebrow-dim { display: none; }
     .hero-actions .btn { flex: 1 1 auto; }
     .ledger b { font-size: 23px; }
@@ -790,7 +967,7 @@ const TEMPLATE: &str = r####"
 </style>
 </head>
 <body>
-<noscript><style>.reveal{opacity:1!important;transform:none!important}</style></noscript>
+<noscript><style>.reveal{opacity:1!important;transform:none!important}.lang-gate{display:none!important}.intro-inner{opacity:1!important;transform:none!important}</style></noscript>
 <a class="skip" href="#overview">Skip to the results</a>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
   <symbol id="i-arrow-right" viewBox="0 0 16 16"><path d="M2.5 8h10M9 4.5 12.5 8 9 11.5"/></symbol>
@@ -801,16 +978,40 @@ const TEMPLATE: &str = r####"
   <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.2 12.5 8 5 12.8Z"/></symbol>
   <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8M4.8 7.3 8 10.5l3.2-3.2M3 13.5h10"/></symbol>
   <symbol id="i-sound" viewBox="0 0 16 16"><path d="M2.5 6h2L8 3.2v9.6L4.5 10h-2Z"/><path d="M10.5 5.8a3.2 3.2 0 0 1 0 4.4M12.3 4a5.8 5.8 0 0 1 0 8"/></symbol>
+  <symbol id="i-waves" viewBox="0 0 16 16"><path d="M1.5 5.5c1.3-1.6 2.6-1.6 3.9 0s2.6 1.6 3.9 0 2.6-1.6 3.9 0"/><path d="M1.5 10c1.3-1.6 2.6-1.6 3.9 0s2.6 1.6 3.9 0 2.6-1.6 3.9 0"/></symbol>
   <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></symbol>
   <symbol id="i-close" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
   <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.7 2.4 3.5 2.4 5.5S9.6 11.8 8 13.5C6.4 11.8 5.6 10 5.6 8S6.4 4.2 8 2.5Z"/></symbol>
+  <symbol id="i-deepseek" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M23.748 4.651c-.254-.124-.364.113-.512.233-.051.04-.094.09-.137.137-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.155-.708-.311-.955-.65-.172-.24-.219-.509-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.094.172.187.129.323-.082.28-.18.553-.266.833-.055.179-.137.218-.328.14a5.5 5.5 0 0 1-1.737-1.179c-.857-.828-1.631-1.743-2.597-2.46a12 12 0 0 0-.689-.47c-.985-.957.13-1.743.387-1.836.27-.098.094-.433-.778-.428-.872.003-1.67.295-2.687.685a3 3 0 0 1-.465.136 9.6 9.6 0 0 0-2.883-.101c-1.885.21-3.39 1.1-4.497 2.622C.082 8.776-.231 10.854.152 13.02c.403 2.284 1.568 4.175 3.36 5.653 1.857 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.132-.284 4.994-1.86.47.234.962.328 1.78.398.629.058 1.235-.031 1.705-.129.735-.155.684-.836.418-.961-2.155-1.004-1.682-.595-2.112-.926 1.095-1.295 2.768-3.598 3.284-6.733.05-.346.115-.834.108-1.114-.004-.171.035-.238.23-.257a4.2 4.2 0 0 0 1.545-.475c1.397-.763 1.96-2.016 2.093-3.517.02-.23-.004-.467-.247-.588M11.58 18.168c-2.088-1.642-3.101-2.183-3.52-2.16-.39.024-.32.472-.234.763.09.288.207.487.371.74.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.168-1.361-.801-2.5-1.86-3.301-3.306-.775-1.393-1.225-2.888-1.299-4.482-.02-.385.094-.522.477-.592a4.7 4.7 0 0 1 1.53-.038c2.131.311 3.946 1.264 5.467 2.774.868.86 1.525 1.887 2.202 2.89.72 1.066 1.494 2.082 2.48 2.915.348.291.626.513.892.677-.802.09-2.14.109-3.055-.615zm1.001-6.44a.306.306 0 0 1 .415-.287.3.3 0 0 1 .113.074.3.3 0 0 1 .086.214c0 .17-.136.307-.308.307a.303.303 0 0 1-.306-.307m3.11 1.596c-.2.081-.4.151-.591.16a1.25 1.25 0 0 1-.798-.254c-.274-.23-.47-.358-.551-.758a1.7 1.7 0 0 1 .015-.588c.07-.327-.007-.537-.238-.727-.188-.156-.426-.199-.689-.199a.6.6 0 0 1-.254-.078.253.253 0 0 1-.114-.358 1 1 0 0 1 .192-.21c.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.392.451.462.576.685.915.176.264.336.536.446.848.066.194-.02.353-.25.45"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M8.8 1.5 3.2 9h3.9l-1 5.5L13 7H9.1l-.3-5.5Z"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 16 16"><path d="m8 2 5 2.8v6.4L8 14l-5-2.8V4.8L8 2Z"/><path d="M3 4.8 8 7.6l5-2.8M8 7.6V14"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m4.6 6 1.8 1.8-1.8 1.8M8.4 9.8h3"/></symbol>
+  <symbol id="i-token" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M5.4 6.2h5.2M8 4.5v7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 1.5 9.5 6l4.5 1.5L9.5 9 8 13.5 6.5 9 2 7.5 6.5 6 8 1.5Z"/></symbol>
 </svg>
 <div class="page-texture" aria-hidden="true"></div>
 <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
+<div class="lang-gate" id="lang-gate" role="dialog" aria-modal="true" aria-labelledby="lang-title">
+  <div class="lang-panel">
+    <button class="icon-btn lang-close" id="lang-close" type="button" aria-label="Close language picker"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <div class="lang-mark"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg></div>
+    <p class="kicker"><span>JIAN</span> · 简</p>
+    <h1 id="lang-title">Choose your language</h1>
+    <p class="lang-sub">A benchmark for DeepSeek subagents, in four languages.</p>
+    <div class="lang-options" role="group" aria-labelledby="lang-title">
+      <button class="lang-option" type="button" data-lang="en" lang="en"><span class="lang-code">EN</span><b>English</b><small>Continue in English</small></button>
+      <button class="lang-option" type="button" data-lang="es" lang="es"><span class="lang-code">ES</span><b>Español</b><small>Continuar en español</small></button>
+      <button class="lang-option" type="button" data-lang="fr" lang="fr"><span class="lang-code">FR</span><b>Français</b><small>Continuer en français</small></button>
+      <button class="lang-option" type="button" data-lang="zh" lang="zh-Hans"><span class="lang-code">中</span><b>中文</b><small>继续使用中文</small></button>
+    </div>
+    <p class="lang-hint">You can change this later from the globe button.</p>
+  </div>
+</div>
 <header class="topbar" id="topbar">
   <a class="brand" href="#top" aria-label="Jian home"><span class="brand-mark">简</span><span class="brand-word">Jian</span></a>
   <nav class="nav" aria-label="Sections">
-    <a href="#overview" data-section="overview">Summary</a>
+    <a href="#hero" data-section="hero">Summary</a>
     <a href="#surfaces" data-section="surfaces">Surfaces</a>
     <a href="#benchmark" data-section="benchmark">Results</a>
     <a href="#evidence" data-section="evidence">Where it pays</a>
@@ -818,12 +1019,14 @@ const TEMPLATE: &str = r####"
     <a href="#method" data-section="method">Method</a>
   </nav>
   <div class="top-actions">
+    <button class="icon-btn lang-btn" id="lang-btn" type="button" aria-label="Change language" title="Change language"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span class="lang-code" id="lang-code">EN</span></button>
     <button class="icon-btn" id="sound-toggle" type="button" aria-pressed="false" aria-label="Enable interface sound" title="Sound off"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></button>
+    <button class="icon-btn" id="amb-toggle" type="button" aria-pressed="false" aria-label="Enable ambient pad" title="Ambient pad off" disabled><svg class="i" aria-hidden="true"><use href="#i-waves"/></svg></button>
     <a class="repo" href="https://github.com/crz-dev/jian" target="_blank" rel="noopener" aria-label="Jian on GitHub"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span><svg class="i i-sm" aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
     <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open sections menu"><svg class="i" aria-hidden="true"><use id="menu-icon" href="#i-menu"/></svg></button>
   </div>
   <nav class="mobile-nav" id="mobile-nav" aria-label="Sections" hidden>
-    <a href="#overview" data-section="overview">Summary</a>
+    <a href="#hero" data-section="hero">Summary</a>
     <a href="#surfaces" data-section="surfaces">Surfaces</a>
     <a href="#benchmark" data-section="benchmark">Results</a>
     <a href="#evidence" data-section="evidence">Where it pays</a>
@@ -833,39 +1036,71 @@ const TEMPLATE: &str = r####"
 </header>
 
 <main id="top">
+  <section class="intro" id="intro">
+    <span class="intro-ghost" aria-hidden="true">简</span>
+    <div class="wrap intro-inner">
+      <p class="intro-status"><i aria-hidden="true"></i>COMPILER READY <span>· DeepSeek V4.1 Flash</span></p>
+      <div class="intro-mark">
+        <span class="intro-ring" aria-hidden="true"></span>
+        <img id="brand-icon" class="intro-seal" src="data:image/png;base64,__JIAN_ICON__" alt="Jian seal">
+      </div>
+      <p class="eyebrow intro-eyebrow"><span class="eyebrow-dot"></span>JIAN · 简 <span class="eyebrow-dim">/ for DeepSeek subagents</span></p>
+      <h1>One file in.<br><span class="intro-accent">Readable Rust out.</span></h1>
+      <p class="intro-sub">The typed layer between a DeepSeek subagent and a running binary: one checked file, no Cargo, and ordinary Rust you can read.</p>
+      <div class="intro-stats">
+        <div><b id="intro-tokens">11.4%</b><span>fewer tokens</span></div>
+        <div><b id="intro-output">200%</b><span>Rust's extra output</span></div>
+        <div><b id="intro-pass">93.8%</b><span>first-try pass</span></div>
+      </div>
+      <div class="intro-badges">
+        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-deepseek"/></svg>DeepSeek subagents</span>
+        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-cube"/></svg>one file</span>
+        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>type-checked</span>
+        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg>cached rustc</span>
+      </div>
+      <a class="intro-cue" href="#hero"><span>Scroll to the summary</span><i aria-hidden="true"></i></a>
+    </div>
+  </section>
+
   <section class="hero" id="hero">
     <span class="hero-ghost" aria-hidden="true">简</span>
     <div class="wrap hero-grid">
       <div class="hero-main">
-        <p class="eyebrow"><span class="eyebrow-dot"></span>JIAN · 简 <span class="eyebrow-dim">/ language benchmark · 2026</span></p>
-        <h1><span class="line"><span>A smaller language,</span></span><span class="line"><span>measured <em>honestly</em>.</span></span></h1>
-        <p class="lede">Jian is a small, statically checked language for AI-written programs. It checks one readable file, then emits plain Rust. In a 24-task run with DeepSeek V4.1 Flash, Chinese Jian used <strong class="hl" id="hero-lede-tokens">11.4% fewer tokens</strong> than Rust, wrote <strong class="hl" id="hero-lede-output">3.0× fewer output tokens</strong>, and cost an estimated <strong class="hl" id="hero-lede-cost">33.4% less per success</strong>.</p>
+        <p class="eyebrow"><span class="eyebrow-dot"></span>JIAN · 简 <span class="eyebrow-dim">/ 01 · summary · DeepSeek V4.1 Flash</span></p>
+        <h1><span class="line"><span>A smaller language for</span></span><span class="line"><span><em>DeepSeek subagents</em>.</span></span></h1>
+        <p class="lede" id="hero-lede">Jian keeps Rust's safety, readable output and raw speed, but collapses the agent loop: one file, no Cargo, far fewer output tokens. In the 24-task run, Chinese Jian used <strong class="hl">11.4% fewer tokens</strong> overall, while Rust wrote <strong class="hl">200% more output</strong>. On the heaviest task, Jian wrote <strong class="hl">23× less output</strong>.</p>
+        <div class="hero-badges">
+          <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-deepseek"/></svg>tuned for DeepSeek subagents</span>
+          <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-cube"/></svg>one file</span>
+          <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>type-checked</span>
+          <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg>cached rustc</span>
+        </div>
         <div class="ledger" aria-label="Chinese Jian versus Rust">
-          <div><b id="hero-tokens">−11.4%</b><span>tokens / run</span></div>
           <div><b id="hero-output">3.0×</b><span>less output</span></div>
+          <div><b id="hero-peak">23×</b><span>peak less output</span></div>
+          <div><b id="hero-tokens">−11.4%</b><span>tokens / run</span></div>
           <div><b id="hero-cost">−33.4%</b><span>cost / success</span></div>
-          <div><b id="hero-pass">93.8%</b><span>first-try pass</span></div>
         </div>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#benchmark">Read the benchmark <svg class="i" aria-hidden="true"><use href="#i-arrow-down"/></svg></a>
           <a class="btn" href="https://github.com/crz-dev/jian" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg> Source</a>
         </div>
-        <p class="hero-meta" id="hero-meta">DeepSeek V4.1 Flash · 24 tasks · 2 seeds · 19 from scratch</p>
+        <p class="hero-meta"><svg class="i" aria-hidden="true"><use href="#i-deepseek"/></svg><span id="hero-meta">93.8% first-try · 24 tasks · 2 seeds · 19 from scratch</span></p>
       </div>
       <figure class="specimen" aria-label="An eight-line Chinese Jian sample excerpt and the full program's output">
-        <figcaption><span>Fig. 01</span><span>8-line excerpt</span></figcaption>
+        <figcaption><span class="code-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>pair.zh.ji</span><span>8-line excerpt</span></figcaption>
         <pre class="spec-code" id="hero-code" tabindex="0" lang="zh-Hans"></pre>
         <div class="spec-foot"><span>pair.zh.ji → pair.rs</span><b>full · 10 / 4</b></div>
-        <img class="seal" id="brand-icon" src="data:image/png;base64,__JIAN_ICON__" alt="Jian seal">
+        <img class="seal" src="data:image/png;base64,__JIAN_ICON__" alt="">
       </figure>
     </div>
-    <a class="scroll-cue" href="#overview"><span>01 — the run</span><i aria-hidden="true"></i></a>
+    <a class="scroll-cue" href="#overview"><span>02 — the measured run</span><i aria-hidden="true"></i></a>
   </section>
 
   <section class="section" id="overview">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>01</span> Summary</p>
+        <p class="kicker"><span>02</span> Measured</p>
         <h2>One run, and its limits.</h2>
       </div>
       <p class="section-note" id="overview-note">DeepSeek V4.1 Flash, thinking off, temperature 0. 24 tasks × 2 seeds × 4 surfaces. <span id="count-scratch">19</span> implement tasks start from scratch; <span id="count-debug">3</span> debug and <span id="count-modify">2</span> modify tasks start from the same broken source. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.</p>
@@ -887,7 +1122,7 @@ const TEMPLATE: &str = r####"
       <aside class="panel explain reveal">
         <p class="panel-kicker">Why the output matters</p>
         <h3>Output is the expensive part.</h3>
-        <p>Every surface starts from a similar prompt. The gap opens in generated source: Chinese writes less code, and fewer retries follow.</p>
+        <p>The longer the program, the more of the bill is written token by token. Jian keeps generated source short, and shorter source means fewer repair turns. On a 4,000-token task, the fixed prompt premium is noise; on a 900-token task, it is the whole result.</p>
         <dl class="stat-list">
           <div><dt>Output / run</dt><dd><b id="overview-output-zh">99</b> vs <span id="overview-output-rust">296</span></dd></div>
           <div><dt>Input / run</dt><dd><b id="overview-input-zh">1,077</b> vs <span id="overview-input-rust">1,031</span></dd></div>
@@ -896,12 +1131,25 @@ const TEMPLATE: &str = r####"
         <p class="small muted">Cost is estimated from list prices, not a bill.</p>
       </aside>
     </div>
+    <aside class="deepseek-strip reveal">
+      <div class="ds-icon"><svg class="i" aria-hidden="true"><use href="#i-deepseek"/></svg></div>
+      <div class="ds-copy">
+        <p class="panel-kicker">The agent loop</p>
+        <h3>Built for DeepSeek subagents.</h3>
+        <p>Chinese keywords, a compact grammar card, and a check/run loop with no project setup. Everything here is measured on DeepSeek V4.1 Flash — not assumed.</p>
+      </div>
+      <div class="ds-facts">
+        <div><b>1 file</b><span>no Cargo</span></div>
+        <div><b>&lt;10 ms</b><span>check + codegen</span></div>
+        <div><b>2.2×</b><span>less output without the outlier</span></div>
+      </div>
+    </aside>
   </section>
 
   <section class="section" id="surfaces">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>02</span> Surfaces</p>
+        <p class="kicker"><span>03</span> Surfaces</p>
         <h2>Same program, four surfaces.</h2>
       </div>
       <p class="section-note">One lexer, one checker, one IR, one Rust backend. Only keywords and type spellings change; Chinese gets the tuned grammar card.</p>
@@ -940,7 +1188,7 @@ const TEMPLATE: &str = r####"
   <section class="section" id="benchmark">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>03</span> Results</p>
+        <p class="kicker"><span>04</span> Results</p>
         <h2>Where the tokens go.</h2>
       </div>
       <p class="section-note">Tokens are prompt plus generated source. Cost is estimated from DeepSeek off-peak list prices, not a bill. Wall time includes <code>rustc</code> and OpenCode startup.</p>
@@ -976,7 +1224,7 @@ const TEMPLATE: &str = r####"
         </div>
         <div class="anatomy" id="anatomy"></div>
         <div class="legend">
-          <span><i style="background:#5a554b"></i> input · prompt</span>
+          <span><i style="background:#3D6B55"></i> input · prompt</span>
           <span><i style="background:var(--cinnabar)"></i> output · generated source</span>
         </div>
       </article>
@@ -1007,10 +1255,10 @@ const TEMPLATE: &str = r####"
   <section class="section" id="evidence">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>04</span> Where it pays</p>
+        <p class="kicker"><span>05</span> Where it pays</p>
         <h2>Output-heavy tasks save. Most short ones don’t.</h2>
       </div>
-      <p class="section-note">Chinese wins when generated output dominates. On short tasks, a fixed prompt premium or a single retry can erase the gap. The aggregate is still positive.</p>
+      <p class="section-note">The gap scales with generated code: −76% total tokens on time_window, −58% on json_config, −48% on closure_stats. On short programs a fixed card premium or one retry can erase it. Jian is cheaper on 9 of 24 tasks.</p>
     </div>
     <div class="evidence-grid">
       <article class="panel reveal">
@@ -1037,7 +1285,7 @@ const TEMPLATE: &str = r####"
   <section class="section" id="loop">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>05</span> How it works</p>
+        <p class="kicker"><span>06</span> How it works</p>
         <h2>One file in, a binary out.</h2>
       </div>
       <p class="section-note">Jian is a front end for small programs, not a replacement for Rust on large systems. It removes the setup between a prompt and a result.</p>
@@ -1096,14 +1344,14 @@ const TEMPLATE: &str = r####"
   <section class="section" id="method">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>06</span> Method</p>
+        <p class="kicker"><span>07</span> Method</p>
         <h2>How to read this number.</h2>
       </div>
-      <p class="section-note">One model, one 24-task suite, two seeds. Treat the gap as a measured signal, not a law.</p>
+      <p class="section-note">One model, one 24-task suite, two seeds. “Tuned for DeepSeek” means the Chinese keywords and compact card were tuned against V4.1 Flash; it does not prove the same gap on another model. Treat it as a measured signal, not a law.</p>
     </div>
     <div class="method-grid">
       <article class="panel reveal">
-        <p class="panel-kicker">Model</p>
+        <p class="panel-kicker"><svg class="i" aria-hidden="true"><use href="#i-deepseek"/></svg> Model · DeepSeek</p>
         <h3 id="meta-model">DeepSeek V4.1 Flash</h3>
         <p>Thinking off, tools off, temperature 0. The task and grammar card are attached as files; the model cannot read the repository.</p>
         <span class="model-id" id="meta-model-id">opencode-go/deepseek-v4.1-flash#no-think</span>
@@ -1133,7 +1381,7 @@ const TEMPLATE: &str = r####"
   <section class="cta-band">
     <div>
       <p class="kicker"><span>↗</span> Open source</p>
-      <h2>Small enough to read. Serious enough to measure.</h2>
+      <h2>Small enough to read. Fast enough to loop.</h2>
     </div>
     <div class="cta-actions">
       <a class="btn btn-primary" href="https://github.com/crz-dev/jian" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg>Star on GitHub</a>
@@ -1143,7 +1391,7 @@ const TEMPLATE: &str = r####"
 </main>
 
 <footer class="foot">
-  <span class="foot-left"><span class="mark-mini">简</span>Jian · a small language that compiles to readable Rust</span>
+  <span class="foot-left"><span class="mark-mini">简</span>Jian · a small language that compiles to readable Rust · tuned for DeepSeek V4.1 Flash</span>
   <span>Generated <span id="generated-foot">n/a</span> · <span id="footer-runs">192</span> runs embedded · self-contained page</span>
 </footer>
 
@@ -1158,10 +1406,10 @@ try {
 }
 const DATA = META.records || [];
 const V = {
-  zh: { label: "中文", name: "Chinese", role: "AI-first · tuned", note: "tuned", c: "#e0715a" },
-  en: { label: "English", name: "English", role: "Human-first · untuned", note: "untuned control", c: "#7a9df5" },
-  hy: { label: "Hybrid", name: "Hybrid", role: "Mixed · untuned", note: "untuned control", c: "#c9a15a" },
-  rust: { label: "Rust", name: "Rust", role: "Baseline", note: "plain single file", c: "#979184" }
+  zh: { label: "中文", name: "Chinese", role: "AI-first · tuned", note: "tuned", c: "#65B891" },
+  en: { label: "English", name: "English", role: "Human-first · untuned", note: "untuned control", c: "#A7D8C2" },
+  hy: { label: "Hybrid", name: "Hybrid", role: "Mixed · untuned", note: "untuned control", c: "#4F8A6D" },
+  rust: { label: "Rust", name: "Rust", role: "Baseline", note: "plain single file", c: "#7E9586" }
 };
 const COPY = {
   zh: "AI-first. Short keywords and compact types, tuned for this model.",
@@ -1169,7 +1417,7 @@ const COPY = {
   hy: "Mixed. English structure with Chinese types; untuned control.",
   rust: "Baseline. Plain single-file Rust, same spec, no skeleton."
 };
-const vmeta = v => V[v] || { label: v, name: v, role: "", note: "", c: "#979184" };
+const vmeta = v => V[v] || { label: v, name: v, role: "", note: "", c: "#7E9586" };
 const ALL_TASKS = [...new Set(DATA.map(r => r.task))].sort();
 const VARIANTS = [...new Set(DATA.map(r => r.variant))];
 const $ = s => document.querySelector(s);
@@ -1178,11 +1426,233 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const int = n => n == null || !isFinite(n) ? "n/a" : Math.round(n).toLocaleString();
 const money = n => n == null || !isFinite(n) ? "n/a" : "$" + Number(n).toFixed(6);
 const ms = n => n == null || !isFinite(n) ? "n/a" : (n / 1000).toFixed(2) + "s";
-const pct1 = n => n == null || !isFinite(n) ? "n/a" : (n * 100).toFixed(1) + "%";
-const signed1 = n => n == null || !isFinite(n) ? "n/a" : (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1) + "%";
-const ratioText = n => n == null || !isFinite(n) ? "n/a" : n.toFixed(1) + "×";
+const pct1 = n => n == null || !isFinite(n) ? "n/a" : dec(n * 100) + "%";
+const signed1 = n => n == null || !isFinite(n) ? "n/a" : (n > 0 ? "+" : n < 0 ? "−" : "") + dec(Math.abs(n)) + "%";
+const ratioText = n => n == null || !isFinite(n) ? "n/a" : dec(n) + "×";
 const icon = (id, cls = "i") => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
 const state = { metric: "tokens", view: "delta", surface: "zh", tableSort: "savings" };
+const LOCALES = {
+  en: { code: "EN", label: "English", lang: "en" },
+  es: { code: "ES", label: "Español", lang: "es" },
+  fr: { code: "FR", label: "Français", lang: "fr" },
+  zh: { code: "ZH", label: "中文", lang: "zh-Hans" }
+};
+let locale = "en";
+const I18N = {
+  en: {
+    "nav.summary": "Summary", "nav.surfaces": "Surfaces", "nav.results": "Results",
+    "nav.evidence": "Where it pays", "nav.loop": "How it works", "nav.method": "Method",
+    "gate.label": "Language",
+    "gate.title": "Choose your language",
+    "gate.sub": "A benchmark for DeepSeek subagents, in four languages.",
+    "gate.hint": "You can change this later from the globe button.",
+    "gate.enSmall": "Continue in English", "gate.esSmall": "Continue in Spanish",
+    "gate.frSmall": "Continue in French", "gate.zhSmall": "Continue in Chinese",
+    "intro.h1": `One file in.<br><span class="intro-accent">Readable Rust out.</span>`,
+    "intro.sub": "The typed layer between a DeepSeek subagent and a running binary: one checked file, no Cargo, and ordinary Rust you can read.",
+    "intro.stat1": "fewer tokens", "intro.stat2": "Rust's extra output", "intro.stat3": "first-try pass",
+    "intro.badge1": "DeepSeek subagents", "intro.badge2": "one file", "intro.badge3": "type-checked", "intro.badge4": "cached rustc",
+    "intro.cue": "Scroll to the summary",
+    "summary.h1": `<span class="line"><span>A smaller language for</span></span><span class="line"><span><em>DeepSeek subagents</em>.</span></span>`,
+    "summary.lede": `Jian keeps Rust's safety, readable output and raw speed, but collapses the agent loop: one file, no Cargo, far fewer output tokens. In the 24-task run, Chinese Jian used <strong class="hl">{tokens}</strong> overall, while Rust wrote <strong class="hl">{output}</strong>. On the heaviest task, Jian wrote <strong class="hl">{peak}</strong>.`,
+    "summary.tokensLess": "{pct}% fewer tokens", "summary.tokensMore": "{pct}% more tokens", "summary.outputMore": "{pct}% more output", "summary.peakLess": "{ratio} less output",
+    "summary.read": "Read the benchmark", "summary.source": "Source",
+    "summary.badge1": "tuned for DeepSeek subagents", "summary.badge2": "one file", "summary.badge3": "type-checked", "summary.badge4": "cached rustc",
+    "summary.ledger1": "less output", "summary.ledger2": "peak less output", "summary.ledger3": "tokens / run", "summary.ledger4": "cost / success",
+    "summary.meta": "{pass} first-try · {tasks} tasks · {seeds} · {scratch} from scratch",
+    "section.overview": "One run, and its limits.", "section.surfaces": "Same program, four surfaces.",
+    "section.results": "Where the tokens go.", "section.evidence": "Output-heavy tasks save. Most short ones don’t.",
+    "section.how": "One file in, a binary out.", "section.method": "How to read this number.",
+    "seed.one": "1 seed", "seed.other": "{n} seeds",
+    "overview.note": "{model}, thinking off, temperature 0. {tasks} tasks × {seeds} × {surfaces} surfaces. {scratch} implement tasks start from scratch; {debug} debug and {modify} modify tasks start from the same broken source. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.",
+    "surfaces.note": "One lexer, one checker, one IR, one Rust backend. Only keywords and type spellings change; Chinese gets the tuned grammar card.",
+    "results.note": "Tokens are prompt plus generated source. Cost is estimated from DeepSeek off-peak list prices, not a bill. Wall time includes <code>rustc</code> and OpenCode startup.",
+    "evidence.note": "The gap scales with generated code: −76% total tokens on time_window, −58% on json_config, −48% on closure_stats. On short programs a fixed card premium or one retry can erase it. Jian is cheaper on 9 of 24 tasks.",
+    "how.note": "Jian is a front end for small programs, not a replacement for Rust on large systems. It removes the setup between a prompt and a result.",
+    "method.note": "One model, one 24-task suite, two seeds. “Tuned for DeepSeek” means the Chinese keywords and compact card were tuned against V4.1 Flash; it does not prove the same gap on another model. Treat it as a measured signal, not a law.",    "cta.title": "Small enough to read. Fast enough to loop.",
+    "cta.star": "Star on GitHub", "cta.results": "Read the full results",
+    "footer.text": "Jian · a small language that compiles to readable Rust · tuned for DeepSeek V4.1 Flash"
+  },
+  es: {
+    "nav.summary": "Resumen", "nav.surfaces": "Variantes", "nav.results": "Resultados",
+    "nav.evidence": "Dónde compensa", "nav.loop": "Cómo funciona", "nav.method": "Método",
+    "gate.label": "Idioma",
+    "gate.title": "Elige un idioma",
+    "gate.sub": "Un benchmark para subagentes de DeepSeek, en cuatro idiomas.",
+    "gate.hint": "Puedes cambiarlo después desde el botón del globo.",
+    "gate.enSmall": "Continuar en inglés", "gate.esSmall": "Continuar en español",
+    "gate.frSmall": "Continuar en francés", "gate.zhSmall": "Continuar en chino",
+    "intro.h1": `Un archivo de entrada.<br><span class="intro-accent">Rust legible.</span>`,
+    "intro.sub": "La capa tipada entre un subagente de DeepSeek y un binario: un archivo verificado, sin Cargo y Rust legible de salida.",
+    "intro.stat1": "menos tokens", "intro.stat2": "salida extra de Rust", "intro.stat3": "éxito al primer intento",
+    "intro.badge1": "subagentes de DeepSeek", "intro.badge2": "un archivo", "intro.badge3": "con tipos", "intro.badge4": "rustc en caché",
+    "intro.cue": "Desplázate al resumen",
+    "summary.h1": `<span class="line"><span>Un lenguaje más pequeño</span></span><span class="line"><span><em>para DeepSeek</em>.</span></span>`,
+    "summary.lede": `Jian conserva la seguridad, la salida legible y la velocidad de Rust, pero reduce el bucle del agente: un archivo, sin Cargo y muchos menos tokens de salida. En la prueba de 24 tareas, Jian en chino usó <strong class="hl">{tokens}</strong> en total, mientras Rust escribió <strong class="hl">{output}</strong>. En la tarea más pesada, Jian escribió <strong class="hl">{peak}</strong>.`,
+    "summary.tokensLess": "{pct}% menos tokens", "summary.tokensMore": "{pct}% más tokens", "summary.outputMore": "{pct}% más de salida", "summary.peakLess": "{ratio} menos salida",
+    "summary.read": "Ver el benchmark", "summary.source": "Código",
+    "summary.badge1": "ajustado para subagentes de DeepSeek", "summary.badge2": "un archivo", "summary.badge3": "con tipos", "summary.badge4": "rustc en caché",
+    "summary.ledger1": "menos salida", "summary.ledger2": "pico de ahorro", "summary.ledger3": "tokens / ejec.", "summary.ledger4": "coste / éxito",
+    "summary.meta": "{pass} al primer intento · {tasks} tareas · {seeds} · {scratch} desde cero",
+    "section.overview": "Una ejecución y sus límites.", "section.surfaces": "El mismo programa, cuatro variantes.",
+    "section.results": "Adónde van los tokens.", "section.evidence": "Las tareas con mucha salida ahorran. La mayoría de las cortas, no.",
+    "section.how": "Un archivo dentro, un binario fuera.", "section.method": "Cómo leer esta cifra.",
+    "seed.one": "1 semilla", "seed.other": "{n} semillas",
+    "overview.note": "{model}, sin razonamiento, temperatura 0. {tasks} tareas × {seeds} × {surfaces} variantes. {scratch} tareas de implementación parten de cero; {debug} de depuración y {modify} de modificación parten del mismo código roto. El chino está ajustado; el inglés y el híbrido son controles sin ajustar; Rust es la base.",
+    "surfaces.note": "Un lexer, un verificador, una IR, un backend Rust. Solo cambian las palabras clave y la escritura de tipos; el chino recibe la tarjeta de gramática ajustada.",
+    "results.note": "Los tokens son el prompt más el código generado. El costo se estima con los precios de lista de DeepSeek en horario valle, no es una factura. El tiempo total incluye <code>rustc</code> y el arranque de OpenCode.",
+    "evidence.note": "La diferencia crece con el código generado: −76% de tokens totales en time_window, −58% en json_config, −48% en closure_stats. En programas cortos, un sobrecosto fijo de prompt o un reintento puede borrarla. El chino es más barato en 9 de 24 tareas.",
+    "how.note": "Jian es un front end para programas pequeños, no un reemplazo de Rust en sistemas grandes. Elimina la preparación entre un prompt y un resultado.",
+    "method.note": "Un modelo, una suite de 24 tareas, dos semillas. Toma la diferencia como una señal medida, no como una ley.",    "cta.title": "Suficientemente pequeño para leerlo. Suficientemente rápido para iterar.",
+    "cta.star": "Dar estrella en GitHub", "cta.results": "Ver los resultados completos",
+    "footer.text": "Jian · un lenguaje pequeño que compila a Rust legible · ajustado para DeepSeek V4.1 Flash"
+  },
+  fr: {
+    "nav.summary": "Résumé", "nav.surfaces": "Variantes", "nav.results": "Résultats",
+    "nav.evidence": "Où ça paie", "nav.loop": "Fonctionnement", "nav.method": "Méthode",
+    "gate.label": "Langue",
+    "gate.title": "Choisissez une langue",
+    "gate.sub": "Un benchmark pour les sous-agents DeepSeek, en quatre langues.",
+    "gate.hint": "Vous pourrez en changer plus tard depuis le bouton globe.",
+    "gate.enSmall": "Continuer en anglais", "gate.esSmall": "Continuer en espagnol",
+    "gate.frSmall": "Continuer en français", "gate.zhSmall": "Continuer en chinois",
+    "intro.h1": `Un fichier en entrée.<br><span class="intro-accent">Du Rust lisible.</span>`,
+    "intro.sub": "La couche typée entre un sous-agent DeepSeek et un binaire : un fichier vérifié, sans Cargo, et du Rust lisible.",
+    "intro.stat1": "tokens en moins", "intro.stat2": "sortie en plus de Rust", "intro.stat3": "réussite au 1er essai",
+    "intro.badge1": "sous-agents DeepSeek", "intro.badge2": "un fichier", "intro.badge3": "vérifié", "intro.badge4": "rustc en cache",
+    "intro.cue": "Défiler vers le résumé",
+    "summary.h1": `<span class="line"><span>Un langage plus petit</span></span><span class="line"><span><em>pour DeepSeek</em>.</span></span>`,
+    "summary.lede": `Jian conserve la sécurité, la sortie lisible et la vitesse de Rust, mais réduit la boucle de l'agent : un fichier, pas de Cargo, bien moins de tokens de sortie. Sur la série de 24 tâches, Jian chinois a utilisé <strong class="hl">{tokens}</strong> au total, tandis que Rust a écrit <strong class="hl">{output}</strong>. Sur la tâche la plus lourde, Jian a écrit <strong class="hl">{peak}</strong>.`,
+    "summary.tokensLess": "{pct}% de tokens en moins", "summary.tokensMore": "{pct}% de tokens en plus", "summary.outputMore": "{pct}% de sortie en plus", "summary.peakLess": "{ratio} de sortie en moins",
+    "summary.read": "Voir le benchmark", "summary.source": "Source",
+    "summary.badge1": "ajusté pour les sous-agents DeepSeek", "summary.badge2": "un fichier", "summary.badge3": "vérifié", "summary.badge4": "rustc en cache",
+    "summary.ledger1": "moins de sortie", "summary.ledger2": "pic de sortie en moins", "summary.ledger3": "tokens / exéc.", "summary.ledger4": "coût / succès",
+    "summary.meta": "{pass} au premier essai · {tasks} tâches · {seeds} · {scratch} depuis zéro",
+    "section.overview": "Une exécution, et ses limites.", "section.surfaces": "Même programme, quatre variantes.",
+    "section.results": "Où vont les tokens.", "section.evidence": "Les tâches à forte sortie économisent. La plupart des courtes, non.",
+    "section.how": "Un fichier en entrée, un binaire en sortie.", "section.method": "Comment lire ce chiffre.",
+    "seed.one": "1 seed", "seed.other": "{n} seeds",
+    "overview.note": "{model}, réflexion désactivée, température 0. {tasks} tâches × {seeds} × {surfaces} variantes. {scratch} tâches d’implémentation partent de zéro ; {debug} de débogage et {modify} de modification partent du même source cassé. Le chinois est ajusté ; l’anglais et l’hybride sont des contrôles non ajustés ; Rust est la référence.",
+    "surfaces.note": "Un lexer, un vérificateur, une IR, un backend Rust. Seuls les mots-clés et l’écriture des types changent ; le chinois reçoit la fiche de grammaire ajustée.",
+    "results.note": "Les tokens comptent le prompt et le code généré. Le coût est estimé à partir des tarifs DeepSeek hors pointe, pas d’une facture. Le temps total inclut <code>rustc</code> et le démarrage d’OpenCode.",
+    "evidence.note": "L’écart croît avec le code généré : −76% de tokens au total sur time_window, −58% sur json_config, −48% sur closure_stats. Sur les programmes courts, un surcoût fixe de prompt ou un nouvel essai peut l’effacer. Le chinois est moins cher sur 9 des 24 tâches.",
+    "how.note": "Jian est un front-end pour petits programmes, pas un remplacement de Rust sur les grands systèmes. Il supprime la mise en place entre un prompt et un résultat.",
+    "method.note": "Un modèle, une suite de 24 tâches, deux seeds. Prenez l’écart comme un signal mesuré, pas comme une loi.",    "cta.title": "Assez petit pour être lu. Assez rapide pour boucler.",
+    "cta.star": "Star sur GitHub", "cta.results": "Lire les résultats complets",
+    "footer.text": "Jian · un petit langage qui compile vers du Rust lisible · ajusté pour DeepSeek V4.1 Flash"
+  },
+  zh: {
+    "nav.summary": "摘要", "nav.surfaces": "形态", "nav.results": "结果",
+    "nav.evidence": "收益所在", "nav.loop": "工作原理", "nav.method": "方法",
+    "gate.label": "语言",
+    "gate.title": "选择语言",
+    "gate.sub": "面向 DeepSeek 子代理的基准测试，支持四种语言。",
+    "gate.hint": "之后可以用地球按钮切换。",
+    "gate.enSmall": "以英文继续", "gate.esSmall": "以西班牙语继续",
+    "gate.frSmall": "以法语继续", "gate.zhSmall": "继续使用中文",
+    "intro.h1": `一个文件进。<br><span class="intro-accent">可读 Rust 出。</span>`,
+    "intro.sub": "DeepSeek 子代理与可执行文件之间的类型化层：一个受检文件，无 Cargo，输出可读 Rust。",
+    "intro.stat1": "更少 token", "intro.stat2": "Rust 多出的输出", "intro.stat3": "首试通过",
+    "intro.badge1": "DeepSeek 子代理", "intro.badge2": "一个文件", "intro.badge3": "类型检查", "intro.badge4": "rustc 缓存",
+    "intro.cue": "滚动到摘要",
+    "summary.h1": `<span class="line"><span>为 DeepSeek 子代理</span></span><span class="line"><span>而生的<em>更小语言</em>。</span></span>`,
+    "summary.lede": `Jian 保留 Rust 的安全性、可读输出与速度，但压缩了 agent 循环：一个文件、无 Cargo、输出 token 少得多。在 24 个任务中，中文 Jian 总体<strong class="hl">{tokens}</strong>，而 Rust 写了<strong class="hl">{output}</strong>。在最重的任务上，Jian <strong class="hl">{peak}</strong>。`,
+    "summary.tokensLess": "少用 {pct}% 的 token", "summary.tokensMore": "多用 {pct}% 的 token", "summary.outputMore": "{pct}% 的输出", "summary.peakLess": "输出少 {ratio}",
+    "summary.read": "查看基准", "summary.source": "源码",
+    "summary.badge1": "为 DeepSeek 子代理调优", "summary.badge2": "一个文件", "summary.badge3": "类型检查", "summary.badge4": "rustc 缓存",
+    "summary.ledger1": "更少输出", "summary.ledger2": "峰值少输出", "summary.ledger3": "tokens / 次", "summary.ledger4": "成本 / 成功",
+    "summary.meta": "{pass} 首试通过 · {tasks} 个任务 · {seeds} · {scratch} 个从零开始",
+    "section.overview": "一次运行，以及它的边界。", "section.surfaces": "同一个程序，四种形态。",
+    "section.results": "token 去了哪里。", "section.evidence": "输出密集的任务更省，多数短任务并不省。",
+    "section.how": "一个文件进，一个二进制出。", "section.method": "如何读懂这个数字。",
+    "seed.one": "1 个种子", "seed.other": "{n} 个种子",
+    "overview.note": "{model}，关闭思考，temperature 0。{tasks} 个任务 × {seeds} × {surfaces} 种形态。{scratch} 个实现任务从零开始；{debug} 个调试任务和 {modify} 个修改任务共用一份有问题的源码。中文经过调优；英文和混合版是未调优的对照组；Rust 是基线。",
+    "surfaces.note": "同一个词法器、同一个检查器、同一份 IR、同一个 Rust 后端。只有关键字和类型写法不同；中文使用调优过的语法卡。",
+    "results.note": "token 包含 prompt 和生成的源码。成本按 DeepSeek 非高峰时段标价估算，不是账单。总耗时包含 <code>rustc</code> 和 OpenCode 启动。",
+    "evidence.note": "差距随生成代码扩大：time_window 总 token 少 76%，json_config 少 58%，closure_stats 少 48%。短程序里，固定的 prompt 额外开销或一次重试就可能抹平。24 个任务中有 9 个中文更便宜。",
+    "how.note": "Jian 是面向小程序的前端，而不是大型系统里 Rust 的替代品。它去掉了从 prompt 到结果之间的搭建步骤。",
+    "method.note": "一个模型、一套 24 任务测试集、两个种子。把差距当作测量信号，而不是定律。",    "cta.title": "小到可以读完，快到可以反复迭代。",
+    "cta.star": "在 GitHub 上加星", "cta.results": "阅读完整结果",
+    "footer.text": "Jian · 一门编译为可读 Rust 的小语言 · 为 DeepSeek V4.1 Flash 调优"
+  }
+};
+const KPI_I18N = {
+  en: { first: "First-try pass · Chinese", tokens: "Tokens / run · Chinese vs Rust", output: "Rust's extra output", cost: "Cost / success · Chinese",
+    firstSub: "{first}/{runs} runs · Rust {rust}", tokensSub: "{zh} vs {rust} · lower is better", outputSub: "{rust} vs {zh} tokens/run", costSub: "Rust {rust} · {delta}% below" },
+  es: { first: "Éxito al primer intento · chino", tokens: "Tokens / ejecución · chino vs Rust", output: "Salida extra de Rust", cost: "Coste / éxito · chino",
+    firstSub: "{first}/{runs} ejecuciones · Rust {rust}", tokensSub: "{zh} vs {rust} · menos es mejor", outputSub: "{rust} vs {zh} tokens/ejec.", costSub: "Rust {rust} · {delta}% por debajo" },
+  fr: { first: "Réussite au premier essai · chinois", tokens: "Tokens / exécution · chinois vs Rust", output: "Sortie en plus de Rust", cost: "Coût / succès · chinois",
+    firstSub: "{first}/{runs} exécutions · Rust {rust}", tokensSub: "{zh} vs {rust} · moins, c’est mieux", outputSub: "{rust} vs {zh} tokens/exéc.", costSub: "Rust {rust} · {delta} % en dessous" },
+  zh: { first: "首试通过 · 中文", tokens: "每次运行 token · 中文 vs Rust", output: "Rust 多出的输出", cost: "每次成功成本 · 中文",
+    firstSub: "{first}/{runs} 次运行 · Rust {rust}", tokensSub: "{zh} vs {rust} · 越低越好", outputSub: "{rust} vs {zh} tokens/次", costSub: "Rust {rust} · 低 {delta}%" }
+};
+const BLOCK_I18N = {
+  en: {
+    explain: { kicker: "Why the output matters", title: "Output is the expensive part.",
+      body: "The longer the program, the more of the bill is written token by token. Jian keeps generated source short, and shorter source means fewer repair turns. On a 4,000-token task, the fixed prompt premium is noise; on a 900-token task, it is the whole result.",
+      labels: ["Output / run", "Input / run", "Generation / run"], foot: "Cost is estimated from list prices, not a bill." },
+    ds: { kicker: "The agent loop", title: "Built for DeepSeek subagents.",
+      body: "Chinese keywords, a compact grammar card, and a check/run loop with no project setup. Everything here is measured on DeepSeek V4.1 Flash — not assumed.",
+      facts: ["no Cargo", "check + codegen", "less output without the outlier"] }
+  },
+  es: {
+    explain: { kicker: "Por qué importa la salida", title: "La salida es la parte cara.",
+      body: "Cuanto más largo el programa, más de la factura se escribe token a token. Jian mantiene corto el código generado, y menos código significa menos turnos de reparación. En una tarea de 4.000 tokens, el sobrecosto fijo del prompt es ruido; en una de 900, es todo el resultado.",
+      labels: ["Salida / ejecución", "Entrada / ejecución", "Generación / ejecución"], foot: "El coste se estima con precios de lista, no es una factura." },
+    ds: { kicker: "El bucle del agente", title: "Hecho para subagentes de DeepSeek.",
+      body: "Palabras clave en chino, una tarjeta de gramática compacta y un bucle check/run sin configuración de proyecto. Todo se mide en DeepSeek V4.1 Flash, no se asume.",
+      facts: ["sin Cargo", "check + codegen", "menos salida sin el valor atípico"] }
+  },
+  fr: {
+    explain: { kicker: "Pourquoi la sortie compte", title: "La sortie est la partie chère.",
+      body: "Plus le programme est long, plus la facture s’écrit token par token. Jian garde le code généré court, et moins de code signifie moins de tours de réparation. Sur une tâche de 4 000 tokens, le surcoût fixe du prompt est du bruit ; sur une tâche de 900, c’est tout le résultat.",
+      labels: ["Sortie / exécution", "Entrée / exécution", "Génération / exécution"], foot: "Le coût est estimé à partir des tarifs, pas d’une facture." },
+    ds: { kicker: "La boucle de l’agent", title: "Conçu pour les sous-agents DeepSeek.",
+      body: "Mots-clés chinois, fiche de grammaire compacte et boucle check/run sans configuration de projet. Tout est mesuré sur DeepSeek V4.1 Flash, rien n’est supposé.",
+      facts: ["sans Cargo", "check + codegen", "moins de sortie sans l’outlier"] }
+  },
+  zh: {
+    explain: { kicker: "为什么输出才是成本", title: "输出才是昂贵的那部分。",
+      body: "程序越长，账单中按 token 计费的部分就越多。Jian 让生成代码保持短小，代码更短意味着更少修复回合。在 4,000 token 的任务里，固定的 prompt 额外开销只是噪声；在 900 token 的任务里，它就是全部结果。",
+      labels: ["输出 / 次", "输入 / 次", "生成 / 次"], foot: "成本按标价估算，不是账单。" },
+    ds: { kicker: "Agent 循环", title: "为 DeepSeek 子代理而生。",
+      body: "中文关键字、精简语法卡，以及无需项目配置的检查/运行循环。所有数据都来自 DeepSeek V4.1 Flash 实测，而非假设。",
+      facts: ["无 Cargo", "检查 + 代码生成", "剔除异常值后输出仍更少"] }
+  }
+};const FEATURE_I18N = {
+  en: {
+    kicker: "{tasks} tasks · output + total tokens",
+    title: "Rust writes <span class=\"hl\">~{pct}% more output</span>. The heavier the task, the wider the gap.",
+    note: "Jian wrote <b>{zhOut}</b> output tokens per run; Rust wrote <b>{rustOut}</b>. On <b>json_config</b>, both passed first try and Rust wrote <b>{jsX}×</b> more; on <b>time_window</b>, <b>{twX}×</b> more across two attempts. Input was nearly equal ({zhIn} vs {rustIn}).",
+    foot: "Chinese and Rust each passed <b>{runs}/{runs}</b>. Jian needed <b>{zhExtra}</b> extra attempts, Rust <b>{rustExtra}</b>. Generation was <b>{gen}%</b> faster."
+  },
+  es: {
+    kicker: "{tasks} tareas · salida + tokens totales",
+    title: "Rust escribe <span class=\"hl\">~{pct}% más de salida</span>. Cuanto más pesada la tarea, mayor la diferencia.",
+    note: "Jian escribió <b>{zhOut}</b> tokens de salida por ejecución; Rust, <b>{rustOut}</b>. En <b>json_config</b>, ambos pasaron al primer intento y Rust escribió <b>{jsX}×</b> más; en <b>time_window</b>, <b>{twX}×</b> más en dos intentos. La entrada fue casi igual ({zhIn} vs {rustIn}).",
+    foot: "Jian en chino y Rust superaron <b>{runs}/{runs}</b>. Jian necesitó <b>{zhExtra}</b> intentos extra; Rust, <b>{rustExtra}</b>. La generación fue <b>{gen}%</b> más rápida."
+  },
+  fr: {
+    kicker: "{tasks} tâches · sortie + tokens totaux",
+    title: "Rust écrit <span class=\"hl\">~{pct}% de sortie en plus</span>. Plus la tâche est lourde, plus l'écart se creuse.",
+    note: "Jian a écrit <b>{zhOut}</b> tokens de sortie par exécution ; Rust, <b>{rustOut}</b>. Sur <b>json_config</b>, les deux ont réussi du premier coup et Rust a écrit <b>{jsX}×</b> de plus ; sur <b>time_window</b>, <b>{twX}×</b> de plus en deux essais. L'entrée était presque égale ({zhIn} vs {rustIn}).",
+    foot: "Jian chinois et Rust ont chacun réussi <b>{runs}/{runs}</b>. Jian a eu besoin de <b>{zhExtra}</b> essais supplémentaires, Rust de <b>{rustExtra}</b>. La génération a été <b>{gen}%</b> plus rapide."
+  },
+  zh: {
+    kicker: "{tasks} 个任务 · 输出 + 总 token",
+    title: "Rust 多写约 <span class=\"hl\">{pct}% 的输出</span>。任务越重，差距越大。",
+    note: "Jian 每次运行写 <b>{zhOut}</b> 个输出 token，Rust 写 <b>{rustOut}</b> 个。在 <b>json_config</b> 上，两者都首试通过，Rust 多写 <b>{jsX}×</b>；在 <b>time_window</b> 上，Rust 两次尝试合计多写 <b>{twX}×</b>。输入几乎相同（{zhIn} vs {rustIn}）。",
+    foot: "中文 Jian 与 Rust 各有 <b>{runs}/{runs}</b> 次最终通过。Jian 多用了 <b>{zhExtra}</b> 次尝试，Rust 为 <b>{rustExtra}</b>。生成快 <b>{gen}%</b>。"
+  }
+};
+function fill(s, vars = {}) {
+  return String(s).replace(/\{(\w+)\}/g, (_, k) => vars[k] == null ? "" : String(vars[k]));
+}
+function t(key, vars = {}) {
+  const pack = I18N[locale] || I18N.en;
+  return fill(pack[key] || I18N.en[key] || key, vars);
+}
+function dec(n) { return (locale === "es" || locale === "fr") ? Number(n).toFixed(1).replace(".", ",") : Number(n).toFixed(1); }
 
 const EXAMPLES = {
   zh: {
@@ -1286,18 +1756,141 @@ function seedCount() {
 }
 function seedLabel() {
   const seeds = seedCount();
-  return seeds === 1 ? "1 seed" : `${seeds.toFixed(seeds % 1 ? 1 : 0)} seeds`;
+  return seeds === 1 ? t("seed.one") : t("seed.other", { n: seeds.toFixed(seeds % 1 ? 1 : 0) });
 }
 function friendlyModel() {
   const raw = META.model || "unknown model";
   return /deepseek-v4\.1/i.test(raw) ? "DeepSeek V4.1 Flash" : raw.replace(/^.*\//, "").replace(/#.*$/, "");
 }
 
+function applyI18n() {
+  const pack = I18N[locale] || I18N.en;
+  const L = LOCALES[locale] || LOCALES.en;
+  document.documentElement.lang = L.lang;
+  setText("#lang-code", L.code);
+  $("#lang-btn")?.setAttribute("aria-label", `${pack["gate.label"]}: ${L.label}`);
+  setText("#lang-title", pack["gate.title"]);
+  setText(".lang-sub", pack["gate.sub"]);
+  setText(".lang-hint", pack["gate.hint"]);
+  ["en", "es", "fr", "zh"].forEach(code => setText(`[data-lang="${code}"] small`, pack["gate." + code + "Small"]));
+  const navKey = { hero: "summary", surfaces: "surfaces", benchmark: "results", evidence: "evidence", loop: "loop", method: "method" };
+  $$("[data-section]").forEach(a => {
+    const key = "nav." + (navKey[a.dataset.section] || a.dataset.section);
+    if (pack[key]) a.textContent = pack[key];
+  });
+  setHTML(".intro h1", pack["intro.h1"]);
+  setText(".intro-sub", pack["intro.sub"]);
+  $$(".intro-stats div span").forEach((el, i) => setTextEl(el, pack["intro.stat" + (i + 1)]));
+  const introIcons = ["i-deepseek", "i-cube", "i-check", "i-terminal"];
+  $$(".intro-badges .badge").forEach((el, i) => {
+    setHTML(`.intro-badges .badge:nth-child(${i + 1})`, icon(introIcons[i], "i") + `<span>${esc(pack["intro.badge" + (i + 1)] || "")}</span>`);
+  });
+  setText(".intro-cue span", pack["intro.cue"]);
+  setHTML("#hero h1", pack["summary.h1"]);
+  $$(".ledger div span").forEach((el, i) => setTextEl(el, pack["summary.ledger" + (i + 1)]));
+  const heroIcons = ["i-deepseek", "i-cube", "i-check", "i-terminal"];
+  $$(".hero-badges .badge").forEach((el, i) => {
+    setHTML(`.hero-badges .badge:nth-child(${i + 1})`, icon(heroIcons[i], "i") + `<span>${esc(pack["summary.badge" + (i + 1)] || "")}</span>`);
+  });
+  const primary = $("#hero .hero-actions .btn-primary");
+  if (primary) primary.innerHTML = `${esc(pack["summary.read"])} ${icon("i-arrow-down")}`;
+  const source = $("#hero .hero-actions .btn:not(.btn-primary)");
+  if (source) source.innerHTML = `${icon("i-github")} ${esc(pack["summary.source"])}`;
+  const sections = { overview: "section.overview", surfaces: "section.surfaces", benchmark: "section.results", evidence: "section.evidence", loop: "section.how", method: "section.method" };
+  Object.entries(sections).forEach(([id, key]) => setText(`#${id} .section-head h2`, pack[key]));
+  setHTML("#surfaces .section-head .section-note", pack["surfaces.note"]);
+  setHTML("#benchmark .section-head .section-note", pack["results.note"]);
+  setHTML("#evidence .section-head .section-note", pack["evidence.note"]);
+  setHTML("#loop .section-head .section-note", pack["how.note"]);
+  setHTML("#method .section-head .section-note", pack["method.note"]);
+  const B = BLOCK_I18N[locale] || BLOCK_I18N.en;
+  setText("#overview .explain .panel-kicker", B.explain.kicker);
+  setText("#overview .explain h3", B.explain.title);
+  setText("#overview .explain > p:nth-of-type(2)", B.explain.body);
+  setText("#overview .explain > p:nth-of-type(3)", B.explain.foot);
+  $$("#overview .explain .stat-list dt").forEach((el, i) => setTextEl(el, B.explain.labels[i]));
+  setText("#overview .deepseek-strip .panel-kicker", B.ds.kicker);
+  setText("#overview .deepseek-strip h3", B.ds.title);
+  setText("#overview .deepseek-strip .ds-copy p:nth-of-type(2)", B.ds.body);
+  $$("#overview .deepseek-strip .ds-facts span").forEach((el, i) => setTextEl(el, B.ds.facts[i]));
+  setText(".cta-band h2", pack["cta.title"]);
+  const ctaButtons = $$(".cta-band .cta-actions .btn");
+  if (ctaButtons[0]) ctaButtons[0].innerHTML = `${icon("i-github")} ${esc(pack["cta.star"])}`;
+  if (ctaButtons[1]) ctaButtons[1].innerHTML = `${esc(pack["cta.results"])} ${icon("i-arrow-right")}`;
+  const foot = $(".foot-left");
+  if (foot) foot.innerHTML = `<span class="mark-mini">简</span>${esc(pack["footer.text"])}`;
+}
+function setTextEl(el, value) { if (el && value != null) el.textContent = value; }
+
+let gateOpen = false;
+function openGate() {
+  const gate = $("#lang-gate");
+  if (!gate) return;
+  gateOpen = true;
+  gate.classList.add("on");
+  document.documentElement.classList.add("gate-open");
+  setTimeout(() => {
+    const target = gate.querySelector('.lang-option[aria-current="true"]') || gate.querySelector(".lang-option");
+    target?.focus();
+  }, 60);
+}
+function closeGate(startIntro) {
+  const gate = $("#lang-gate");
+  gate?.classList.remove("on");
+  document.documentElement.classList.remove("gate-open");
+  gateOpen = false;
+  if (startIntro) {
+    document.documentElement.classList.add("intro-ready");
+  }
+}
+function setLanguage(code) {
+  locale = LOCALES[code] ? code : "en";
+  try { localStorage.setItem("jian:lang", locale); } catch {}
+  applyI18n();
+  renderHero();
+  renderKpis();
+  renderHeadline();
+  renderMethod();
+  $$(".lang-option").forEach(b => b.setAttribute("aria-current", String(b.dataset.lang === locale)));
+  sfx("lang");
+}
+function initGate() {
+  let saved = "en", hasSaved = false;
+  try { saved = localStorage.getItem("jian:lang") || "en"; hasSaved = !!localStorage.getItem("jian:lang"); } catch {}
+  locale = LOCALES[saved] ? saved : "en";
+  applyI18n();
+  $$(".lang-option").forEach(b => {
+    b.setAttribute("aria-current", String(b.dataset.lang === locale));
+    b.addEventListener("click", () => {
+      setLanguage(b.dataset.lang);
+      closeGate(true);
+    });
+  });
+  $("#lang-close")?.addEventListener("click", () => closeGate(true));
+  $("#lang-btn")?.addEventListener("click", () => { sfx("nav"); openGate(); });
+  document.addEventListener("keydown", e => {
+    if (!gateOpen) return;
+    if (e.key === "Escape") { closeGate(true); return; }
+    if (e.key !== "Tab") return;
+    const f = $$("#lang-gate button:not([disabled])").filter(el => el.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  if (hasSaved) {
+    closeGate(true);
+  } else {
+    openGate();
+  }
+}
+
 function formatValue(v, fmt) {
   if (v == null || !isFinite(v)) return "n/a";
-  if (fmt === "pct1") return (Math.round(v * 1000) / 10) + "%";
-  if (fmt === "signed1") return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%";
-  if (fmt === "ratio") return Math.abs(v).toFixed(1) + "×";
+  if (fmt === "pct1") return dec(Math.round(v * 1000) / 10) + "%";
+  if (fmt === "signed1") return (v > 0 ? "+" : v < 0 ? "−" : "") + dec(Math.abs(v)) + "%";
+  if (fmt === "ratio") return dec(Math.abs(v)) + "×";
+  if (fmt === "pctMore") return Math.round(v) + "%";
   if (fmt === "money") return "$" + Number(v).toFixed(6);
   return Math.round(v).toLocaleString();
 }
@@ -1311,15 +1904,30 @@ function renderHero() {
   const out = outputRatio(zh, rust);
   const costD = pctChange(zh.costPerSuccess, rust.costPerSuccess);
   if (d == null) return;
+  const counts = kindCounts();
+  const agg = taskAgg();
+  const peak = agg.reduce((a, b) => (b.outRatio || 0) > (a.outRatio || 0) ? b : a, { outRatio: 0, task: "" });
+  const peakRatio = peak.outRatio ? `${Math.round(peak.outRatio)}×` : "n/a";
+  const outPct = out == null ? 0 : Math.max(0, Math.round((out - 1) * 100 / 10) * 10);
+  const tokensPhrase = d <= 0
+    ? t("summary.tokensLess", { pct: dec(Math.abs(d)) })
+    : t("summary.tokensLess", { pct: dec(Math.abs(d)) }).replace(/fewer|menos|moins|少用/g, "");
+  const outputPhrase = t("summary.outputMore", { pct: outPct });
+  const peakPhrase = t("summary.peakLess", { ratio: peakRatio });
   setText("#hero-tokens", signed1(d));
   setText("#hero-output", out == null ? "n/a" : ratioText(out));
+  setText("#hero-peak", peakRatio);
+  const peakEl = $("#hero-peak");
+  if (peakEl) {
+    peakEl.title = peak.task || "";
+    peakEl.setAttribute("aria-label", `${peakRatio} less output${peak.task ? " on " + peak.task : ""}`);
+  }
   setText("#hero-cost", signed1(costD));
-  setText("#hero-pass", pct1(zh.pass1));
-  const counts = kindCounts();
-  setText("#hero-meta", `${friendlyModel()} · ${ALL_TASKS.length} tasks · ${seedLabel()} · ${counts.implement || 0} from scratch`);
-  setHTML("#hero-lede-tokens", `${Math.abs(d).toFixed(1)}% ${d <= 0 ? "fewer" : "more"} tokens`);
-  setHTML("#hero-lede-output", out == null ? "output data unavailable" : out >= 1 ? `${ratioText(out)} fewer output tokens` : `${ratioText(1 / out)} more output tokens`);
-  setHTML("#hero-lede-cost", `${Math.abs(costD).toFixed(1)}% ${costD <= 0 ? "less" : "more"} per success`);
+  setHTML("#hero-lede", t("summary.lede", { tokens: tokensPhrase, output: outputPhrase, peak: peakPhrase }));
+  setText("#hero-meta", t("summary.meta", { pass: pct1(zh.pass1), tasks: ALL_TASKS.length, seeds: seedLabel(), scratch: counts.implement || 0 }));
+  setText("#intro-tokens", signed1(d));
+  setText("#intro-output", `${outPct}%`);
+  setText("#intro-pass", pct1(zh.pass1));
 }
 
 function renderKpis() {
@@ -1328,36 +1936,37 @@ function renderKpis() {
   const d = pctChange(zh.tokensPerRun, rust.tokensPerRun);
   const out = outputRatio(zh, rust);
   const costD = pctChange(zh.costPerSuccess, rust.costPerSuccess);
+  const K = KPI_I18N[locale] || KPI_I18N.en;
   const cards = [
     {
-      k: "First-try pass · Chinese",
+      k: K.first,
       v: zh.pass1,
       f: "pct1",
-      s: `${zh.first}/${zh.runs} runs · Rust ${pct1(rust.pass1)}`,
+      s: fill(K.firstSub, { first: zh.first, runs: zh.runs, rust: pct1(rust.pass1) }),
       c: "var(--pine)",
       cls: zh.pass1 != null && rust.pass1 != null && zh.pass1 >= rust.pass1 ? "good" : "bad"
     },
     {
-      k: "Tokens / run · Chinese vs Rust",
+      k: K.tokens,
       v: d,
       f: "signed1",
-      s: `${int(zh.tokensPerRun)} vs ${int(rust.tokensPerRun)} · lower is better`,
+      s: fill(K.tokensSub, { zh: int(zh.tokensPerRun), rust: int(rust.tokensPerRun) }),
       c: "var(--cinnabar)",
       cls: d != null && d <= 0 ? "good" : "bad"
     },
     {
-      k: "Output tokens / run",
-      v: out,
-      f: "ratio",
-      s: `${int(zh.outputPerRun)} vs ${int(rust.outputPerRun)} · ${out == null ? "n/a" : out >= 1 ? ratioText(out) + " smaller" : ratioText(1 / out) + " larger"}`,
-      c: "var(--blue)",
+      k: K.output,
+      v: out == null ? null : Math.round((out - 1) * 100 / 10) * 10,
+      f: "pctMore",
+      s: fill(K.outputSub, { rust: int(rust.outputPerRun), zh: int(zh.outputPerRun) }),
+      c: "var(--accent)",
       cls: out != null && out >= 1 ? "good" : "bad"
     },
     {
-      k: "Cost / success · Chinese",
+      k: K.cost,
       v: zh.costPerSuccess,
       f: "money",
-      s: `Rust ${money(rust.costPerSuccess)} · ${costD == null ? "n/a" : Math.abs(costD).toFixed(1) + "% " + (costD <= 0 ? "below" : "above")}`,
+      s: fill(K.costSub, { rust: money(rust.costPerSuccess), delta: costD == null ? "n/a" : dec(Math.abs(costD)) }),
       c: "var(--ochre)",
       cls: costD != null && costD <= 0 ? "good" : "bad"
     }
@@ -1377,7 +1986,7 @@ function renderHeadline() {
   const out = outputRatio(zh, rust);
   const genD = pctChange(zh.genPerRun, rust.genPerRun);
   const inputD = pctChange(zh.inputPerRun, rust.inputPerRun);
-  setText("#headline-kicker", `${ALL_TASKS.length} tasks · tokens per run`);
+  setText("#headline-kicker", `${ALL_TASKS.length} tasks · output + total tokens`);
   if (d == null) {
     setText("#headline-copy", "No Chinese baseline in this record.");
     setText("#headline-note", "");
@@ -1385,12 +1994,22 @@ function renderHeadline() {
     setHTML("#core-bars", `<div class="empty">No comparison data.</div>`);
     return;
   }
-  const outPhrase = out == null ? "output data" : out >= 1 ? `${ratioText(out)} fewer output tokens` : `${ratioText(1 / out)} more output tokens`;
-  setHTML("#headline-copy", d <= 0
-    ? `Chinese Jian writes <span class="hl">${outPhrase}</span> than plain Rust — and <span class="hl">${Math.abs(d).toFixed(1)}% fewer tokens</span> overall.`
-    : `Chinese Jian writes <span class="hl">${outPhrase}</span> than plain Rust, but <span class="warn">${Math.abs(d).toFixed(1)}% more tokens</span> overall in this record.`);
-  setHTML("#headline-note", `Output is <b>${int(zh.outputPerRun)}</b> vs <b>${int(rust.outputPerRun)}</b> tokens per run. Input is ${inputD <= 0 ? "lower" : "higher"} by <b>${Math.abs(inputD).toFixed(1)}%</b> (${int(zh.inputPerRun)} vs ${int(rust.inputPerRun)}), so the saving comes from generated source, not the prompt.`);
-  setHTML("#headline-foot", `Chinese and Rust each passed <b>${zh.successes}/${zh.runs}</b> final runs. Model generation was <b>${Math.abs(genD).toFixed(1)}%</b> ${genD <= 0 ? "faster" : "slower"}. Lower is better.`);
+  const agg = taskAgg();
+  const tw = agg.find(x => x.task === "time_window");
+  const js = agg.find(x => x.task === "json_config");
+  const outPct = out == null ? 0 : Math.max(0, Math.round((out - 1) * 100 / 10) * 10);
+  const extra = v => DATA.filter(r => r.variant === v).reduce((a, r) => a + Math.max(0, (r.attempts || 1) - 1), 0);
+  const F = FEATURE_I18N[locale] || FEATURE_I18N.en;
+  setText("#headline-kicker", fill(F.kicker, { tasks: ALL_TASKS.length }));
+  setHTML("#headline-copy", fill(F.title, { pct: outPct }));
+  setHTML("#headline-note", fill(F.note, {
+    zhOut: int(zh.outputPerRun), rustOut: int(rust.outputPerRun),
+    jsX: js ? Math.round(js.outRatio) : 0, twX: tw ? Math.round(tw.outRatio) : 0,
+    zhIn: int(zh.inputPerRun), rustIn: int(rust.inputPerRun)
+  }));
+  setHTML("#headline-foot", fill(F.foot, {
+    runs: zh.runs, zhExtra: extra("zh"), rustExtra: extra("rust"), gen: Math.abs(genD).toFixed(1)
+  }));
   const max = Math.max(zh.tokensPerRun || 0, rust.tokensPerRun || 0, 1);
   setHTML("#core-bars", [
     { id: "zh", s: zh },
@@ -1431,7 +2050,7 @@ function selectSurface(id) {
     btn.tabIndex = on ? 0 : -1;
   });
   renderExample();
-  ping(540);
+  sfx("tab");
 }
 
 function highlight(code) {
@@ -1644,7 +2263,7 @@ function renderMethod() {
   setText("#run-scratch", String(counts.implement || 0));
   setText("#run-debug", String(counts.debug || 0));
   setText("#run-modify", String(counts.modify || 0));
-  setHTML("#overview-note", `${esc(friendlyModel())}, thinking off, temperature 0. ${ALL_TASKS.length} tasks × ${seedText} × ${VARIANTS.length} surfaces. ${counts.implement || 0} implement tasks start from scratch; ${counts.debug || 0} debug and ${counts.modify || 0} modify tasks start from the same broken source. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.`);
+  setHTML("#overview-note", t("overview.note", { model: friendlyModel(), tasks: ALL_TASKS.length, seeds: seedText, surfaces: VARIANTS.length, scratch: counts.implement || 0, debug: counts.debug || 0, modify: counts.modify || 0 }));
   setText("#prov-summary", `${DATA.length} runs · ${ALL_TASKS.length} tasks × ${seedText} × ${VARIANTS.length} surfaces`);
   const zh = variantStats("zh");
   const rust = baseline();
@@ -1653,8 +2272,14 @@ function renderMethod() {
   const costD = pctChange(zh.costPerSuccess, rust.costPerSuccess);
   const inputD = pctChange(zh.inputPerRun, rust.inputPerRun);
   const cheaper = cheaperCount();
+  const exRows = v => DATA.filter(r => r.variant === v && r.task !== "time_window");
+  const exZh = stats(exRows("zh"));
+  const exRust = stats(exRows("rust"));
+  const exD = pctChange(exZh.tokensPerRun, exRust.tokensPerRun);
+  const exOut = outputRatio(exZh, exRust);
+  const tw = taskAgg().find(x => x.task === "time_window");
   if (d != null) {
-    setHTML("#caveat-copy", `Chinese vs Rust: <span class="hl">${Math.abs(d).toFixed(1)}% ${d <= 0 ? "fewer" : "more"} tokens</span>, <span class="hl">${out == null ? "n/a" : out >= 1 ? ratioText(out) + " fewer" : ratioText(1 / out) + " more"} output tokens</span>, <span class="hl">${Math.abs(costD).toFixed(1)}% ${costD <= 0 ? "less" : "more"} cost per success</span>. Input was ${signed1(inputD)}. Short tasks can favor Rust; <b>${cheaper}</b> of ${ALL_TASKS.length} were cheaper in Chinese.`);
+    setHTML("#caveat-copy", `Chinese vs Rust: <span class="hl">${Math.abs(d).toFixed(1)}% ${d <= 0 ? "fewer" : "more"} tokens</span>, <span class="hl">${out == null ? "n/a" : out >= 1 ? ratioText(out) + " fewer" : ratioText(1 / out) + " more"} output tokens</span>, <span class="hl">${Math.abs(costD).toFixed(1)}% ${costD <= 0 ? "less" : "more"} cost per success</span>. The aggregate is driven by <b>time_window</b>${tw ? ` (${int(Math.abs(tw.dTok))} tokens/run)` : ""}; without it, totals are <b>${signed1(exD)}</b> while output is still <b>${ratioText(exOut)}</b> lower. <b>${cheaper}</b> of ${ALL_TASKS.length} tasks were cheaper in Chinese.`);
   } else {
     setText("#caveat-copy", "The gap is in output tokens and reliability, not raw input. Read it as one suite, not a universal verdict.");
   }
@@ -1674,43 +2299,157 @@ function replayFills(root) {
 }
 
 let soundOn = false;
+let ambWant = false;
 let audioCtx = null;
-function ping(freq = 620, dur = .05, vol = .025) {
-  if (!soundOn) return;
+let pad = null;
+function ensureAudio() {
   try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    const o = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    o.type = "sine";
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(vol, audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(.0001, audioCtx.currentTime + dur);
+    if (!audioCtx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      audioCtx = new C();
+      audioCtx.master = audioCtx.createGain();
+      audioCtx.master.gain.value = .9;
+      audioCtx.master.connect(audioCtx.destination);
+    }
+    if (audioCtx.state === "suspended" || audioCtx.state === "interrupted") audioCtx.resume().catch(() => {});
+    return audioCtx;
+  } catch { return null; }
+}
+function tone(freq, dur = .06, vol = .02, type = "sine", delay = 0) {
+  if (!soundOn) return;
+  const c = ensureAudio();
+  if (!c) return;
+  try {
+    const t = c.currentTime + delay;
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + .012);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
     o.connect(g);
-    g.connect(audioCtx.destination);
-    o.start();
-    o.stop(audioCtx.currentTime + dur);
+    g.connect(c.master);
+    o.start(t);
+    o.stop(t + dur + .03);
+  } catch {}
+}
+function ping(freq = 620, dur = .05, vol = .025) { tone(freq, dur, vol, "sine"); }
+function sfx(name) {
+  if (!soundOn) return;
+  switch (name) {
+    case "lang": tone(523.25, .2, .028, "triangle"); tone(783.99, .28, .022, "triangle", .07); break;
+    case "nav": tone(392, .05, .018, "sine"); break;
+    case "tab": tone(494, .055, .016, "sine"); break;
+    case "copy": tone(880, .05, .018); tone(1318.5, .09, .015, "sine", .055); break;
+    case "run": tone(196, .18, .02, "triangle"); break;
+    case "toggle": tone(440, .08, .02, "sine"); break;
+    case "reveal": tone(110, .9, .016, "sine"); tone(164.81, .9, .012, "sine", .08); break;
+  }
+}
+function startPad() {
+  if (!soundOn || pad) return;
+  const c = ensureAudio();
+  if (!c) return;
+  try {
+    const out = c.createGain();
+    out.gain.value = 0;
+    out.connect(c.master);
+    const f = c.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 460;
+    f.Q.value = .6;
+    f.connect(out);
+    const lfo = c.createOscillator();
+    const lg = c.createGain();
+    lfo.frequency.value = .07;
+    lg.gain.value = 130;
+    lfo.connect(lg);
+    lg.connect(f.frequency);
+    lfo.start();
+    const notes = [[55, "triangle", -6], [82.41, "sine", 5], [110, "triangle", 7], [164.81, "sine", -4]];
+    pad = { out, f, lfo, oscs: [] };
+    notes.forEach(([hz, type, det]) => {
+      const o = c.createOscillator();
+      o.type = type;
+      o.frequency.value = hz;
+      o.detune.value = det;
+      o.connect(f);
+      o.start();
+      pad.oscs.push(o);
+    });
+    out.gain.linearRampToValueAtTime(.03, c.currentTime + 2.8);
+  } catch { pad = null; }
+}
+function stopPad(fade = 1.1) {
+  if (!pad || !audioCtx) return;
+  const p = pad;
+  const c = audioCtx;
+  pad = null;
+  try {
+    const t = c.currentTime;
+    p.out.gain.cancelScheduledValues(t);
+    p.out.gain.setValueAtTime(Math.max(p.out.gain.value, .0001), t);
+    p.out.gain.linearRampToValueAtTime(.0001, t + fade);
+    setTimeout(() => {
+      try { p.oscs.forEach(o => o.stop()); p.lfo.stop(); } catch {}
+      try { p.out.disconnect(); p.f.disconnect(); } catch {}
+    }, fade * 1000 + 80);
   } catch {}
 }
 function applySound(on) {
   soundOn = on;
   const b = $("#sound-toggle");
+  const a = $("#amb-toggle");
   if (b) {
     b.setAttribute("aria-pressed", String(on));
     b.title = on ? "Sound on" : "Sound off";
     b.setAttribute("aria-label", on ? "Disable interface sound" : "Enable interface sound");
   }
+  if (a) {
+    a.disabled = !on;
+    a.setAttribute("aria-pressed", String(on && ambWant));
+    a.setAttribute("aria-label", on && ambWant ? "Ambient pad on" : "Ambient pad off");
+    a.title = on && ambWant ? "Ambient pad on" : "Ambient pad off";
+  }
   try { localStorage.setItem("jian:sound", on ? "1" : "0"); } catch {}
+  if (!on) stopPad(.45);
 }
 function initSound() {
-  let saved = false;
-  try { saved = localStorage.getItem("jian:sound") === "1"; } catch {}
+  let saved = true, savedAmb = false;
+  try {
+    const raw = localStorage.getItem("jian:sound");
+    if (raw !== null) saved = raw === "1";
+    savedAmb = localStorage.getItem("jian:amb") === "1";
+  } catch {}
+  ambWant = savedAmb;
   applySound(saved);
   $("#sound-toggle")?.addEventListener("click", () => {
     const on = !soundOn;
     applySound(on);
-    if (on) ping(880, .06, .03);
+    sfx("toggle");
+    if (on && ambWant) startPad();
   });
+  $("#amb-toggle")?.addEventListener("click", () => {
+    if (!soundOn) return;
+    ambWant = !ambWant;
+    try { localStorage.setItem("jian:amb", ambWant ? "1" : "0"); } catch {}
+    if (ambWant) startPad(); else stopPad();
+    applySound(soundOn);
+    sfx("toggle");
+  });
+  if (soundOn && ambWant) {
+    const arm = () => startPad();
+    addEventListener("pointerdown", arm, { once: true, capture: true });
+    addEventListener("keydown", arm, { once: true, capture: true });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!audioCtx) return;
+    if (document.hidden) { stopPad(.25); audioCtx.suspend().catch(() => {}); }
+    else if (soundOn) audioCtx.resume().catch(() => {});
+  });
+  addEventListener("pagehide", () => { stopPad(.05); try { audioCtx?.close(); } catch {} });
 }
 
 function setMenu(open) {
@@ -1726,7 +2465,7 @@ function initMenu() {
   $("#menu-btn")?.addEventListener("click", () => {
     const open = $("#mobile-nav").hidden;
     setMenu(open);
-    ping(open ? 660 : 440);
+    sfx("nav");
   });
   $$("#mobile-nav a").forEach(a => a.addEventListener("click", () => setMenu(false)));
   document.addEventListener("click", e => {
@@ -1765,17 +2504,17 @@ function initControls() {
       b.setAttribute("aria-pressed", String(b === btn));
     });
     renderSurfaceBars();
-    ping(520);
+    sfx("tab");
   }));
   $("#view-toggle").addEventListener("click", () => {
     state.view = state.view === "delta" ? "absolute" : "delta";
     renderSurfaceBars();
-    ping(500);
+    sfx("tab");
   });
   $("#table-sort").addEventListener("change", e => {
     state.tableSort = e.target.value;
     renderTable();
-    ping(500);
+    sfx("tab");
   });
   $("#copy-code").addEventListener("click", async () => {
     const btn = $("#copy-code");
@@ -1800,10 +2539,10 @@ function initControls() {
     if (copied) {
       btn.innerHTML = icon("i-check") + "<span>Copied</span>";
       btn.classList.add("copied");
-      ping(880, .06, .03);
+      sfx("copy");
     } else {
       btn.innerHTML = "<span>Copy failed</span>";
-      ping(220, .08, .03);
+      sfx("toggle");
     }
     setTimeout(() => {
       btn.innerHTML = icon("i-copy") + "<span>Copy</span>";
@@ -1816,7 +2555,7 @@ function initControls() {
     out.classList.add("on");
     out.innerHTML = `<span class="dim">$ ${esc(x.cmd)}</span><br><span class="out">${esc(x.output).replace(/\n/g, "<br>")}</span>`;
     setText("#run-note", "sample output from the checked-in example · not executed in your browser");
-    ping(660, .06, .03);
+    sfx("run");
   });
 }
 
@@ -1831,8 +2570,9 @@ function initScroll() {
     topbar.classList.toggle("scrolled", scrollY > 24);
     let current = "";
     for (const s of sections) if (s.getBoundingClientRect().top < innerHeight * .38) current = s.id;
+    const currentLink = current === "overview" ? "hero" : current;
     links.forEach(a => {
-      if (a.dataset.section === current) a.setAttribute("aria-current", "true");
+      if (a.dataset.section === currentLink) a.setAttribute("aria-current", "true");
       else a.removeAttribute("aria-current");
     });
   }
@@ -1875,10 +2615,14 @@ function init() {
   renderExample();
   initHeroCode();
   initSound();
+  initGate();
   initMenu();
   initControls();
   renderAll();
   initScroll();
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-section], .intro-cue, .scroll-cue")) sfx("nav");
+  });
 }
 init();
 
