@@ -59,7 +59,7 @@ const TEMPLATE: &str = r####"
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#101714">
-<meta name="description" content="Jian is a typed language for DeepSeek subagents: one file, readable Rust out. Across 24 tasks: 11.4% fewer tokens, 200% more output from Rust, and 33.4% lower cost per success.">
+<meta name="description" content="Jian is a typed language for DeepSeek subagents: one file, readable Rust out. Across 24 tasks: 11.4% fewer tokens than native Rust, 200% more output from Rust, and 33.4% lower cost per success.">
 <title>Jian 简 · the language for DeepSeek subagents</title>
 <link rel="icon" id="favicon" href="data:,">
 <style>
@@ -253,7 +253,7 @@ const TEMPLATE: &str = r####"
   .lang-option b { font: 600 20px/1.1 var(--display); letter-spacing: -.02em; }
   .lang-option small { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 1.45; }
   .lang-hint { margin: 18px 0 0; color: var(--faint); font: 600 9.5px/1.4 var(--mono); }
-  .lang-btn { width: auto; padding: 0 8px; gap: 6px; }
+  .lang-btn { width: 32px; padding: 0; }
   .lang-code { font: 600 9.5px/1 var(--mono); letter-spacing: .08em; }
 
   .intro {
@@ -278,14 +278,28 @@ const TEMPLATE: &str = r####"
   }
   .intro-status i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(101, 184, 145, .12); }
   .intro-status span { color: var(--faint); letter-spacing: .06em; text-transform: none; }
-  .intro-mark { position: relative; width: clamp(160px, 19vw, 220px); aspect-ratio: 1; display: grid; place-items: center; margin-bottom: 32px; }
+  .intro-mark { position: relative; width: clamp(200px, 24vw, 300px); aspect-ratio: 1; display: grid; place-items: center; margin-bottom: 32px; }
   .intro-ring { position: absolute; inset: 4%; border: 1px solid rgba(101, 184, 145, .32); border-radius: 50%; opacity: 0; transform: scale(.82); }
   html.intro-ready .intro-ring { animation: introRing 1.2s .12s var(--ease-out) both; }
   .intro-seal {
+    position: relative; z-index: 1;
     width: 72%; height: 72%; object-fit: contain; opacity: 0; transform: scale(.82) rotate(-7deg);
     filter: drop-shadow(0 0 46px rgba(101, 184, 145, .22));
   }
   html.intro-ready .intro-seal { animation: introSeal 1.05s .22s var(--ease-out) both; }
+  .intro-particles { position: absolute; inset: 0; pointer-events: none; }
+  .intro-particles span {
+    position: absolute; left: 50%; top: 50%; color: var(--accent); opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateX(18px) scale(.7);
+  }
+  .intro-particles svg { width: 14px; height: 14px; filter: drop-shadow(0 0 8px rgba(101, 184, 145, .35)); }
+  html.intro-ready .intro-particles span { animation: introEmit 1.35s var(--delay) var(--ease-out) both; }
+  @keyframes introEmit {
+    0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateX(18px) scale(.7); }
+    18% { opacity: .8; }
+    100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateX(var(--d)) scale(.95); }
+  }
+  .intro-tag { margin: 20px 0 0; color: var(--muted); font-size: clamp(15px, 1.5vw, 18px); line-height: 1.5; opacity: 0; }
   .intro-eyebrow { margin: 0 0 18px; }
   .intro h1 {
     margin: 0; max-width: 1000px; font: 600 clamp(44px, 6.6vw, 88px)/.96 var(--display);
@@ -313,17 +327,12 @@ const TEMPLATE: &str = r####"
   .intro-cue i { position: relative; width: 1px; height: 38px; background: var(--rule-strong); overflow: hidden; }
   .intro-cue i::after { content: ""; position: absolute; left: 0; top: -40%; width: 1px; height: 40%; background: var(--accent); animation: scrollLine 2.1s ease-in-out infinite; }
   .intro-cue:hover { color: var(--ink); }
-  html.intro-ready .intro-eyebrow, html.intro-ready .intro h1,
-  html.intro-ready .intro-sub, html.intro-ready .intro-stats,
-  html.intro-ready .intro-badges, html.intro-ready .intro-cue {
-    animation: riseIn .75s var(--ease-out) both;
+  html.intro-ready .intro h1, html.intro-ready .intro-tag, html.intro-ready .intro-cue {
+    animation: riseIn .8s var(--ease-out) both;
   }
-  html.intro-ready .intro-eyebrow { animation-delay: .34s; }
-  html.intro-ready .intro h1 { animation-delay: .42s; }
-  html.intro-ready .intro-sub { animation-delay: .52s; }
-  html.intro-ready .intro-stats { animation-delay: .62s; }
-  html.intro-ready .intro-badges { animation-delay: .7s; }
-  html.intro-ready .intro-cue { animation-delay: .8s; }
+  html.intro-ready .intro h1 { animation-delay: 1.7s; }
+  html.intro-ready .intro-tag { animation-delay: 1.95s; }
+  html.intro-ready .intro-cue { animation-delay: 2.15s; }
 
   @keyframes gateIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes gateOut { to { opacity: 0; visibility: hidden; } }
@@ -623,6 +632,29 @@ const TEMPLATE: &str = r####"
   .sample-output .dim { color: #7E9586; }
   .sample-output .out { color: var(--ink); }
 
+  .syntax-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-bottom: 38px; }
+  .keyword-map { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); margin-top: 22px; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
+  .keyword-map div { padding: 15px 12px 15px 0; border-right: 1px solid var(--rule); min-width: 0; }
+  .keyword-map div:last-child { border-right: 0; }
+  .keyword-map b { display: block; color: var(--accent); font: 600 28px/1 "Microsoft YaHei UI", var(--sans); }
+  .keyword-map span { display: block; margin-top: 8px; color: var(--ink-2); font: 600 10px/1 var(--mono); }
+  .keyword-map i { display: block; margin-top: 4px; color: var(--faint); font: 500 9px/1.2 var(--mono); font-style: normal; }
+  .syntax-stats { display: flex; flex-wrap: wrap; margin-top: 22px; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
+  .syntax-stats div { padding: 14px 18px 14px 0; margin-right: 18px; border-right: 1px solid var(--rule); }
+  .syntax-stats div:last-child { border-right: 0; margin-right: 0; padding-right: 0; }
+  .syntax-stats b { display: block; color: var(--ink); font: 600 23px/1 var(--display); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .syntax-stats span { display: block; margin-top: 7px; color: var(--faint); font: 600 8.5px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+  .task-panel { margin-top: 10px; }
+  .task-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
+  .task-code { border: 1px solid var(--rule); border-radius: 2px; background: var(--code-bg); overflow: hidden; min-width: 0; }
+  .task-code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid rgba(217,232,220,.12); color: var(--faint); font: 600 9px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+  .task-code-head .lang { color: var(--accent); }
+  .task-pre { margin: 0; padding: 16px; max-height: 380px; overflow: auto; background: var(--code-bg); color: var(--code-ink); font: 500 11px/1.65 var(--mono); tab-size: 2; }
+  .task-pre .kw { color: var(--accent); }
+  .task-pre .ty { color: var(--ink-2); }
+  .task-pre .str { color: #C6D8CC; }
+  .task-pre .num { color: var(--ink); }
+  .task-pre .com { color: #758B7C; font-style: italic; }
   .bench-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .65fr); gap: 48px; align-items: start; }
   .chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; }
@@ -715,6 +747,7 @@ const TEMPLATE: &str = r####"
   .task-cell b { color: var(--ink); font-weight: 650; font-size: 11px; }
   .task-cell small { color: var(--faint); font: 600 9px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
   td.best b { color: var(--pine); }
+  td.worst b { color: var(--faint); font-weight: 500; opacity: .82; }
   td.best b::after {
     content: ""; display: inline-block; width: 4px; height: 4px; margin-left: 4px;
     border-radius: 50%; background: var(--pine); vertical-align: 2px;
@@ -830,7 +863,7 @@ const TEMPLATE: &str = r####"
     .nav { gap: 18px; }
     .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(330px, .85fr); gap: 38px; }
     .ledger b { font-size: 26px; }
-    .headline-grid, .bench-grid, .evidence-grid { grid-template-columns: 1fr; gap: 38px; }
+    .headline-grid, .bench-grid, .evidence-grid, .syntax-grid, .task-grid { grid-template-columns: 1fr; gap: 38px; }
     .deepseek-strip { grid-template-columns: auto minmax(0, 1fr); }
     .ds-facts { grid-column: 2; }
     .explain { border-left: 0; padding-left: 0; }
@@ -842,7 +875,7 @@ const TEMPLATE: &str = r####"
     .pipeline { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .pipe-node:nth-child(3)::after, .pipe-node:nth-child(6)::after { display: none; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 980px) {
     .nav { display: none; }
     .menu-btn { display: inline-grid; }
     .repo span { display: none; }
@@ -886,7 +919,7 @@ const TEMPLATE: &str = r####"
     .ds-facts { grid-column: auto; }
     .intro { padding: 80px 16px 48px; }
     .intro-status { margin-bottom: 14px; }
-    .intro-mark { width: 132px; margin-bottom: 18px; }
+    .intro-mark { width: 160px; margin-bottom: 20px; }
     .intro h1 { font-size: clamp(38px, 9.5vw, 50px); }
     html[lang="es"] .intro h1, html[lang="fr"] .intro h1 { font-size: clamp(34px, 8.4vw, 46px); }
     .intro-sub { margin-top: 16px; font-size: 14px; line-height: 1.55; }
@@ -962,6 +995,8 @@ const TEMPLATE: &str = r####"
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
     .reveal, .reveal.in { opacity: 1 !important; transform: none !important; }
     .duo-fill, .bar-fill, .anatomy-in, .anatomy-out, .task-fill { transform: scaleX(1) !important; }
+    html.intro-ready .intro h1, html.intro-ready .intro-tag, html.intro-ready .intro-cue { animation-delay: 0s !important; }
+    .intro-particles { display: none; }
   }
 
 </style>
@@ -979,6 +1014,7 @@ const TEMPLATE: &str = r####"
   <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8M4.8 7.3 8 10.5l3.2-3.2M3 13.5h10"/></symbol>
   <symbol id="i-sound" viewBox="0 0 16 16"><path d="M2.5 6h2L8 3.2v9.6L4.5 10h-2Z"/><path d="M10.5 5.8a3.2 3.2 0 0 1 0 4.4M12.3 4a5.8 5.8 0 0 1 0 8"/></symbol>
   <symbol id="i-waves" viewBox="0 0 16 16"><path d="M1.5 5.5c1.3-1.6 2.6-1.6 3.9 0s2.6 1.6 3.9 0 2.6-1.6 3.9 0"/><path d="M1.5 10c1.3-1.6 2.6-1.6 3.9 0s2.6 1.6 3.9 0 2.6-1.6 3.9 0"/></symbol>
+  <symbol id="i-music" viewBox="0 0 16 16"><path d="M6 12.5V4.5l7-1.5v8"/><circle cx="4" cy="12.5" r="2"/><circle cx="11" cy="11" r="2"/></symbol>
   <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></symbol>
   <symbol id="i-close" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
   <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
@@ -1013,21 +1049,23 @@ const TEMPLATE: &str = r####"
   <nav class="nav" aria-label="Sections">
     <a href="#hero" data-section="hero">Summary</a>
     <a href="#surfaces" data-section="surfaces">Surfaces</a>
+    <a href="#syntax" data-section="syntax">Syntax</a>
     <a href="#benchmark" data-section="benchmark">Results</a>
     <a href="#evidence" data-section="evidence">Where it pays</a>
     <a href="#loop" data-section="loop">How it works</a>
     <a href="#method" data-section="method">Method</a>
   </nav>
   <div class="top-actions">
-    <button class="icon-btn lang-btn" id="lang-btn" type="button" aria-label="Change language" title="Change language"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span class="lang-code" id="lang-code">EN</span></button>
+    <button class="icon-btn lang-btn" id="lang-btn" type="button" aria-label="Change language" title="Change language"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg></button>
     <button class="icon-btn" id="sound-toggle" type="button" aria-pressed="false" aria-label="Enable interface sound" title="Sound off"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></button>
-    <button class="icon-btn" id="amb-toggle" type="button" aria-pressed="false" aria-label="Enable ambient pad" title="Ambient pad off" disabled><svg class="i" aria-hidden="true"><use href="#i-waves"/></svg></button>
+    <button class="icon-btn" id="amb-toggle" type="button" aria-pressed="false" aria-label="Enable music" title="Music off" disabled><svg class="i" aria-hidden="true"><use href="#i-music"/></svg></button>
     <a class="repo" href="https://github.com/crz-dev/jian" target="_blank" rel="noopener" aria-label="Jian on GitHub"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span><svg class="i i-sm" aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
     <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open sections menu"><svg class="i" aria-hidden="true"><use id="menu-icon" href="#i-menu"/></svg></button>
   </div>
   <nav class="mobile-nav" id="mobile-nav" aria-label="Sections" hidden>
     <a href="#hero" data-section="hero">Summary</a>
     <a href="#surfaces" data-section="surfaces">Surfaces</a>
+    <a href="#syntax" data-section="syntax">Syntax</a>
     <a href="#benchmark" data-section="benchmark">Results</a>
     <a href="#evidence" data-section="evidence">Where it pays</a>
     <a href="#loop" data-section="loop">How it works</a>
@@ -1039,25 +1077,22 @@ const TEMPLATE: &str = r####"
   <section class="intro" id="intro">
     <span class="intro-ghost" aria-hidden="true">简</span>
     <div class="wrap intro-inner">
-      <p class="intro-status"><i aria-hidden="true"></i>COMPILER READY <span>· DeepSeek V4.1 Flash</span></p>
       <div class="intro-mark">
         <span class="intro-ring" aria-hidden="true"></span>
+        <div class="intro-particles" aria-hidden="true">
+          <span style="--a:0deg;--d:145px;--delay:.62s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+          <span style="--a:45deg;--d:168px;--delay:.74s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+          <span style="--a:90deg;--d:132px;--delay:.58s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+          <span style="--a:135deg;--d:176px;--delay:.82s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+          <span style="--a:180deg;--d:150px;--delay:.66s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+          <span style="--a:225deg;--d:160px;--delay:.9s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+          <span style="--a:270deg;--d:138px;--delay:.6s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+          <span style="--a:315deg;--d:172px;--delay:.78s"><svg class="i"><use href="#i-deepseek"/></svg></span>
+        </div>
         <img id="brand-icon" class="intro-seal" src="data:image/png;base64,__JIAN_ICON__" alt="Jian seal">
       </div>
-      <p class="eyebrow intro-eyebrow"><span class="eyebrow-dot"></span>JIAN · 简 <span class="eyebrow-dim">/ for DeepSeek subagents</span></p>
-      <h1>One file in.<br><span class="intro-accent">Readable Rust out.</span></h1>
-      <p class="intro-sub">The typed layer between a DeepSeek subagent and a running binary: one checked file, no Cargo, and ordinary Rust you can read.</p>
-      <div class="intro-stats">
-        <div><b id="intro-tokens">11.4%</b><span>fewer tokens</span></div>
-        <div><b id="intro-output">200%</b><span>Rust's extra output</span></div>
-        <div><b id="intro-pass">93.8%</b><span>first-try pass</span></div>
-      </div>
-      <div class="intro-badges">
-        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-deepseek"/></svg>DeepSeek subagents</span>
-        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-cube"/></svg>one file</span>
-        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>type-checked</span>
-        <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg>cached rustc</span>
-      </div>
+      <h1>Fewer tokens.<br><span class="intro-accent">Real Rust.</span></h1>
+      <p class="intro-tag">A language for DeepSeek subagents.</p>
       <a class="intro-cue" href="#hero"><span>Scroll to the summary</span><i aria-hidden="true"></i></a>
     </div>
   </section>
@@ -1066,9 +1101,9 @@ const TEMPLATE: &str = r####"
     <span class="hero-ghost" aria-hidden="true">简</span>
     <div class="wrap hero-grid">
       <div class="hero-main">
-        <p class="eyebrow"><span class="eyebrow-dot"></span>JIAN · 简 <span class="eyebrow-dim">/ 01 · summary · DeepSeek V4.1 Flash</span></p>
+        <p class="eyebrow"><span class="eyebrow-dot"></span>JIAN · 简 <span class="eyebrow-dim" id="hero-eyebrow-dim">/ a language for DeepSeek subagents</span></p>
         <h1><span class="line"><span>A smaller language for</span></span><span class="line"><span><em>DeepSeek subagents</em>.</span></span></h1>
-        <p class="lede" id="hero-lede">Jian keeps Rust's safety, readable output and raw speed, but collapses the agent loop: one file, no Cargo, far fewer output tokens. In the 24-task run, Chinese Jian used <strong class="hl">11.4% fewer tokens</strong> overall, while Rust wrote <strong class="hl">200% more output</strong>. On the heaviest task, Jian wrote <strong class="hl">23× less output</strong>.</p>
+        <p class="lede" id="hero-lede">Jian keeps Rust's safety, readable output and raw speed, but collapses the agent loop: one file, no Cargo, far fewer output tokens. In the 24-task run, Chinese Jian used <strong class="hl">11.4% fewer tokens</strong> than native Rust overall, while Rust wrote <strong class="hl">200% more output</strong>. On the heaviest task, Jian wrote <strong class="hl">23× less output</strong>.</p>
         <div class="hero-badges">
           <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-deepseek"/></svg>tuned for DeepSeek subagents</span>
           <span class="badge"><svg class="i" aria-hidden="true"><use href="#i-cube"/></svg>one file</span>
@@ -1103,7 +1138,7 @@ const TEMPLATE: &str = r####"
         <p class="kicker"><span>02</span> Measured</p>
         <h2>One run, and its limits.</h2>
       </div>
-      <p class="section-note" id="overview-note">DeepSeek V4.1 Flash, thinking off, temperature 0. 24 tasks × 2 seeds × 4 surfaces. <span id="count-scratch">19</span> implement tasks start from scratch; <span id="count-debug">3</span> debug and <span id="count-modify">2</span> modify tasks start from the same broken source. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.</p>
+      <p class="section-note" id="overview-note">A DeepSeek subagent run, thinking off, temperature 0. 24 tasks × 2 seeds × 4 surfaces. <span id="count-scratch">19</span> implement tasks start from scratch; <span id="count-debug">3</span> debug and <span id="count-modify">2</span> modify tasks start from the same broken source. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.</p>
     </div>
     <div class="kpis reveal" id="kpis"></div>
     <div class="headline-grid">
@@ -1136,7 +1171,7 @@ const TEMPLATE: &str = r####"
       <div class="ds-copy">
         <p class="panel-kicker">The agent loop</p>
         <h3>Built for DeepSeek subagents.</h3>
-        <p>Chinese keywords, a compact grammar card, and a check/run loop with no project setup. Everything here is measured on DeepSeek V4.1 Flash — not assumed.</p>
+        <p>Chinese keywords, a compact grammar card, and a check/run loop with no project setup. Everything here is measured in a DeepSeek subagent run — not assumed.</p>
       </div>
       <div class="ds-facts">
         <div><b>1 file</b><span>no Cargo</span></div>
@@ -1185,10 +1220,67 @@ const TEMPLATE: &str = r####"
     </div>
   </section>
 
+  <section class="section" id="syntax">
+    <div class="section-head reveal">
+      <div>
+        <p class="kicker"><span>04</span> Syntax</p>
+        <h2>Why Chinese symbols?</h2>
+      </div>
+      <p class="section-note">Not decoration. Chinese keywords and types are shorter spellings for the same typed constructs, and DeepSeek already knows the concepts.</p>
+    </div>
+    <div class="syntax-grid">
+      <article class="panel reveal">
+        <p class="panel-kicker">The surface</p>
+        <h3>One glyph, one keyword.</h3>
+        <p>The grammar card binds five common keywords and three types. The lexer accepts them; the checker and Rust backend see the same AST.</p>
+        <div class="keyword-map">
+          <div><b lang="zh-Hans">函</b><span>fn</span><i>function</i></div>
+          <div><b lang="zh-Hans">构</b><span>struct</span><i>struct</i></div>
+          <div><b lang="zh-Hans">设</b><span>let mut</span><i>local</i></div>
+          <div><b lang="zh-Hans">逐</b><span>for</span><i>loop</i></div>
+          <div><b lang="zh-Hans">印</b><span>print</span><i>output</i></div>
+        </div>
+        <p class="small muted">Types: 整 · int, 串 · string, 布 · bool. The emitted Rust is unchanged.</p>
+      </article>
+      <article class="panel reveal">
+        <p class="panel-kicker">The payoff</p>
+        <h3>Shorter surface, same semantics.</h3>
+        <p>On output-heavy tasks the density compounds: Jian writes less source, so the model spends fewer tokens getting to the same result.</p>
+        <div class="syntax-stats">
+          <div><b>1,180</b><span>Jian tokens/run</span></div>
+          <div><b>4,852</b><span>Rust tokens/run</span></div>
+          <div><b>−75.7%</b><span>on time_window</span></div>
+        </div>
+        <p class="small muted">Same task, same output. The comparison below is the actual model output.</p>
+      </article>
+    </div>
+    <article class="panel task-panel reveal">
+      <div class="panel-head">
+        <div>
+          <p class="panel-kicker" id="cmp-kicker">Biggest gap · time_window</p>
+          <h3>8 lines vs 74.</h3>
+          <p>Jian calls builtins; Rust implements the UTC conversion and offset formatting by hand.</p>
+        </div>
+        <span class="stamp" id="cmp-stamp">Rust 2 attempts · Jian 1</span>
+      </div>
+      <div class="task-grid">
+        <div class="task-code">
+          <div class="task-code-head"><span class="lang">Jian</span><span id="cmp-zh-meta">8 lines · 1,180 tok/run</span></div>
+          <pre class="task-pre" id="cmp-zh-code" tabindex="0"></pre>
+        </div>
+        <div class="task-code">
+          <div class="task-code-head"><span class="lang">Rust</span><span id="cmp-rust-meta">74 lines · 4,852 tok/run</span></div>
+          <pre class="task-pre" id="cmp-rust-code" tabindex="0"></pre>
+        </div>
+      </div>
+      <p class="small muted" id="cmp-note">Both passed. Rust needed a second attempt; the totals include both.</p>
+    </article>
+  </section>
+
   <section class="section" id="benchmark">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>04</span> Results</p>
+        <p class="kicker"><span>05</span> Results</p>
         <h2>Where the tokens go.</h2>
       </div>
       <p class="section-note">Tokens are prompt plus generated source. Cost is estimated from DeepSeek off-peak list prices, not a bill. Wall time includes <code>rustc</code> and OpenCode startup.</p>
@@ -1234,7 +1326,7 @@ const TEMPLATE: &str = r####"
         <div>
           <p class="panel-kicker" id="table-kicker">24 tasks · tokens per run</p>
           <h3>Every task, four surfaces.</h3>
-          <p>Lowest value in each row is marked. Δ is Chinese minus Rust; negative means Chinese used fewer tokens.</p>
+          <p>Lowest value in each row is highlighted; the highest is dimmed. Δ is Chinese minus Rust; negative means Chinese used fewer tokens.</p>
         </div>
         <div class="table-tools">
           <label class="sr-only" for="table-sort">Sort tasks</label>
@@ -1255,7 +1347,7 @@ const TEMPLATE: &str = r####"
   <section class="section" id="evidence">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>05</span> Where it pays</p>
+        <p class="kicker"><span>06</span> Where it pays</p>
         <h2>Output-heavy tasks save. Most short ones don’t.</h2>
       </div>
       <p class="section-note">The gap scales with generated code: −76% total tokens on time_window, −58% on json_config, −48% on closure_stats. On short programs a fixed card premium or one retry can erase it. Jian is cheaper on 9 of 24 tasks.</p>
@@ -1285,7 +1377,7 @@ const TEMPLATE: &str = r####"
   <section class="section" id="loop">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>06</span> How it works</p>
+        <p class="kicker"><span>07</span> How it works</p>
         <h2>One file in, a binary out.</h2>
       </div>
       <p class="section-note">Jian is a front end for small programs, not a replacement for Rust on large systems. It removes the setup between a prompt and a result.</p>
@@ -1344,7 +1436,7 @@ const TEMPLATE: &str = r####"
   <section class="section" id="method">
     <div class="section-head reveal">
       <div>
-        <p class="kicker"><span>07</span> Method</p>
+        <p class="kicker"><span>08</span> Method</p>
         <h2>How to read this number.</h2>
       </div>
       <p class="section-note">One model, one 24-task suite, two seeds. “Tuned for DeepSeek” means the Chinese keywords and compact card were tuned against V4.1 Flash; it does not prove the same gap on another model. Treat it as a measured signal, not a law.</p>
@@ -1391,7 +1483,7 @@ const TEMPLATE: &str = r####"
 </main>
 
 <footer class="foot">
-  <span class="foot-left"><span class="mark-mini">简</span>Jian · a small language that compiles to readable Rust · tuned for DeepSeek V4.1 Flash</span>
+  <span class="foot-left"><span class="mark-mini">简</span>Jian · a small language that compiles to readable Rust · built for DeepSeek subagents</span>
   <span>Generated <span id="generated-foot">n/a</span> · <span id="footer-runs">192</span> runs embedded · self-contained page</span>
 </footer>
 
@@ -1423,6 +1515,7 @@ const VARIANTS = [...new Set(DATA.map(r => r.variant))];
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+const escCode = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const int = n => n == null || !isFinite(n) ? "n/a" : Math.round(n).toLocaleString();
 const money = n => n == null || !isFinite(n) ? "n/a" : "$" + Number(n).toFixed(6);
 const ms = n => n == null || !isFinite(n) ? "n/a" : (n / 1000).toFixed(2) + "s";
@@ -1440,7 +1533,7 @@ const LOCALES = {
 let locale = "en";
 const I18N = {
   en: {
-    "nav.summary": "Summary", "nav.surfaces": "Surfaces", "nav.results": "Results",
+    "nav.summary": "Summary", "nav.surfaces": "Surfaces", "nav.syntax": "Syntax", "nav.results": "Results",
     "nav.evidence": "Where it pays", "nav.loop": "How it works", "nav.method": "Method",
     "gate.label": "Language",
     "gate.title": "Choose your language",
@@ -1448,67 +1541,73 @@ const I18N = {
     "gate.hint": "You can change this later from the globe button.",
     "gate.enSmall": "Continue in English", "gate.esSmall": "Continue in Spanish",
     "gate.frSmall": "Continue in French", "gate.zhSmall": "Continue in Chinese",
-    "intro.h1": `One file in.<br><span class="intro-accent">Readable Rust out.</span>`,
+    "intro.h1": `Fewer tokens.<br><span class="intro-accent">Real Rust.</span>`,
+    "intro.tag": "A language for DeepSeek subagents.",
     "intro.sub": "The typed layer between a DeepSeek subagent and a running binary: one checked file, no Cargo, and ordinary Rust you can read.",
     "intro.stat1": "fewer tokens", "intro.stat2": "Rust's extra output", "intro.stat3": "first-try pass",
     "intro.badge1": "DeepSeek subagents", "intro.badge2": "one file", "intro.badge3": "type-checked", "intro.badge4": "cached rustc",
     "intro.cue": "Scroll to the summary",
     "summary.h1": `<span class="line"><span>A smaller language for</span></span><span class="line"><span><em>DeepSeek subagents</em>.</span></span>`,
-    "summary.lede": `Jian keeps Rust's safety, readable output and raw speed, but collapses the agent loop: one file, no Cargo, far fewer output tokens. In the 24-task run, Chinese Jian used <strong class="hl">{tokens}</strong> overall, while Rust wrote <strong class="hl">{output}</strong>. On the heaviest task, Jian wrote <strong class="hl">{peak}</strong>.`,
+    "summary.lede": `Jian keeps Rust's safety, readable output and raw speed, but collapses the agent loop: one file, no Cargo, far fewer output tokens. In the 24-task run, Chinese Jian used <strong class="hl">{tokens}</strong> than native Rust overall, while Rust wrote <strong class="hl">{output}</strong>. On the heaviest task, Jian wrote <strong class="hl">{peak}</strong>.`,
     "summary.tokensLess": "{pct}% fewer tokens", "summary.tokensMore": "{pct}% more tokens", "summary.outputMore": "{pct}% more output", "summary.peakLess": "{ratio} less output",
     "summary.read": "Read the benchmark", "summary.source": "Source",
     "summary.badge1": "tuned for DeepSeek subagents", "summary.badge2": "one file", "summary.badge3": "type-checked", "summary.badge4": "cached rustc",
     "summary.ledger1": "less output", "summary.ledger2": "peak less output", "summary.ledger3": "tokens / run", "summary.ledger4": "cost / success",
+    "hero.eyebrow": "a language for DeepSeek subagents",
     "summary.meta": "{pass} first-try · {tasks} tasks · {seeds} · {scratch} from scratch",
     "section.overview": "One run, and its limits.", "section.surfaces": "Same program, four surfaces.",
+    "section.syntax": "Why Chinese symbols?", "syntax.note": "Not decoration. Chinese keywords and types are shorter spellings for the same typed constructs, and DeepSeek already knows the concepts.",
     "section.results": "Where the tokens go.", "section.evidence": "Output-heavy tasks save. Most short ones don’t.",
     "section.how": "One file in, a binary out.", "section.method": "How to read this number.",
     "seed.one": "1 seed", "seed.other": "{n} seeds",
-    "overview.note": "{model}, thinking off, temperature 0. {tasks} tasks × {seeds} × {surfaces} surfaces. {scratch} implement tasks start from scratch; {debug} debug and {modify} modify tasks start from the same broken source. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.",
+    "overview.note": "A DeepSeek subagent run, thinking off, temperature 0. {tasks} tasks × {seeds} × {surfaces} surfaces. {scratch} implement tasks start from scratch; {debug} debug and {modify} modify tasks start from the same broken source. Chinese is tuned; English and hybrid are untuned controls; Rust is the baseline.",
     "surfaces.note": "One lexer, one checker, one IR, one Rust backend. Only keywords and type spellings change; Chinese gets the tuned grammar card.",
     "results.note": "Tokens are prompt plus generated source. Cost is estimated from DeepSeek off-peak list prices, not a bill. Wall time includes <code>rustc</code> and OpenCode startup.",
     "evidence.note": "The gap scales with generated code: −76% total tokens on time_window, −58% on json_config, −48% on closure_stats. On short programs a fixed card premium or one retry can erase it. Jian is cheaper on 9 of 24 tasks.",
     "how.note": "Jian is a front end for small programs, not a replacement for Rust on large systems. It removes the setup between a prompt and a result.",
     "method.note": "One model, one 24-task suite, two seeds. “Tuned for DeepSeek” means the Chinese keywords and compact card were tuned against V4.1 Flash; it does not prove the same gap on another model. Treat it as a measured signal, not a law.",    "cta.title": "Small enough to read. Fast enough to loop.",
     "cta.star": "Star on GitHub", "cta.results": "Read the full results",
-    "footer.text": "Jian · a small language that compiles to readable Rust · tuned for DeepSeek V4.1 Flash"
+    "footer.text": "Jian · a small language that compiles to readable Rust · built for DeepSeek subagents"
   },
   es: {
-    "nav.summary": "Resumen", "nav.surfaces": "Variantes", "nav.results": "Resultados",
-    "nav.evidence": "Dónde compensa", "nav.loop": "Cómo funciona", "nav.method": "Método",
+    "nav.summary": "Resumen", "nav.surfaces": "Variantes", "nav.syntax": "Sintaxis", "nav.results": "Resultados",
+    "nav.evidence": "Dónde conviene", "nav.loop": "Cómo funciona", "nav.method": "Método",
     "gate.label": "Idioma",
     "gate.title": "Elige un idioma",
-    "gate.sub": "Un benchmark para subagentes de DeepSeek, en cuatro idiomas.",
+    "gate.sub": "La misma prueba comparativa para subagentes de DeepSeek, en cuatro idiomas.",
     "gate.hint": "Puedes cambiarlo después desde el botón del globo.",
     "gate.enSmall": "Continuar en inglés", "gate.esSmall": "Continuar en español",
     "gate.frSmall": "Continuar en francés", "gate.zhSmall": "Continuar en chino",
-    "intro.h1": `Un archivo de entrada.<br><span class="intro-accent">Rust legible.</span>`,
+    "intro.h1": `Menos tokens.<br><span class="intro-accent">Rust real.</span>`,
+    "intro.tag": "Un lenguaje para subagentes de DeepSeek.",
     "intro.sub": "La capa tipada entre un subagente de DeepSeek y un binario: un archivo verificado, sin Cargo y Rust legible de salida.",
     "intro.stat1": "menos tokens", "intro.stat2": "salida extra de Rust", "intro.stat3": "éxito al primer intento",
     "intro.badge1": "subagentes de DeepSeek", "intro.badge2": "un archivo", "intro.badge3": "con tipos", "intro.badge4": "rustc en caché",
     "intro.cue": "Desplázate al resumen",
     "summary.h1": `<span class="line"><span>Un lenguaje más pequeño</span></span><span class="line"><span><em>para DeepSeek</em>.</span></span>`,
-    "summary.lede": `Jian conserva la seguridad, la salida legible y la velocidad de Rust, pero reduce el bucle del agente: un archivo, sin Cargo y muchos menos tokens de salida. En la prueba de 24 tareas, Jian en chino usó <strong class="hl">{tokens}</strong> en total, mientras Rust escribió <strong class="hl">{output}</strong>. En la tarea más pesada, Jian escribió <strong class="hl">{peak}</strong>.`,
+    "summary.lede": `Jian conserva la seguridad, la salida legible y la velocidad de Rust, pero reduce el bucle del agente: un archivo, sin Cargo y muchos menos tokens de salida. En la prueba de 24 tareas, Jian en chino usó <strong class="hl">{tokens}</strong> que Rust nativo en total, mientras Rust escribió <strong class="hl">{output}</strong>. En la tarea más pesada, Jian escribió <strong class="hl">{peak}</strong>.`,
     "summary.tokensLess": "{pct}% menos tokens", "summary.tokensMore": "{pct}% más tokens", "summary.outputMore": "{pct}% más de salida", "summary.peakLess": "{ratio} menos salida",
-    "summary.read": "Ver el benchmark", "summary.source": "Código",
+    "summary.read": "Ver la comparación", "summary.source": "Código",
     "summary.badge1": "ajustado para subagentes de DeepSeek", "summary.badge2": "un archivo", "summary.badge3": "con tipos", "summary.badge4": "rustc en caché",
-    "summary.ledger1": "menos salida", "summary.ledger2": "pico de ahorro", "summary.ledger3": "tokens / ejec.", "summary.ledger4": "coste / éxito",
+    "summary.ledger1": "menos salida", "summary.ledger2": "pico de ahorro", "summary.ledger3": "tokens / ejec.", "summary.ledger4": "costo / éxito",
+    "hero.eyebrow": "un lenguaje para subagentes de DeepSeek",
     "summary.meta": "{pass} al primer intento · {tasks} tareas · {seeds} · {scratch} desde cero",
     "section.overview": "Una ejecución y sus límites.", "section.surfaces": "El mismo programa, cuatro variantes.",
+    "section.syntax": "¿Por qué símbolos chinos?", "syntax.note": "No son decoración. Las palabras clave y tipos chinos son formas más cortas de las mismas construcciones; DeepSeek ya conoce los conceptos.",
     "section.results": "Adónde van los tokens.", "section.evidence": "Las tareas con mucha salida ahorran. La mayoría de las cortas, no.",
     "section.how": "Un archivo dentro, un binario fuera.", "section.method": "Cómo leer esta cifra.",
     "seed.one": "1 semilla", "seed.other": "{n} semillas",
-    "overview.note": "{model}, sin razonamiento, temperatura 0. {tasks} tareas × {seeds} × {surfaces} variantes. {scratch} tareas de implementación parten de cero; {debug} de depuración y {modify} de modificación parten del mismo código roto. El chino está ajustado; el inglés y el híbrido son controles sin ajustar; Rust es la base.",
+    "overview.note": "Una ejecución de subagente DeepSeek, sin razonamiento, temperatura 0. {tasks} tareas × {seeds} × {surfaces} variantes. {scratch} tareas de implementación parten de cero; {debug} de depuración y {modify} de modificación parten del mismo código roto. El chino está ajustado; el inglés y el híbrido son controles sin ajustar; Rust es la base.",
     "surfaces.note": "Un lexer, un verificador, una IR, un backend Rust. Solo cambian las palabras clave y la escritura de tipos; el chino recibe la tarjeta de gramática ajustada.",
     "results.note": "Los tokens son el prompt más el código generado. El costo se estima con los precios de lista de DeepSeek en horario valle, no es una factura. El tiempo total incluye <code>rustc</code> y el arranque de OpenCode.",
     "evidence.note": "La diferencia crece con el código generado: −76% de tokens totales en time_window, −58% en json_config, −48% en closure_stats. En programas cortos, un sobrecosto fijo de prompt o un reintento puede borrarla. El chino es más barato en 9 de 24 tareas.",
     "how.note": "Jian es un front end para programas pequeños, no un reemplazo de Rust en sistemas grandes. Elimina la preparación entre un prompt y un resultado.",
     "method.note": "Un modelo, una suite de 24 tareas, dos semillas. Toma la diferencia como una señal medida, no como una ley.",    "cta.title": "Suficientemente pequeño para leerlo. Suficientemente rápido para iterar.",
     "cta.star": "Dar estrella en GitHub", "cta.results": "Ver los resultados completos",
-    "footer.text": "Jian · un lenguaje pequeño que compila a Rust legible · ajustado para DeepSeek V4.1 Flash"
+    "footer.text": "Jian · un lenguaje pequeño que compila a Rust legible · hecho para subagentes de DeepSeek"
   },
   fr: {
-    "nav.summary": "Résumé", "nav.surfaces": "Variantes", "nav.results": "Résultats",
+    "nav.summary": "Résumé", "nav.surfaces": "Variantes", "nav.syntax": "Syntaxe", "nav.results": "Résultats",
     "nav.evidence": "Où ça paie", "nav.loop": "Fonctionnement", "nav.method": "Méthode",
     "gate.label": "Langue",
     "gate.title": "Choisissez une langue",
@@ -1516,33 +1615,36 @@ const I18N = {
     "gate.hint": "Vous pourrez en changer plus tard depuis le bouton globe.",
     "gate.enSmall": "Continuer en anglais", "gate.esSmall": "Continuer en espagnol",
     "gate.frSmall": "Continuer en français", "gate.zhSmall": "Continuer en chinois",
-    "intro.h1": `Un fichier en entrée.<br><span class="intro-accent">Du Rust lisible.</span>`,
+    "intro.h1": `Moins de tokens.<br><span class="intro-accent">Du vrai Rust.</span>`,
+    "intro.tag": "Un langage pour les sous-agents DeepSeek.",
     "intro.sub": "La couche typée entre un sous-agent DeepSeek et un binaire : un fichier vérifié, sans Cargo, et du Rust lisible.",
     "intro.stat1": "tokens en moins", "intro.stat2": "sortie en plus de Rust", "intro.stat3": "réussite au 1er essai",
     "intro.badge1": "sous-agents DeepSeek", "intro.badge2": "un fichier", "intro.badge3": "vérifié", "intro.badge4": "rustc en cache",
     "intro.cue": "Défiler vers le résumé",
     "summary.h1": `<span class="line"><span>Un langage plus petit</span></span><span class="line"><span><em>pour DeepSeek</em>.</span></span>`,
-    "summary.lede": `Jian conserve la sécurité, la sortie lisible et la vitesse de Rust, mais réduit la boucle de l'agent : un fichier, pas de Cargo, bien moins de tokens de sortie. Sur la série de 24 tâches, Jian chinois a utilisé <strong class="hl">{tokens}</strong> au total, tandis que Rust a écrit <strong class="hl">{output}</strong>. Sur la tâche la plus lourde, Jian a écrit <strong class="hl">{peak}</strong>.`,
-    "summary.tokensLess": "{pct}% de tokens en moins", "summary.tokensMore": "{pct}% de tokens en plus", "summary.outputMore": "{pct}% de sortie en plus", "summary.peakLess": "{ratio} de sortie en moins",
+    "summary.lede": `Jian conserve la sécurité, la sortie lisible et la vitesse de Rust, mais réduit la boucle de l'agent : un fichier, pas de Cargo, bien moins de tokens de sortie. Sur la série de 24 tâches, Jian chinois a utilisé <strong class="hl">{tokens}</strong> que Rust natif au total, tandis que Rust a écrit <strong class="hl">{output}</strong>. Sur la tâche la plus lourde, Jian a écrit <strong class="hl">{peak}</strong>.`,
+    "summary.tokensLess": "{pct} % moins de tokens", "summary.tokensMore": "{pct} % de tokens en plus", "summary.outputMore": "{pct} % de sortie en plus", "summary.peakLess": "{ratio} de sortie en moins",
     "summary.read": "Voir le benchmark", "summary.source": "Source",
     "summary.badge1": "ajusté pour les sous-agents DeepSeek", "summary.badge2": "un fichier", "summary.badge3": "vérifié", "summary.badge4": "rustc en cache",
     "summary.ledger1": "moins de sortie", "summary.ledger2": "pic de sortie en moins", "summary.ledger3": "tokens / exéc.", "summary.ledger4": "coût / succès",
+    "hero.eyebrow": "un langage pour les sous-agents DeepSeek",
     "summary.meta": "{pass} au premier essai · {tasks} tâches · {seeds} · {scratch} depuis zéro",
     "section.overview": "Une exécution, et ses limites.", "section.surfaces": "Même programme, quatre variantes.",
+    "section.syntax": "Pourquoi des symboles chinois ?", "syntax.note": "Pas de la décoration. Les mots-clés et types chinois sont des formes plus courtes des mêmes constructions ; DeepSeek connaît déjà les concepts.",
     "section.results": "Où vont les tokens.", "section.evidence": "Les tâches à forte sortie économisent. La plupart des courtes, non.",
     "section.how": "Un fichier en entrée, un binaire en sortie.", "section.method": "Comment lire ce chiffre.",
     "seed.one": "1 seed", "seed.other": "{n} seeds",
-    "overview.note": "{model}, réflexion désactivée, température 0. {tasks} tâches × {seeds} × {surfaces} variantes. {scratch} tâches d’implémentation partent de zéro ; {debug} de débogage et {modify} de modification partent du même source cassé. Le chinois est ajusté ; l’anglais et l’hybride sont des contrôles non ajustés ; Rust est la référence.",
+    "overview.note": "Une exécution de sous-agent DeepSeek, réflexion désactivée, température 0. {tasks} tâches × {seeds} × {surfaces} variantes. {scratch} tâches d’implémentation partent de zéro ; {debug} de débogage et {modify} de modification partent du même source cassé. Le chinois est ajusté ; l’anglais et l’hybride sont des contrôles non ajustés ; Rust est la référence.",
     "surfaces.note": "Un lexer, un vérificateur, une IR, un backend Rust. Seuls les mots-clés et l’écriture des types changent ; le chinois reçoit la fiche de grammaire ajustée.",
     "results.note": "Les tokens comptent le prompt et le code généré. Le coût est estimé à partir des tarifs DeepSeek hors pointe, pas d’une facture. Le temps total inclut <code>rustc</code> et le démarrage d’OpenCode.",
     "evidence.note": "L’écart croît avec le code généré : −76% de tokens au total sur time_window, −58% sur json_config, −48% sur closure_stats. Sur les programmes courts, un surcoût fixe de prompt ou un nouvel essai peut l’effacer. Le chinois est moins cher sur 9 des 24 tâches.",
     "how.note": "Jian est un front-end pour petits programmes, pas un remplacement de Rust sur les grands systèmes. Il supprime la mise en place entre un prompt et un résultat.",
     "method.note": "Un modèle, une suite de 24 tâches, deux seeds. Prenez l’écart comme un signal mesuré, pas comme une loi.",    "cta.title": "Assez petit pour être lu. Assez rapide pour boucler.",
     "cta.star": "Star sur GitHub", "cta.results": "Lire les résultats complets",
-    "footer.text": "Jian · un petit langage qui compile vers du Rust lisible · ajusté pour DeepSeek V4.1 Flash"
+    "footer.text": "Jian · un petit langage qui compile vers du Rust lisible · conçu pour les sous-agents DeepSeek"
   },
   zh: {
-    "nav.summary": "摘要", "nav.surfaces": "形态", "nav.results": "结果",
+    "nav.summary": "摘要", "nav.surfaces": "形态", "nav.syntax": "语法", "nav.results": "结果",
     "nav.evidence": "收益所在", "nav.loop": "工作原理", "nav.method": "方法",
     "gate.label": "语言",
     "gate.title": "选择语言",
@@ -1550,36 +1652,39 @@ const I18N = {
     "gate.hint": "之后可以用地球按钮切换。",
     "gate.enSmall": "以英文继续", "gate.esSmall": "以西班牙语继续",
     "gate.frSmall": "以法语继续", "gate.zhSmall": "继续使用中文",
-    "intro.h1": `一个文件进。<br><span class="intro-accent">可读 Rust 出。</span>`,
+    "intro.h1": `更少 token。<br><span class="intro-accent">真正的 Rust。</span>`,
+    "intro.tag": "为 DeepSeek 子代理而生。",
     "intro.sub": "DeepSeek 子代理与可执行文件之间的类型化层：一个受检文件，无 Cargo，输出可读 Rust。",
     "intro.stat1": "更少 token", "intro.stat2": "Rust 多出的输出", "intro.stat3": "首试通过",
     "intro.badge1": "DeepSeek 子代理", "intro.badge2": "一个文件", "intro.badge3": "类型检查", "intro.badge4": "rustc 缓存",
     "intro.cue": "滚动到摘要",
     "summary.h1": `<span class="line"><span>为 DeepSeek 子代理</span></span><span class="line"><span>而生的<em>更小语言</em>。</span></span>`,
-    "summary.lede": `Jian 保留 Rust 的安全性、可读输出与速度，但压缩了 agent 循环：一个文件、无 Cargo、输出 token 少得多。在 24 个任务中，中文 Jian 总体<strong class="hl">{tokens}</strong>，而 Rust 写了<strong class="hl">{output}</strong>。在最重的任务上，Jian <strong class="hl">{peak}</strong>。`,
+    "summary.lede": `Jian 保留 Rust 的安全性、可读输出与速度，但压缩了 agent 循环：一个文件、无 Cargo、输出 token 少得多。在 24 个任务中，中文 Jian 总体比原生 Rust <strong class="hl">{tokens}</strong>，而 Rust 写了<strong class="hl">{output}</strong>。在最重的任务上，Jian <strong class="hl">{peak}</strong>。`,
     "summary.tokensLess": "少用 {pct}% 的 token", "summary.tokensMore": "多用 {pct}% 的 token", "summary.outputMore": "{pct}% 的输出", "summary.peakLess": "输出少 {ratio}",
     "summary.read": "查看基准", "summary.source": "源码",
     "summary.badge1": "为 DeepSeek 子代理调优", "summary.badge2": "一个文件", "summary.badge3": "类型检查", "summary.badge4": "rustc 缓存",
     "summary.ledger1": "更少输出", "summary.ledger2": "峰值少输出", "summary.ledger3": "tokens / 次", "summary.ledger4": "成本 / 成功",
+    "hero.eyebrow": "为 DeepSeek 子代理而生",
     "summary.meta": "{pass} 首试通过 · {tasks} 个任务 · {seeds} · {scratch} 个从零开始",
     "section.overview": "一次运行，以及它的边界。", "section.surfaces": "同一个程序，四种形态。",
+    "section.syntax": "为什么用中文符号？", "syntax.note": "不是装饰。中文关键字和类型只是同样类型化构造的更短写法，DeepSeek 已经理解这些概念。",
     "section.results": "token 去了哪里。", "section.evidence": "输出密集的任务更省，多数短任务并不省。",
     "section.how": "一个文件进，一个二进制出。", "section.method": "如何读懂这个数字。",
     "seed.one": "1 个种子", "seed.other": "{n} 个种子",
-    "overview.note": "{model}，关闭思考，temperature 0。{tasks} 个任务 × {seeds} × {surfaces} 种形态。{scratch} 个实现任务从零开始；{debug} 个调试任务和 {modify} 个修改任务共用一份有问题的源码。中文经过调优；英文和混合版是未调优的对照组；Rust 是基线。",
+    "overview.note": "一次 DeepSeek 子代理运行，关闭思考，temperature 0。{tasks} 个任务 × {seeds} × {surfaces} 种形态。{scratch} 个实现任务从零开始；{debug} 个调试任务和 {modify} 个修改任务共用一份有问题的源码。中文经过调优；英文和混合版是未调优的对照组；Rust 是基线。",
     "surfaces.note": "同一个词法器、同一个检查器、同一份 IR、同一个 Rust 后端。只有关键字和类型写法不同；中文使用调优过的语法卡。",
     "results.note": "token 包含 prompt 和生成的源码。成本按 DeepSeek 非高峰时段标价估算，不是账单。总耗时包含 <code>rustc</code> 和 OpenCode 启动。",
     "evidence.note": "差距随生成代码扩大：time_window 总 token 少 76%，json_config 少 58%，closure_stats 少 48%。短程序里，固定的 prompt 额外开销或一次重试就可能抹平。24 个任务中有 9 个中文更便宜。",
     "how.note": "Jian 是面向小程序的前端，而不是大型系统里 Rust 的替代品。它去掉了从 prompt 到结果之间的搭建步骤。",
     "method.note": "一个模型、一套 24 任务测试集、两个种子。把差距当作测量信号，而不是定律。",    "cta.title": "小到可以读完，快到可以反复迭代。",
     "cta.star": "在 GitHub 上加星", "cta.results": "阅读完整结果",
-    "footer.text": "Jian · 一门编译为可读 Rust 的小语言 · 为 DeepSeek V4.1 Flash 调优"
+    "footer.text": "Jian · 一门编译为可读 Rust 的小语言 · 为 DeepSeek 子代理而生"
   }
 };
 const KPI_I18N = {
   en: { first: "First-try pass · Chinese", tokens: "Tokens / run · Chinese vs Rust", output: "Rust's extra output", cost: "Cost / success · Chinese",
     firstSub: "{first}/{runs} runs · Rust {rust}", tokensSub: "{zh} vs {rust} · lower is better", outputSub: "{rust} vs {zh} tokens/run", costSub: "Rust {rust} · {delta}% below" },
-  es: { first: "Éxito al primer intento · chino", tokens: "Tokens / ejecución · chino vs Rust", output: "Salida extra de Rust", cost: "Coste / éxito · chino",
+  es: { first: "Éxito al primer intento · chino", tokens: "Tokens / ejecución · chino vs Rust", output: "Salida extra de Rust", cost: "Costo / éxito · chino",
     firstSub: "{first}/{runs} ejecuciones · Rust {rust}", tokensSub: "{zh} vs {rust} · menos es mejor", outputSub: "{rust} vs {zh} tokens/ejec.", costSub: "Rust {rust} · {delta}% por debajo" },
   fr: { first: "Réussite au premier essai · chinois", tokens: "Tokens / exécution · chinois vs Rust", output: "Sortie en plus de Rust", cost: "Coût / succès · chinois",
     firstSub: "{first}/{runs} exécutions · Rust {rust}", tokensSub: "{zh} vs {rust} · moins, c’est mieux", outputSub: "{rust} vs {zh} tokens/exéc.", costSub: "Rust {rust} · {delta} % en dessous" },
@@ -1592,15 +1697,15 @@ const BLOCK_I18N = {
       body: "The longer the program, the more of the bill is written token by token. Jian keeps generated source short, and shorter source means fewer repair turns. On a 4,000-token task, the fixed prompt premium is noise; on a 900-token task, it is the whole result.",
       labels: ["Output / run", "Input / run", "Generation / run"], foot: "Cost is estimated from list prices, not a bill." },
     ds: { kicker: "The agent loop", title: "Built for DeepSeek subagents.",
-      body: "Chinese keywords, a compact grammar card, and a check/run loop with no project setup. Everything here is measured on DeepSeek V4.1 Flash — not assumed.",
+      body: "Chinese keywords, a compact grammar card, and a check/run loop with no project setup. Everything here is measured in a DeepSeek subagent run — not assumed.",
       facts: ["no Cargo", "check + codegen", "less output without the outlier"] }
   },
   es: {
     explain: { kicker: "Por qué importa la salida", title: "La salida es la parte cara.",
       body: "Cuanto más largo el programa, más de la factura se escribe token a token. Jian mantiene corto el código generado, y menos código significa menos turnos de reparación. En una tarea de 4.000 tokens, el sobrecosto fijo del prompt es ruido; en una de 900, es todo el resultado.",
-      labels: ["Salida / ejecución", "Entrada / ejecución", "Generación / ejecución"], foot: "El coste se estima con precios de lista, no es una factura." },
+      labels: ["Salida / ejecución", "Entrada / ejecución", "Generación / ejecución"], foot: "El costo se estima con precios de lista, no es una factura." },
     ds: { kicker: "El bucle del agente", title: "Hecho para subagentes de DeepSeek.",
-      body: "Palabras clave en chino, una tarjeta de gramática compacta y un bucle check/run sin configuración de proyecto. Todo se mide en DeepSeek V4.1 Flash, no se asume.",
+      body: "Palabras clave en chino, una tarjeta de gramática compacta y un bucle check/run sin configuración de proyecto. Todo se mide en una ejecución de subagente DeepSeek, no se asume.",
       facts: ["sin Cargo", "check + codegen", "menos salida sin el valor atípico"] }
   },
   fr: {
@@ -1608,7 +1713,7 @@ const BLOCK_I18N = {
       body: "Plus le programme est long, plus la facture s’écrit token par token. Jian garde le code généré court, et moins de code signifie moins de tours de réparation. Sur une tâche de 4 000 tokens, le surcoût fixe du prompt est du bruit ; sur une tâche de 900, c’est tout le résultat.",
       labels: ["Sortie / exécution", "Entrée / exécution", "Génération / exécution"], foot: "Le coût est estimé à partir des tarifs, pas d’une facture." },
     ds: { kicker: "La boucle de l’agent", title: "Conçu pour les sous-agents DeepSeek.",
-      body: "Mots-clés chinois, fiche de grammaire compacte et boucle check/run sans configuration de projet. Tout est mesuré sur DeepSeek V4.1 Flash, rien n’est supposé.",
+      body: "Mots-clés chinois, fiche de grammaire compacte et boucle check/run sans configuration de projet. Tout est mesuré lors d’une exécution de sous-agent DeepSeek, rien n’est supposé.",
       facts: ["sans Cargo", "check + codegen", "moins de sortie sans l’outlier"] }
   },
   zh: {
@@ -1616,7 +1721,7 @@ const BLOCK_I18N = {
       body: "程序越长，账单中按 token 计费的部分就越多。Jian 让生成代码保持短小，代码更短意味着更少修复回合。在 4,000 token 的任务里，固定的 prompt 额外开销只是噪声；在 900 token 的任务里，它就是全部结果。",
       labels: ["输出 / 次", "输入 / 次", "生成 / 次"], foot: "成本按标价估算，不是账单。" },
     ds: { kicker: "Agent 循环", title: "为 DeepSeek 子代理而生。",
-      body: "中文关键字、精简语法卡，以及无需项目配置的检查/运行循环。所有数据都来自 DeepSeek V4.1 Flash 实测，而非假设。",
+      body: "中文关键字、精简语法卡，以及无需项目配置的检查/运行循环。所有数据都来自 DeepSeek 子代理实测，而非假设。",
       facts: ["无 Cargo", "检查 + 代码生成", "剔除异常值后输出仍更少"] }
   }
 };const FEATURE_I18N = {
@@ -1654,6 +1759,10 @@ function t(key, vars = {}) {
 }
 function dec(n) { return (locale === "es" || locale === "fr") ? Number(n).toFixed(1).replace(".", ",") : Number(n).toFixed(1); }
 
+const TASK_CODE = {
+  zh: "函 main() {\n    印(iso_time(0, 0))\n    印(iso_time(0, 60))\n    印(iso_time(1700000000, -300))\n    印(iso_date(1700000000, 330))\n    印(clock_time(1700000000, 60))\n    印(unix_time(2023, 11, 14, 23, 13, 20, 60))\n}",
+  rust: "fn iso_time(ts: i64, offset_min: i64) -> String {\n    let local = ts + offset_min * 60;\n    let days = local.div_euclid(86400);\n    let secs = local.rem_euclid(86400);\n\n    let (y, m, d) = civil_from_days(days);\n    let hh = secs / 3600;\n    let mm = (secs % 3600) / 60;\n    let ss = secs % 60;\n\n    let zone = if offset_min == 0 {\n        \"Z\".to_string()\n    } else {\n        let sign = if offset_min < 0 { '-' } else { '+' };\n        let abs = offset_min.abs();\n        format!(\"{}{:02}:{:02}\", sign, abs / 60, abs % 60)\n    };\n\n    format!(\"{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}\", y, m, d, hh, mm, ss, zone)\n}\n\nfn iso_date(ts: i64, offset_min: i64) -> String {\n    let local = ts + offset_min * 60;\n    let days = local.div_euclid(86400);\n    let (y, m, d) = civil_from_days(days);\n    format!(\"{:04}-{:02}-{:02}\", y, m, d)\n}\n\nfn clock_time(ts: i64, offset_min: i64) -> String {\n    let local = ts + offset_min * 60;\n    let secs = local.rem_euclid(86400);\n    let hh = secs / 3600;\n    let mm = (secs % 3600) / 60;\n    let ss = secs % 60;\n    format!(\"{:02}:{:02}:{:02}\", hh, mm, ss)\n}\n\nfn unix_time(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64, offset_min: i64) -> i64 {\n    let days = days_from_civil(year, month, day);\n    days * 86400 + hour * 3600 + minute * 60 + second - offset_min * 60\n}\n\nfn civil_from_days(z: i64) -> (i64, i64, i64) {\n    let z = z + 719468;\n    let era = if z >= 0 { z } else { z - 146096 } / 146097;\n    let doe = z - era * 146097;\n    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;\n    let y = yoe + era * 400;\n    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);\n    let mp = (5 * doy + 2) / 153;\n    let d = doy - (153 * mp + 2) / 5 + 1;\n    let m = if mp < 10 { mp + 3 } else { mp - 9 };\n    let y = if m <= 2 { y + 1 } else { y };\n    (y, m, d)\n}\n\nfn days_from_civil(y: i64, m: i64, d: i64) -> i64 {\n    let y = if m <= 2 { y - 1 } else { y };\n    let era = if y >= 0 { y } else { y - 399 } / 400;\n    let yoe = y - era * 400;\n    let mp = if m > 2 { m - 3 } else { m + 9 };\n    let doy = (153 * mp + 2) / 5 + d - 1;\n    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;\n    era * 146097 + doe - 719468\n}\n\nfn main() {\n    println!(\"{}\", iso_time(0, 0));\n    println!(\"{}\", iso_time(0, 60));\n    println!(\"{}\", iso_time(1700000000, -300));\n    println!(\"{}\", iso_date(1700000000, 330));\n    println!(\"{}\", clock_time(1700000000, 60));\n    println!(\"{}\", unix_time(2023, 11, 14, 23, 13, 20, 60));\n}"
+};
 const EXAMPLES = {
   zh: {
     file: "pair.zh.ji",
@@ -1767,7 +1876,6 @@ function applyI18n() {
   const pack = I18N[locale] || I18N.en;
   const L = LOCALES[locale] || LOCALES.en;
   document.documentElement.lang = L.lang;
-  setText("#lang-code", L.code);
   $("#lang-btn")?.setAttribute("aria-label", `${pack["gate.label"]}: ${L.label}`);
   setText("#lang-title", pack["gate.title"]);
   setText(".lang-sub", pack["gate.sub"]);
@@ -1779,14 +1887,10 @@ function applyI18n() {
     if (pack[key]) a.textContent = pack[key];
   });
   setHTML(".intro h1", pack["intro.h1"]);
-  setText(".intro-sub", pack["intro.sub"]);
-  $$(".intro-stats div span").forEach((el, i) => setTextEl(el, pack["intro.stat" + (i + 1)]));
-  const introIcons = ["i-deepseek", "i-cube", "i-check", "i-terminal"];
-  $$(".intro-badges .badge").forEach((el, i) => {
-    setHTML(`.intro-badges .badge:nth-child(${i + 1})`, icon(introIcons[i], "i") + `<span>${esc(pack["intro.badge" + (i + 1)] || "")}</span>`);
-  });
+  setText(".intro-tag", pack["intro.tag"]);
   setText(".intro-cue span", pack["intro.cue"]);
   setHTML("#hero h1", pack["summary.h1"]);
+  setText("#hero-eyebrow-dim", "/ " + pack["hero.eyebrow"]);
   $$(".ledger div span").forEach((el, i) => setTextEl(el, pack["summary.ledger" + (i + 1)]));
   const heroIcons = ["i-deepseek", "i-cube", "i-check", "i-terminal"];
   $$(".hero-badges .badge").forEach((el, i) => {
@@ -1796,9 +1900,10 @@ function applyI18n() {
   if (primary) primary.innerHTML = `${esc(pack["summary.read"])} ${icon("i-arrow-down")}`;
   const source = $("#hero .hero-actions .btn:not(.btn-primary)");
   if (source) source.innerHTML = `${icon("i-github")} ${esc(pack["summary.source"])}`;
-  const sections = { overview: "section.overview", surfaces: "section.surfaces", benchmark: "section.results", evidence: "section.evidence", loop: "section.how", method: "section.method" };
+  const sections = { overview: "section.overview", surfaces: "section.surfaces", syntax: "section.syntax", benchmark: "section.results", evidence: "section.evidence", loop: "section.how", method: "section.method" };
   Object.entries(sections).forEach(([id, key]) => setText(`#${id} .section-head h2`, pack[key]));
   setHTML("#surfaces .section-head .section-note", pack["surfaces.note"]);
+  setHTML("#syntax .section-head .section-note", pack["syntax.note"]);
   setHTML("#benchmark .section-head .section-note", pack["results.note"]);
   setHTML("#evidence .section-head .section-note", pack["evidence.note"]);
   setHTML("#loop .section-head .section-note", pack["how.note"]);
@@ -1823,10 +1928,12 @@ function applyI18n() {
 function setTextEl(el, value) { if (el && value != null) el.textContent = value; }
 
 let gateOpen = false;
+let introStarted = false;
 function openGate() {
   const gate = $("#lang-gate");
   if (!gate) return;
   gateOpen = true;
+  gate.classList.remove("closing");
   gate.classList.add("on");
   document.documentElement.classList.add("gate-open");
   setTimeout(() => {
@@ -1836,11 +1943,16 @@ function openGate() {
 }
 function closeGate(startIntro) {
   const gate = $("#lang-gate");
-  gate?.classList.remove("on");
+  if (gate) {
+    gate.classList.add("closing");
+    setTimeout(() => gate.classList.remove("on", "closing"), 280);
+  }
   document.documentElement.classList.remove("gate-open");
   gateOpen = false;
   if (startIntro) {
     document.documentElement.classList.add("intro-ready");
+    if (!introStarted) { introStarted = true; sfx("reveal"); }
+    if (soundOn && ambWant) startPad();
   }
 }
 function setLanguage(code) {
@@ -1866,7 +1978,7 @@ function initGate() {
       closeGate(true);
     });
   });
-  $("#lang-close")?.addEventListener("click", () => closeGate(true));
+  $("#lang-close")?.addEventListener("click", () => { closeGate(true); if (soundOn && ambWant) startPad(); });
   $("#lang-btn")?.addEventListener("click", () => { sfx("nav"); openGate(); });
   document.addEventListener("keydown", e => {
     if (!gateOpen) return;
@@ -1911,7 +2023,7 @@ function renderHero() {
   const outPct = out == null ? 0 : Math.max(0, Math.round((out - 1) * 100 / 10) * 10);
   const tokensPhrase = d <= 0
     ? t("summary.tokensLess", { pct: dec(Math.abs(d)) })
-    : t("summary.tokensLess", { pct: dec(Math.abs(d)) }).replace(/fewer|menos|moins|少用/g, "");
+    : t("summary.tokensMore", { pct: dec(Math.abs(d)) });
   const outputPhrase = t("summary.outputMore", { pct: outPct });
   const peakPhrase = t("summary.peakLess", { ratio: peakRatio });
   setText("#hero-tokens", signed1(d));
@@ -1925,9 +2037,6 @@ function renderHero() {
   setText("#hero-cost", signed1(costD));
   setHTML("#hero-lede", t("summary.lede", { tokens: tokensPhrase, output: outputPhrase, peak: peakPhrase }));
   setText("#hero-meta", t("summary.meta", { pass: pct1(zh.pass1), tasks: ALL_TASKS.length, seeds: seedLabel(), scratch: counts.implement || 0 }));
-  setText("#intro-tokens", signed1(d));
-  setText("#intro-output", `${outPct}%`);
-  setText("#intro-pass", pct1(zh.pass1));
 }
 
 function renderKpis() {
@@ -2058,9 +2167,9 @@ function highlight(code) {
   const ty = new Set(["int", "bool", "string", "整", "布", "串"]);
   return code.split("\n").map(line => {
     const m = line.match(/^(\s*)(\/\/|#)(.*)$/);
-    if (m) return m[1] + `<span class="com">${esc(m[2] + m[3])}</span>`;
-    let out = esc(line);
-    out = out.replace(/(&quot;.*?&quot;)|([A-Za-z_][A-Za-z0-9_]*|\p{Script=Han}+)|(\d+)/gu, (all, str, word, num) => {
+    if (m) return m[1] + `<span class="com">${escCode(m[2] + m[3])}</span>`;
+    let out = escCode(line);
+    out = out.replace(/(".*?")|([A-Za-z_][A-Za-z0-9_]*|\p{Script=Han}+)|(\d+)/gu, (all, str, word, num) => {
       if (str) return `<span class="str">${str}</span>`;
       if (num) return `<span class="num">${num}</span>`;
       if (kw.has(word)) return `<span class="kw">${word}</span>`;
@@ -2204,11 +2313,13 @@ function renderTable() {
   const body = rows.map(x => {
     const values = active.map(v => x.s[v].tokensPerRun).filter(v => v != null);
     const best = values.length ? Math.min(...values) : null;
+    const worst = values.length ? Math.max(...values) : null;
     const cells = active.map(v => {
       const val = x.s[v].tokensPerRun;
       const isBest = val != null && val === best;
-      const label = `${vmeta(v).label}: ${int(val)} tokens per run${isBest ? ", lowest in this row" : ""}`;
-      return `<td role="cell" data-label="${esc(vmeta(v).label)}" aria-label="${esc(label)}" class="${isBest ? "best" : ""}"${isBest ? ' title="Lowest in this row"' : ""}><b>${int(val)}</b></td>`;
+      const isWorst = val != null && val === worst && worst !== best;
+      const label = `${vmeta(v).label}: ${int(val)} tokens per run${isBest ? ", lowest in this row" : isWorst ? ", highest in this row" : ""}`;
+      return `<td role="cell" data-label="${esc(vmeta(v).label)}" aria-label="${esc(label)}" class="${isBest ? "best" : isWorst ? "worst" : ""}"${isBest ? ' title="Lowest in this row"' : isWorst ? ' title="Highest in this row"' : ""}><b>${int(val)}</b></td>`;
     }).join("");
     const tokSign = x.dTok == null ? "" : x.dTok > 0 ? "+" : x.dTok < 0 ? "−" : "";
     const deltaLabel = x.d == null ? "No delta" : `Chinese minus Rust: ${signed1(x.d)}, ${tokSign}${int(Math.abs(x.dTok))} tokens per run`;
@@ -2339,13 +2450,13 @@ function ping(freq = 620, dur = .05, vol = .025) { tone(freq, dur, vol, "sine");
 function sfx(name) {
   if (!soundOn) return;
   switch (name) {
-    case "lang": tone(523.25, .2, .028, "triangle"); tone(783.99, .28, .022, "triangle", .07); break;
-    case "nav": tone(392, .05, .018, "sine"); break;
-    case "tab": tone(494, .055, .016, "sine"); break;
-    case "copy": tone(880, .05, .018); tone(1318.5, .09, .015, "sine", .055); break;
-    case "run": tone(196, .18, .02, "triangle"); break;
-    case "toggle": tone(440, .08, .02, "sine"); break;
-    case "reveal": tone(110, .9, .016, "sine"); tone(164.81, .9, .012, "sine", .08); break;
+    case "lang": tone(330, .18, .012, "sine"); tone(440, .22, .01, "sine", .05); break;
+    case "nav": tone(220, .04, .008, "sine"); break;
+    case "tab": tone(280, .04, .007, "sine"); break;
+    case "copy": tone(420, .05, .009); tone(520, .07, .007, "sine", .05); break;
+    case "run": tone(180, .12, .01, "triangle"); break;
+    case "toggle": tone(260, .06, .009, "sine"); break;
+    case "reveal": tone(110, .8, .009, "sine"); tone(164.81, .8, .007, "sine", .08); break;
   }
 }
 function startPad() {
@@ -2358,7 +2469,7 @@ function startPad() {
     out.connect(c.master);
     const f = c.createBiquadFilter();
     f.type = "lowpass";
-    f.frequency.value = 460;
+    f.frequency.value = 520;
     f.Q.value = .6;
     f.connect(out);
     const lfo = c.createOscillator();
@@ -2368,7 +2479,7 @@ function startPad() {
     lfo.connect(lg);
     lg.connect(f.frequency);
     lfo.start();
-    const notes = [[55, "triangle", -6], [82.41, "sine", 5], [110, "triangle", 7], [164.81, "sine", -4]];
+    const notes = [[65.41, "sine", -3], [98, "triangle", 3], [123.47, "sine", -2], [164.81, "triangle", 2]];
     pad = { out, f, lfo, oscs: [] };
     notes.forEach(([hz, type, det]) => {
       const o = c.createOscillator();
@@ -2379,7 +2490,7 @@ function startPad() {
       o.start();
       pad.oscs.push(o);
     });
-    out.gain.linearRampToValueAtTime(.03, c.currentTime + 2.8);
+    out.gain.linearRampToValueAtTime(.018, c.currentTime + 3.6);
   } catch { pad = null; }
 }
 function stopPad(fade = 1.1) {
@@ -2410,18 +2521,19 @@ function applySound(on) {
   if (a) {
     a.disabled = !on;
     a.setAttribute("aria-pressed", String(on && ambWant));
-    a.setAttribute("aria-label", on && ambWant ? "Ambient pad on" : "Ambient pad off");
-    a.title = on && ambWant ? "Ambient pad on" : "Ambient pad off";
+    a.setAttribute("aria-label", on && ambWant ? "Music on" : "Music off");
+    a.title = on && ambWant ? "Music on" : "Music off";
   }
   try { localStorage.setItem("jian:sound", on ? "1" : "0"); } catch {}
   if (!on) stopPad(.45);
 }
 function initSound() {
-  let saved = true, savedAmb = false;
+  let saved = true, savedAmb = true;
   try {
     const raw = localStorage.getItem("jian:sound");
     if (raw !== null) saved = raw === "1";
-    savedAmb = localStorage.getItem("jian:amb") === "1";
+    const rawAmb = localStorage.getItem("jian:amb");
+    if (rawAmb !== null) savedAmb = rawAmb === "1";
   } catch {}
   ambWant = savedAmb;
   applySound(saved);
@@ -2593,6 +2705,23 @@ function initHeroCode() {
   if (el) el.innerHTML = highlight(EXAMPLES.zh.code.split("\n").slice(0, 8).join("\n"));
 }
 
+function renderTaskCompare() {
+  const z = TASK_CODE.zh;
+  const r = TASK_CODE.rust;
+  const zl = z.trim().split("\n").length;
+  const rl = r.trim().split("\n").length;
+  setHTML("#cmp-zh-code", highlight(z));
+  setHTML("#cmp-rust-code", highlight(r));
+  const tw = taskAgg().find(x => x.task === "time_window");
+  if (!tw) return;
+  const zAttempts = Math.max(1, ...DATA.filter(x => x.task === "time_window" && x.variant === "zh").map(x => x.attempts || 1));
+  const rAttempts = Math.max(1, ...DATA.filter(x => x.task === "time_window" && x.variant === "rust").map(x => x.attempts || 1));
+  setText("#cmp-zh-meta", `${zl} lines · ${int(tw.zh.tokensPerRun)} tok/run`);
+  setText("#cmp-rust-meta", `${rl} lines · ${int(tw.rust.tokensPerRun)} tok/run`);
+  setText("#cmp-stamp", `Rust ${rAttempts} ${rAttempts === 1 ? "attempt" : "attempts"} · Jian ${zAttempts}`);
+  setText("#cmp-note", `Both passed. Rust needed ${rAttempts} ${rAttempts === 1 ? "attempt" : "attempts"}; Jian ${zAttempts}. The token totals include retries.`);
+}
+
 function renderAll() {
   renderHero();
   renderKpis();
@@ -2601,6 +2730,7 @@ function renderAll() {
   renderAnatomy();
   renderTable();
   renderEvidence();
+  renderTaskCompare();
   renderMethod();
 }
 
