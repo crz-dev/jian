@@ -1,5 +1,0 @@
-fn main() {
-  let words = ["rust", "jian", "go", "code"];
-  let kept = filter(words, fn(w: string) { len(w) > 2 });
-  print(kept);
-}

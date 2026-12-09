@@ -7,9 +7,9 @@
                  "modify",
                  "closures"
              ],
-    "spec":  "Change the starting pipeline so it keeps only words longer than 3 characters, uppercases each kept word, and prints the result. The expected list is [\"RUST\", \"JIAN\", \"CODE\"].",
+    "spec":  "Change the starting pipeline so it keeps only words longer than 3 characters, uppercases each kept word, and prints the result. The expected list is [\"RUST\", \"XUAN\", \"CODE\"].",
     "expected_stdout":  [
-                            "[\"RUST\", \"JIAN\", \"CODE\"]"
+                            "[\"RUST\", \"XUAN\", \"CODE\"]"
                         ],
     "max_attempts":  2,
     "timeout_ms":  5000

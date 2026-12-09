@@ -1,23 +1,23 @@
-# Jian — agent guide
+# Xuan — agent guide
 
-Jian is an experimental typed language that compiles to readable Rust. It exists
+Xuan is an experimental typed language that compiles to readable Rust. It exists
 to test which surface syntax helps AI models write correct code with fewer
 tokens. One dependency-free Rust workspace; optimize the agent loop, not
 general-purpose features.
 
 ## Layout
 
-`crates/jian-core` is the compiler: `lexer` -> `parser` -> `check` -> `ir` ->
+`crates/xuan-core` is the compiler: `lexer` -> `parser` -> `check` -> `ir` ->
 `codegen`; `load` resolves `import` paths for multi-file projects before
-checking; `manifest` reads `jian.toml`; `lang` holds keyword/builtin tables,
-`render` the formatter, `diag` errors. `crates/jian-cli` is
-`jian check|prompt|run|rust|ir|fmt|build`.
-`crates/jian-bench` has mock/api/agent providers, the task runner and the HTML
-dashboard. `tasks/<id>/` holds `task.json` (spec, expected stdout), `fixture.{ji,rs}`
-and, for compact runs, `skeleton.zh.ji`; debug/modify tasks use `start.{ji,rs}`.
+checking; `manifest` reads `xuan.toml`; `lang` holds keyword/builtin tables,
+`render` the formatter, `diag` errors. `crates/xuan-cli` is
+`xuan check|prompt|run|rust|ir|fmt|build`.
+`crates/xuan-bench` has mock/api/agent providers, the task runner and the HTML
+dashboard. `tasks/<id>/` holds `task.json` (spec, expected stdout), `fixture.{xn,rs}`
+and, for compact runs, `skeleton.zh.xn`; debug/modify tasks use `start.{xn,rs}`.
 `examples/` are runnable programs.
 
-To write a `.ji` fixture or example, read `jian prompt`; do not duplicate the
+To write a `.xn` fixture or example, read `xuan prompt`; do not duplicate the
 grammar card here.
 
 ## Before editing
@@ -50,18 +50,18 @@ grammar card here.
   under ~600 chars, use ASCII instructions, Chinese only in code.
   `--compact-prompt` with fill-only `?` skeletons is the reliable benchmark path;
   from-scratch is noisy.
-- Generated Rust is one dependency-free file. `jian run` invokes `rustc` and
+- Generated Rust is one dependency-free file. `xuan run` invokes `rustc` and
   caches by source hash; do not add Cargo or runtime deps to generated programs.
 
 ## Verify
 
 - Compiler changes: `cargo test --workspace` (round-trips, diagnostics, and
   generated Rust compiles/runs).
-- Spot checks: `cargo run -q -p jian-cli -- check --json <file.ji>`, then `run`,
+- Spot checks: `cargo run -q -p xuan-cli -- check --json <file.xn>`, then `run`,
   `rust`, `ir` or `fmt --variant zh --write`.
 - Release CLI: `cargo build --release`.
-- Harness only: `cargo run -q -p jian-bench -- --provider mock --baseline rust
-  --runs 1`. Real runs need `JIAN_API_KEY`/`DEEPSEEK_API_KEY` or a local OpenCode
+- Harness only: `cargo run -q -p xuan-bench -- --provider mock --baseline rust
+  --runs 1`. Real runs need `XUAN_API_KEY`/`DEEPSEEK_API_KEY` or a local OpenCode
   login, plus prices; keep `--work` outside the repo so this file is not loaded
   into sessions.
 - Use the narrowest check; do not rerun benchmarks for routine edits.
@@ -83,7 +83,7 @@ grammar card here.
 ## Finishing
 
 - Review `git diff` for unrelated edits and generated output (`target/`,
-  `build/`, `bench/results/`, temp `jian-cache`).
+  `build/`, `bench/results/`, temp `xuan-cache`).
 - Report changed stages, checks run, and checks skipped; separate verified
   behavior from assumptions.
 - Keep the final response short: change, validation, remaining limits.

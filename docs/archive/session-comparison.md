@@ -61,7 +61,7 @@ One session per surface, two small tasks, one model, default sampling. The
 Chinese and hybrid sessions made an extra model/tool step, so their higher
 token counts are not evidence that those surfaces are intrinsically more
 expensive. The agent harness (system prompt and tools) dominates these session
-totals; the Jian prompt is only about 0.6k tokens of a ~5.3k-token first step.
+totals; the Xuan prompt is only about 0.6k tokens of a ~5.3k-token first step.
 The tasks do not call `push`/`len`, so the new `推`/`长` aliases were not
 exercised.
 

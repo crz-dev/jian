@@ -8,7 +8,7 @@ Compiler, `tasks/`, `bench/`, and other `research/` content were not read.
 All programs run with:
 
 ```
-cargo run -q -p jian-cli -- run research/trial-zh/<file>.dy
+cargo run -q -p xuan-cli -- run research/trial-zh/<file>.dy
 ```
 
 ## Results

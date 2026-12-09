@@ -1,11 +1,11 @@
 > Historical report. Source files were removed during the docs cleanup; this report is the record.
 
-# Jian zh / hybrid usability test
+# Xuan zh / hybrid usability test
 
 All programs below were run from the repo root with:
 
 ```
-cargo run -q -p jian-cli -- run research/agent-zh/<file>.dy
+cargo run -q -p xuan-cli -- run research/agent-zh/<file>.dy
 ```
 
 No compiler, SPEC, README or Cargo files were changed. The three main programs
@@ -14,7 +14,7 @@ full-width-digit experiment described in section 4.
 
 ## 1. `fizzbuzz_zh.dy` (zh) — PASS
 
-```jian
+```xuan
 函 分类(n: 整) -> 串 {
   若 n % 15 == 0 {
     返 "FizzBuzz";
@@ -65,7 +65,7 @@ without issue.
 
 ## 2. `primes_zh.dy` (zh) — PASS
 
-```jian
+```xuan
 函 是质数(n: 整) -> 布 {
   若 n < 2 {
     返 假;
@@ -101,7 +101,7 @@ Output (exit 0):
 
 ## 3. `hybrid.dy` (hy) — PASS
 
-```jian
+```xuan
 fn main() {
   let mut 和: 整 = 0;
   for i 于 1..11 {
@@ -124,7 +124,7 @@ Output (exit 0):
 
 Final `fullwidth_zh.dy` (accepted, exit 0):
 
-```jian
+```xuan
 函 main（）｛
   令 mut 总：整 ＝ 0；
   逐 i 于 1..4 ｛
@@ -176,7 +176,7 @@ Confusing points:
    user must translate back mentally.
 2. **`mut` vs `变` is inconsistent in the spec.** The zh keyword table says
    `变`, but the Chinese example uses `令 mut 总`. Both parse, and
-   `jian fmt --variant zh` rewrites `mut` to `变`. A learner copying the spec
+   `xuan fmt --variant zh` rewrites `mut` to `变`. A learner copying the spec
    example writes a keyword the zh table says does not exist.
 3. **Builtins have no Chinese names.** `to_string(n)` inside an otherwise fully
    Chinese function is the one remaining English word (aside from `main`).
@@ -265,13 +265,13 @@ Yes, mechanically it works, but it forces constant code-switching:
 # Post-fix retest
 
 Retested after: `变` in the SPEC example, full-width digit support, `..=`
-ranges, and parallel-safe `jian run`.
+ranges, and parallel-safe `xuan run`.
 
 ## 1. Full-width digits — PASS
 
 `research/agent-zh/fullwidth_zh.dy`:
 
-```jian
+```xuan
 函 main（）｛
   令 mut 总：整 ＝ ０；
   逐 i 于 1..=５ ｛
@@ -299,7 +299,7 @@ the previous IME footgun.
 
 `research/agent-zh/inclusive_zh.dy`:
 
-```jian
+```xuan
 函 main() {
   令 mut 和: 整 = 0;
   逐 i 于 1..=10 {
@@ -317,14 +317,14 @@ Run output (exit 0):
 
 ## 3. Formatter check — `变` OK, `否` NOT emitted
 
-`jian fmt research/agent-zh/primes_zh.dy --variant zh` emitted `令 变 除数`
+`xuan fmt research/agent-zh/primes_zh.dy --variant zh` emitted `令 变 除数`
 and `令 变 和`, so `变` is now canonical in `zh` and matches the updated SPEC.
 
 However, formatting `fizzbuzz_zh.dy --variant zh` does **not** keep `否`; it
 converts `否` to English `else`. Exact output (differs from input at the two
 `否` tokens):
 
-```jian
+```xuan
 函 分类(n: 整) -> 串 {
   若 n % 15 == 0 {
     返 "FizzBuzz";

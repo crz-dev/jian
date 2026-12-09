@@ -1,2 +1,2 @@
 [alias]
-bench-jian = "run -q -p jian-bench --"
+bench-xuan = "run -q -p xuan-bench --"

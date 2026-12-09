@@ -165,7 +165,7 @@ obj/
 *.suo
 
 # ---------------------------------------------------------------------------
-# Jian benchmark scratch (summaries are committed to RESULTS.md)
+# Xuan benchmark scratch (summaries are committed to RESULTS.md)
 # ---------------------------------------------------------------------------
 /bench/work/
 /bench/results/

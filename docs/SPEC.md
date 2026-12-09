@@ -1,15 +1,15 @@
-# Jian Language Specification (v0.1)
+# Xuan Language Specification (v0.1)
 
 Status: experimental. Every design choice here is a hypothesis to benchmark, not
 a permanent commitment.
 
-Jian is a small typed language that compiles to readable Rust. It exists to test
+Xuan is a small typed language that compiles to readable Rust. It exists to test
 which surface representations help AI models write correct code.
 
 ## Pipeline
 
 ```
-source .ji -> lexer -> parser -> AST -> type checker -> canonical IR -> Rust -> rustc/cargo
+source .xn -> lexer -> parser -> AST -> type checker -> canonical IR -> Rust -> rustc/cargo
 ```
 
 All variants (English, Chinese, hybrid) share one lexer, parser, checker, IR and
@@ -17,13 +17,13 @@ backend. A variant is only a table of keyword spellings plus a formatter. This i
 deliberate: benchmarks compare surface syntax, not compiler implementations.
 
 The lexer accepts the union of all variants' keywords, so a single file may mix
-them. The formatter (`jian fmt`) renders a canonical program in any variant.
+them. The formatter (`xuan fmt`) renders a canonical program in any variant.
 
-The Rust backend emits only the helpers a program uses. `jian run` builds with
+The Rust backend emits only the helpers a program uses. `xuan run` builds with
 `opt-level=3`, `panic=abort` and stripped symbols; emitted Cargo crates set
 `opt-level=2` for dev and thin LTO, one codegen unit and stripped symbols for
 release.
-`jian lsp` exposes the same front end over stdio: unsaved buffers get
+`xuan lsp` exposes the same front end over stdio: unsaved buffers get
 diagnostics, completion, full-document formatting, hover and go-to-definition
 for functions, types, builtins and keywords, plus references and rename for
 user declarations. Definitions and references follow imports.
@@ -32,7 +32,7 @@ user declarations. Definitions and references follow imports.
 
 A file is a sequence of imports, struct declarations, enum declarations and
 function declarations. Exactly one function named `main` with no parameters and
-no return value is required in the project that is compiled (`jian test` does not
+no return value is required in the project that is compiled (`xuan test` does not
 require one). Functions may be declared in any order; calls may refer to later
 functions.
 
@@ -40,17 +40,17 @@ A function or a file whose top level is only statements gets an implicit
 `main`; a trailing `main()` call is ignored. The function named `主` or `入口`
 is treated as `main`, so a Chinese program may write `函 主() { ... }`.
 
-`import "path.ji"` includes another file's structs and functions in the same
+`import "path.xn"` includes another file's structs and functions in the same
 flat namespace. Paths are resolved relative to the importing file. A file may be
 imported more than once, and import cycles are tolerated, but each file is
 included exactly once. Imports are a loader concern, not a language construct:
 the parser keeps them for the formatter, and everything after parsing sees one
-module. An import path that does not end in `.ji` (`import "json"`) is a no-op
+module. An import path that does not end in `.xn` (`import "json"`) is a no-op
 standard-library hint.
 
 ## Projects and foreign functions
 
-A project is a directory with a `jian.toml` next to the entry file:
+A project is a directory with a `xuan.toml` next to the entry file:
 
 ```toml
 [package]
@@ -63,8 +63,8 @@ mylib = { path = "vendor/mylib" }
 
 Only `package.name` and `[dependencies]` are read; version and path dependencies
 are supported and other keys are ignored. Without dependencies or externs,
-`jian run` keeps the fast `rustc` path. Otherwise it builds the generated crate
-with Cargo (cached by source hash). `jian build` emits a Cargo crate with the
+`xuan run` keeps the fast `rustc` path. Otherwise it builds the generated crate
+with Cargo (cached by source hash). `xuan build` emits a Cargo crate with the
 same dependencies.
 
 `extern fn slugify(s: string) -> string;` declares a function implemented in
@@ -72,11 +72,11 @@ same dependencies.
 
 ```rust
 pub fn slugify(s: String) -> String {
-    // may use any crate listed in jian.toml
+    // may use any crate listed in xuan.toml
 }
 ```
 
-Jian types map to `i64`, `bool`, `String`, `Vec<T>`,
+Xuan types map to `i64`, `bool`, `String`, `Vec<T>`,
 `std::collections::BTreeMap<K, V>` and `Result<T, String>`. The shim accepts and
 returns those exact types by value. Extern calls lower to `shim::slugify(...)`.
 Externs share the namespace with functions and shadow builtins; `main` cannot be
@@ -177,7 +177,7 @@ therefore not the `else` keyword: Chinese `else` is `否则`. `枚` is `枚举`,
 Builtins are ordinary function names rather than keywords, so they are not in
 the table above. The `zh` variant accepts short builtin aliases (`长`, `转串`,
 `字`, `推`) in addition to the English names. English spellings remain valid in
-every variant; `jian fmt` emits the variant's preferred spelling. For `zh` the
+every variant; `xuan fmt` emits the variant's preferred spelling. For `zh` the
 formatter also emits the compact `设` and `印 e;` forms. The long `令 变` and
 `印(e);` forms remain valid. A user-declared function with the same name as a
 builtin **shadows** it for calls; for example `函 合(...)` is a user function,
@@ -370,7 +370,7 @@ must be `bool`.
 | `iso_time(ts[, off])` | `ISO时间(ts[, off])` | `int[, int] -> string` | UTC `Z`, or `+HH:MM` with an offset |
 | `iso_date(ts[, off])` | `ISO日期(ts[, off])` | `int[, int] -> string` | date in UTC or the offset |
 | `clock_time(ts[, off])` | `时钟(ts[, off])` | `int[, int] -> string` | clock time in UTC or the offset |
-| `timezone_offset()` | `时区偏移()` | `() -> int` | `JIAN_TZ_OFFSET` minutes east of UTC, else `0` |
+| `timezone_offset()` | `时区偏移()` | `() -> int` | `XUAN_TZ_OFFSET` minutes east of UTC, else `0` |
 | `local_time(ts)` | `本地时间(ts)` | `int -> string` | ISO time using `timezone_offset()` |
 | `local_date(ts)` | `本地日期(ts)` | `int -> string` | date using `timezone_offset()` |
 | `local_clock(ts)` | `本地时钟(ts)` | `int -> string` | clock using `timezone_offset()` |
@@ -421,7 +421,7 @@ must be `bool`.
   itself by value.
 - Functions must return a value of their declared type on every path; `return;`
   is only valid in unit functions. (Path completeness is currently enforced by
-  rustc, not by the Jian checker.)
+  rustc, not by the Xuan checker.)
 - `Result[T]` holds an `Ok` value or an error string: `ok(x)` and `err(msg)`,
   with `is_ok`, `is_err`, `unwrap`, `unwrap_or` and `error`. `e?` unwraps `e` or
   returns its error from the enclosing function, which must be declared with a
@@ -445,19 +445,19 @@ must be `bool`.
   the value, so `函 f() -> 整 { 若 c { 1 } 否则 { 2 } }` returns `1` or `2`.
   A `match` in tail position behaves the same way.
 - Strings, lists, maps, results and structs are owned values. The backend clones
-  them when needed so Jian behaves value-like even though generated Rust moves by
+  them when needed so Xuan behaves value-like even though generated Rust moves by
   default.
 - `read_file`, `write_file`, `append_file`, `read_line`, `read_all` and the
   one-argument `env` return `Result`; failures carry the OS message.
   `file_exists` never fails. `args()` returns the arguments after
-  `jian run file.ji -- ...` (or the process arguments of a built binary).
+  `xuan run file.xn -- ...` (or the process arguments of a built binary).
   `exit(n)` ends the process; `eprint` writes to stderr.
 - Imports are resolved relative to the importing file before checking. Duplicate
   function or struct names across files are an error; each file is included once
-  and diagnostics name the file. `jian fmt` formats one file and keeps its
+  and diagnostics name the file. `xuan fmt` formats one file and keeps its
   imports.
 - `extern fn` declarations are checked like functions but have no body. A call
-  lowers to `shim::name(...)`. The shim is not type-checked by Jian; a mismatch
+  lowers to `shim::name(...)`. The shim is not type-checked by Xuan; a mismatch
   is reported by rustc during the Cargo build.
 - Closures are written `fn(x) { ... }`. In a `map`/`filter`/`reduce` argument,
   parameter types come from the list element type and may be omitted; anywhere
@@ -489,7 +489,7 @@ must be `bool`.
   malformed path or a negative array index leaves the value unchanged.
 - Time helpers use Unix timestamps. `iso_time`, `iso_date` and `clock_time`
   accept an optional offset in minutes east of UTC and append `+HH:MM` (or
-  `-HH:MM`) to `iso_time`. `timezone_offset()` reads `JIAN_TZ_OFFSET`; when it
+  `-HH:MM`) to `iso_time`. `timezone_offset()` reads `XUAN_TZ_OFFSET`; when it
   is unset the program uses UTC. `local_time`, `local_date` and `local_clock`
   apply that offset. `unix_time` builds a timestamp from calendar fields and an
   offset. There is no IANA timezone database, daylight-saving calculation or
@@ -514,7 +514,7 @@ must be `bool`.
 
 Methods are declared in a struct or enum body and must start with `self`:
 
-```jian
+```xuan
 struct Counter {
   n: int,
   fn add(self, k: int) -> int {
@@ -536,7 +536,7 @@ be spelled `自身`, `己` or `本`, and a method body inside a struct may omit
 may share a method name. Structs and enums compare with `==`/`!=` by field or
 variant value.
 
-`assert(cond)` and `assert_eq(a, b)` panic on failure. `jian test file.ji` runs
+`assert(cond)` and `assert_eq(a, b)` panic on failure. `xuan test file.xn` runs
 every top-level function named `test_*` that takes no parameters, prints
 `ok name` / `FAIL name`, and exits with status 1 if any test fails. `main` is
 optional in a test file and is not run.
@@ -545,7 +545,7 @@ optional in a test file and is not run.
 
 Functions may declare type parameters with trait bounds:
 
-```jian
+```xuan
 trait Show {
   fn show(self) -> string
 }
@@ -575,7 +575,7 @@ implemented per struct/enum; an impl must match every signature and implement
 every method. Trait methods are called like inherent methods and dispatch
 statically. Structs and enums may also be generic:
 
-```jian
+```xuan
 struct Pair<A, B> { first: A, second: B }
 enum Option<T> { Some(T), None }
 ```
@@ -591,11 +591,11 @@ type's parameters.
 
 ## Canonical IR
 
-`jian ir file.ji` prints a deterministic S-expression tree with resolved types
+`xuan ir file.xn` prints a deterministic S-expression tree with resolved types
 and no variant keywords. Example:
 
 ```
-; jian-ir v1
+; xuan-ir v1
 (module
   (fn add ((a int) (b int)) int
     (return (add (var a) (var b))))
@@ -611,7 +611,7 @@ interpreters, optimizers) target it rather than the surface syntax.
 
 English:
 
-```jian
+```xuan
 fn sum_to(n: int) -> int {
   let mut total: int = 0;
   for i in 1..=n {
@@ -627,7 +627,7 @@ fn main() {
 
 Chinese (same program, same IR):
 
-```jian
+```xuan
 函 求和(n: 整) -> 整 {
   设 总 = 0;
   逐 i 于 1..=n {
@@ -643,7 +643,7 @@ Chinese (same program, same IR):
 
 Lists and structs:
 
-```jian
+```xuan
 struct Point {
   x: int,
   y: int,
@@ -660,7 +660,7 @@ fn main() {
 
 Maps and results:
 
-```jian
+```xuan
 fn count(words: [string]) -> {string: int} {
   let mut counts: {string: int} = {};
   for w in words { counts[w] = get(counts, w, 0) + 1; }
@@ -691,7 +691,7 @@ fn main() -> Result[int] {
   branches do not produce values.
 - Integer division truncates; division by zero traps at runtime (Rust panic).
 - Imports are local files in one global namespace: no visibility or package
-  registry support beyond `jian.toml` dependencies.
+  registry support beyond `xuan.toml` dependencies.
 - Crates are reached through `rust/shim.rs`: no direct crate calls, generics in
   extern signatures, or automatic type conversion.
 - Function values cannot be stored in containers or compared; returned closures

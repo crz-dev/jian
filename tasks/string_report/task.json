@@ -6,15 +6,15 @@
     "tags":  [
                  "strings"
              ],
-    "spec":  "For s = \"  jian and rust  \", let t = the trimmed s. Print t, its uppercase form, its words joined by -, the list of lines of a\\nb\\nc, \"=\" repeated 3 times, the slice t[0..4], and the interpolation \"lang:{t}\".",
+    "spec":  "For s = \"  xuan and rust  \", let t = the trimmed s. Print t, its uppercase form, its words joined by -, the list of lines of a\\nb\\nc, \"=\" repeated 3 times, the slice t[0..4], and the interpolation \"lang:{t}\".",
     "expected_stdout":  [
-                            "jian and rust",
-                            "JIAN AND RUST",
-                            "jian-and-rust",
+                            "xuan and rust",
+                            "XUAN AND RUST",
+                            "xuan-and-rust",
                             "[\"a\", \"b\", \"c\"]",
                             "===",
-                            "jian",
-                            "lang:jian and rust"
+                            "xuan",
+                            "lang:xuan and rust"
                         ],
     "max_attempts":  2,
     "timeout_ms":  5000

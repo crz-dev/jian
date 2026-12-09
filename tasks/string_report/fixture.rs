@@ -1,5 +1,5 @@
 fn main() {
-    let s = "  jian and rust  ";
+    let s = "  xuan and rust  ";
     let t = s.trim();
     println!("{}", t);
     println!("{}", t.to_uppercase());

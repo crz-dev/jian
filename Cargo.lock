@@ -3,19 +3,19 @@
 version = 4
 
 [[package]]
-name = "jian-bench"
+name = "xuan-bench"
 version = "0.1.0"
 dependencies = [
- "jian-core",
+ "xuan-core",
 ]
 
 [[package]]
-name = "jian-cli"
+name = "xuan-cli"
 version = "0.1.0"
 dependencies = [
- "jian-core",
+ "xuan-core",
 ]
 
 [[package]]
-name = "jian-core"
+name = "xuan-core"
 version = "0.1.0"

@@ -1,4 +1,4 @@
-# Jian zh token-cost audit
+# Xuan zh token-cost audit
 
 Date: 2026-12-07. Model: `opencode-go/deepseek-v4.1-flash`
 (DeepSeek-V4.1-Flash-1017). Prices are DeepSeek off-peak list prices:
@@ -11,7 +11,7 @@ Chinese is **not** currently token-cheaper than Rust. The source is not the
 problem: Chinese and English write almost the same number of source tokens.
 The problem is **reasoning**. The model spends 300–400 output tokens deciding
 which Chinese keyword/type/parenthesis form to use, while Rust often needs
-50–60. The Jian prompt is also roughly 2.3× longer than the Rust prompt.
+50–60. The Xuan prompt is also roughly 2.3× longer than the Rust prompt.
 
 The one measured configuration that beats the current Rust baseline is:
 
@@ -38,7 +38,7 @@ To make Chinese genuinely cheaper than Rust, the remaining work is:
 | Cost center | Measurement | Notes |
 |---|---|---|
 | Agent system prompt + tool definitions | ~500–700 input tokens | Fixed; dominates a short generation |
-| Jian rules + example | ~1.9k chars (~600–700 tokens) | Rust prompt is only ~775 chars |
+| Xuan rules + example | ~1.9k chars (~600–700 tokens) | Rust prompt is only ~775 chars |
 | Task spec | ~50–100 tokens | Uncached tail |
 | Reasoning | zh 313–387, en 153–227, rust 46–122 | The largest language-dependent cost |
 | Source output | zh 114–138, en 115–132, rust 119–138 | No Chinese token win |
@@ -199,11 +199,11 @@ higher. The model pays for translating the surface, not for typing it.
    Prefer one concrete example over more prose.
 6. **Shorten the repair path.** Do not send the full source plus a 3,000-char
    rustc dump. Send the failing line, a compact error code, and a hint. Map
-   generated-Rust errors back to Jian lines. A failed first attempt is the most
+   generated-Rust errors back to Xuan lines. A failed first attempt is the most
    expensive event in the pipeline.
 7. **Use a lean agent.** The `general` subagent carries many tool definitions.
    A custom agent with only write/run tools (or the tools-disabled
-   `jian-bench` generator) cuts fixed input by hundreds of tokens per session.
+   `xuan-bench` generator) cuts fixed input by hundreds of tokens per session.
 
 ### P2 — language and formatter changes to test
 
@@ -233,13 +233,13 @@ higher. The model pays for translating the surface, not for typing it.
 14. **Cache-aware benchmarking.** Warm the cache or randomize surface order.
     The first session of a run pays raw input; later sessions get cheap cache
     reads. Do not compare surfaces from a fixed order.
-15. **Compile-time work.** `rustc` and Jian’s check/codegen are time, not model
+15. **Compile-time work.** `rustc` and Xuan’s check/codegen are time, not model
     tokens. If wall time matters, use a shared target dir, cache artifacts, or
-    an interpreter mode for tests. Jian cannot beat plain Rust on compile time
+    an interpreter mode for tests. Xuan cannot beat plain Rust on compile time
     without caching because it adds a check/codegen step.
 16. **Fine-tune or grammar-specialize the Chinese surface.** The long-term fix
-    for translation reasoning is a model that knows Jian zh as well as Rust.
-    A small fine-tune on Jian zh programs would do more than any prompt tweak.
+    for translation reasoning is a model that knows Xuan zh as well as Rust.
+    A small fine-tune on Xuan zh programs would do more than any prompt tweak.
 
 ## Recommended next experiment
 
@@ -265,9 +265,9 @@ current data says:
 
 Clean generation with the harness (two-task directory outside the repo):
 ```sh
-cargo run -q -p jian-bench -- --provider agent \
+cargo run -q -p xuan-bench -- --provider agent \
   --model deepseek-v4.1-flash \
-  --tasks "$TEMP/jian-audit-tasks" \
+  --tasks "$TEMP/xuan-audit-tasks" \
   --variants zh,en --baseline rust --runs 1 \
   --price-in 0.15 --price-out 0.60 \
   --out bench/results/audit-agent --work bench/work/audit-agent
@@ -275,7 +275,7 @@ cargo run -q -p jian-bench -- --provider agent \
 
 No-thinking run with the custom variant:
 ```sh
-opencode run --agent jian-bench --format json --archived \
+opencode run --agent xuan-bench --format json --archived \
   --model opencode-go/deepseek-v4.1-flash#no-think \
   --file prompt.txt \
   "Read the attached file and return the complete program source only."
@@ -295,7 +295,7 @@ during the docs cleanup. The session IDs and tables above are the record.
 
 The P0 ideas were implemented: `设` for mutable declarations, `印 e;` without
 parentheses, a compact prompt, the custom `no-think` variant, a short edit
-prompt for debug/modify, and optional `skeleton.zh.ji` templates.
+prompt for debug/modify, and optional `skeleton.zh.xn` templates.
 
 Final 10-task, 2-seed result (`RESULTS.md` §11):
 
@@ -323,7 +323,7 @@ Changes in v0.2:
 - **ASCII-first prompts.** Instructions are English ASCII; Chinese is used for
   keywords, skeletons and identifiers. The compact zh prompt shrank to roughly
   350-500 characters while teaching the same syntax.
-- **Fill-only skeletons.** `skeleton.zh.ji` now contains the signatures and
+- **Fill-only skeletons.** `skeleton.zh.xn` now contains the signatures and
   `main`, with `?` slots only where the model must write code. The prompt says
   to replace every `?` and keep the other lines. This removes most of the
   boilerplate the model used to rewrite.
@@ -344,8 +344,8 @@ Changes in v0.2:
 - **Generic lists and assignment.** `[string]`, `[Point]`, nested lists,
   `p.x = v`, `xs[i] = v`, and string builtins (`split`, `join`, `trim`,
   `contains`, `replace`, `upper`/`lower`, `reverse`, `to_int`).
-- **A real agent loop.** `jian prompt`, `jian check --json`, `jian run --json`
-  and `jian rust`. `jian run` uses rustc directly and caches binaries by source
+- **A real agent loop.** `xuan prompt`, `xuan check --json`, `xuan run --json`
+  and `xuan rust`. `xuan run` uses rustc directly and caches binaries by source
   hash: a fresh program is ~0.3-0.4 s of rustc plus the Windows first-execution
   scan, and an unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through
   Cargo.
@@ -364,7 +364,7 @@ reduction. The 12-task extension is 999 vs 971 because two model-side retries
 (lowercase strings and an invented trim helper) inflate the Chinese aggregate;
 on first-attempt successes Chinese is cheaper on 11 of 12 tasks.
 
-The other big win is the loop: `jian run` is rustc-direct and content-cached.
+The other big win is the loop: `xuan run` is rustc-direct and content-cached.
 A fresh run is ~0.3-0.4 s of rustc plus the Windows first-execution scan; an
 unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through Cargo.
 
@@ -387,7 +387,7 @@ unchanged re-run is ~0.1-0.2 s instead of 1.8-4.7 s through Cargo.
 
 The v0.2 result was a small prompt win. The v0.3 measurement changes the story:
 at temperature 0, from scratch (no skeletons), 24 tasks, two seeds, Chinese
-Jian used **1,176** tokens/run versus Rust **1,327** (-11.4%) and **$0.000221**
+Xuan used **1,176** tokens/run versus Rust **1,327** (-11.4%) and **$0.000221**
 versus **$0.000332** per success (-33.4%). Both surfaces passed 48/48; Chinese
 was first-try on 45/48 (93.8%), Rust on 42/48 (87.5%). Generation was 4.24s vs
 5.25s (-19.3%) and wall time 7.31s vs 8.18s.
@@ -404,7 +404,7 @@ Input is within 5%; output is **3x smaller**. On trivial tasks the grammar card
 costs ~46 more input tokens and Rust can be cheaper in total; on code-heavy
 tasks (`json_config` -58%, `time_window` -76%, `closure_stats` -48%,
 `string_report` -44%) Chinese wins by a lot. That is the honest shape of the
-advantage: Jian does not beat Rust on every tiny program, but it removes most
+advantage: Xuan does not beat Rust on every tiny program, but it removes most
 of the generated code on the tasks where an AI would otherwise write a lot.
 
 English and hybrid were measured with the same from-scratch setup and their
