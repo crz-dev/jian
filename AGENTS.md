@@ -64,6 +64,11 @@ grammar card here.
   --runs 1`. Real runs need `XUAN_API_KEY`/`DEEPSEEK_API_KEY` or a local OpenCode
   login, plus prices; keep `--work` outside the repo so this file is not loaded
   into sessions.
+- Keep the benchmark caps on: `--max-steps` (80), `--max-tool-repeats` (6) and
+  `--max-tokens` (20M per attempt). They only abort runaway tool loops; normal
+  tasks finish far below them. Do not raise or disable them, and do not run
+  tool-enabled suites unattended. Agent runs use `opencode run --standalone`, so
+  a killed run also stops its session.
 - Use the narrowest check; do not rerun benchmarks for routine edits.
 
 ## Docs

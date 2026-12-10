@@ -49,6 +49,9 @@ Options:
   --no-skeleton          Ignore task skeletons (measure from-scratch prompt)
   --no-think             Agent provider: disable DeepSeek thinking
   --agent-tools          Agent provider: let the model write files and run commands
+  --max-steps N          Agent provider: abort a session after N steps (default: 80)
+  --max-tool-repeats N   Agent provider: abort after N identical tool calls (default: 6)
+  --max-tokens N         Agent provider: input+output budget per attempt (default: 20000000)
   --dashboard PATH       Write an interactive HTML dashboard after the run
   --from-jsonl PATH      Build a dashboard from existing results instead of running
   --out DIR              Results directory (default: bench/results)
@@ -89,6 +92,9 @@ struct Options {
     no_skeleton: bool,
     no_think: bool,
     agent_tools: bool,
+    max_steps: u32,
+    max_tool_repeats: u32,
+    max_tokens: u64,
     dashboard: Option<PathBuf>,
     from_jsonl: Option<PathBuf>,
     out: PathBuf,
@@ -285,6 +291,9 @@ fn build_provider(opts: &Options) -> Result<Provider, String> {
                 price_out: opts.price_out,
                 timeout_ms: 300_000,
                 tools: opts.agent_tools,
+                max_steps: opts.max_steps,
+                max_repeat_tool_calls: opts.max_tool_repeats,
+                max_tokens: opts.max_tokens,
             }))
         }
         other => Err(format!(
@@ -440,6 +449,9 @@ fn parse_args() -> Result<Options, String> {
         no_skeleton: false,
         no_think: false,
         agent_tools: false,
+        max_steps: 80,
+        max_tool_repeats: 6,
+        max_tokens: 20_000_000,
         dashboard: None,
         from_jsonl: None,
         out: PathBuf::from("bench/results"),
@@ -489,6 +501,11 @@ fn parse_args() -> Result<Options, String> {
             "--no-skeleton" => opts.no_skeleton = true,
             "--no-think" => opts.no_think = true,
             "--agent-tools" => opts.agent_tools = true,
+            "--max-steps" => opts.max_steps = parse_u32("--max-steps", &value()?)?,
+            "--max-tool-repeats" => {
+                opts.max_tool_repeats = parse_u32("--max-tool-repeats", &value()?)?
+            }
+            "--max-tokens" => opts.max_tokens = parse_u64("--max-tokens", &value()?)?,
             "--baseline" => {
                 let v = value()?;
                 if v != "rust" {
@@ -556,6 +573,12 @@ fn split_list(value: &str) -> Vec<String> {
 fn parse_u32(flag: &str, value: &str) -> Result<u32, String> {
     value
         .parse::<u32>()
+        .map_err(|_| format!("{flag} needs a non-negative integer, got `{value}`"))
+}
+
+fn parse_u64(flag: &str, value: &str) -> Result<u64, String> {
+    value
+        .parse::<u64>()
         .map_err(|_| format!("{flag} needs a non-negative integer, got `{value}`"))
 }
 
@@ -668,6 +691,9 @@ mod tests {
             no_skeleton: false,
             no_think: false,
             agent_tools: false,
+            max_steps: 80,
+            max_tool_repeats: 6,
+            max_tokens: 20_000_000,
             dashboard: None,
             from_jsonl: None,
             out: PathBuf::from("bench/results"),

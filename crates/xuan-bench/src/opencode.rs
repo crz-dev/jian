@@ -11,12 +11,17 @@
 //! reasoning. These are session token counts, not necessarily the provider's
 //! billing units.
 
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File};
+use std::hash::{Hash, Hasher};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,6 +38,100 @@ pub struct AgentConfig {
     pub timeout_ms: u64,
     /// Let the agent write files and run commands instead of returning code.
     pub tools: bool,
+    /// Abort the session after this many model steps (0 disables the cap).
+    pub max_steps: u32,
+    /// Abort when one tool call repeats with identical input (0 disables it).
+    pub max_repeat_tool_calls: u32,
+    /// Per-attempt input+output token budget (0 disables it).
+    pub max_tokens: u64,
+}
+
+/// Watches the event stream while the session runs and trips a hard stop when
+/// the model stops making progress. OpenCode runs the agent loop in its server
+/// process, so the caller must kill the process (started with `--standalone`)
+/// for these limits to actually stop the work.
+struct Guard {
+    max_steps: u32,
+    max_repeat_tool_calls: u32,
+    max_tokens: u64,
+    steps: u32,
+    tokens: u64,
+    repeats: HashMap<u64, u32>,
+    trip: Option<String>,
+}
+
+impl Guard {
+    fn new(cfg: &AgentConfig) -> Guard {
+        Guard {
+            max_steps: cfg.max_steps,
+            max_repeat_tool_calls: cfg.max_repeat_tool_calls,
+            max_tokens: cfg.max_tokens,
+            steps: 0,
+            tokens: 0,
+            repeats: HashMap::new(),
+            trip: None,
+        }
+    }
+
+    fn observe(&mut self, line: &str) {
+        if self.trip.is_some() {
+            return;
+        }
+        let Ok(event) = Json::parse(line.trim()) else {
+            return;
+        };
+        match event.get("type").and_then(Json::as_str).unwrap_or("") {
+            "step_finish" => {
+                self.steps += 1;
+                if let Some(tokens) = event.get("part").and_then(|p| p.get("tokens")) {
+                    let (input, output) = usage(tokens);
+                    self.tokens += input + output;
+                }
+                if self.max_steps > 0 && self.steps >= self.max_steps {
+                    self.trip = Some(format!(
+                        "step limit reached ({} steps, --max-steps {})",
+                        self.steps, self.max_steps
+                    ));
+                } else if self.max_tokens > 0 && self.tokens >= self.max_tokens {
+                    self.trip = Some(format!(
+                        "token budget exhausted ({} tokens, --max-tokens {})",
+                        self.tokens, self.max_tokens
+                    ));
+                }
+            }
+            "tool_use" | "tool" => {
+                if self.max_repeat_tool_calls == 0 {
+                    return;
+                }
+                let part = event.get("part");
+                let name = part
+                    .and_then(|p| p.get("tool"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("tool");
+                let input = part
+                    .and_then(|p| p.get("state"))
+                    .and_then(|s| s.get("input"));
+                let mut hasher = DefaultHasher::new();
+                name.hash(&mut hasher);
+                if let Some(input) = input {
+                    format!("{input:?}").hash(&mut hasher);
+                }
+                let sig = hasher.finish();
+                let count = {
+                    let count = self.repeats.entry(sig).or_insert(0);
+                    *count += 1;
+                    *count
+                };
+                if count >= self.max_repeat_tool_calls {
+                    self.trip = Some(format!(
+                        "tool `{name}` repeated {count} times with identical input (--max-tool-repeats {})",
+                        self.max_repeat_tool_calls
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 pub fn generate(
@@ -75,6 +174,7 @@ pub fn generate(
     let mut command = base_command();
     command
         .arg("run")
+        .arg("--standalone")
         .arg("--agent")
         .arg(AGENT)
         .arg("--format")
@@ -95,16 +195,47 @@ pub fn generate(
         })
         .current_dir(work)
         .stdin(Stdio::null())
-        .stdout(Stdio::from(events_file))
+        .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr_file))
         .spawn()
         .map_err(|e| format!("cannot launch opencode (is the CLI on PATH?): {e}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "cannot capture opencode output".to_string())?;
+
+    // Drain stdout on a worker so the child never blocks, keep the artifact,
+    // and inspect events as they arrive to enforce the run limits.
+    let guard = Arc::new(Mutex::new(Guard::new(cfg)));
+    let watch = Arc::clone(&guard);
+    let reader = thread::spawn(move || {
+        let mut sink = BufWriter::new(events_file);
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if let Ok(mut guard) = watch.lock() {
+                guard.observe(&line);
+            }
+            if writeln!(sink, "{line}").is_err() || sink.flush().is_err() {
+                break;
+            }
+        }
+    });
+
     let timeout = Duration::from_millis(cfg.timeout_ms.max(1_000));
     let mut timed_out = false;
+    let mut tripped: Option<String> = None;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) => {
+                if let Ok(guard) = guard.lock() {
+                    tripped = guard.trip.clone();
+                }
+                if tripped.is_some() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
                 if started.elapsed() >= timeout {
                     timed_out = true;
                     let _ = child.kill();
@@ -116,10 +247,22 @@ pub fn generate(
             Err(e) => return Err(format!("cannot wait for opencode: {e}")),
         }
     }
+    let _ = reader.join();
     let elapsed = started.elapsed().as_millis();
 
     let events = fs::read_to_string(&events_path).unwrap_or_default();
     let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+    if tripped.is_none() {
+        if let Ok(guard) = guard.lock() {
+            tripped = guard.trip.clone();
+        }
+    }
+    if let Some(reason) = tripped {
+        return Err(format!(
+            "opencode stopped by a benchmark limit: {reason}\nstderr:\n{}",
+            truncate(&stderr, 1000)
+        ));
+    }
     if timed_out {
         return Err(format!(
             "opencode timed out after {} ms\nstderr:\n{}",
@@ -295,6 +438,23 @@ fn write_config(work: &Path, model: &str, tools: bool) -> Result<(), String> {
         .map_err(|e| format!("cannot write opencode config: {e}"))
 }
 
+/// Input includes cache reads/writes, output includes reasoning, matching the
+/// session token accounting used by the benchmark report.
+fn usage(tokens: &Json) -> (u64, u64) {
+    let get = |key: &str| tokens.get(key).and_then(Json::as_u64).unwrap_or(0);
+    let cache = |key: &str| {
+        tokens
+            .get("cache")
+            .and_then(|c| c.get(key))
+            .and_then(Json::as_u64)
+            .unwrap_or(0)
+    };
+    (
+        get("input") + cache("read") + cache("write"),
+        get("output") + get("reasoning"),
+    )
+}
+
 /// Parse the JSONL event stream printed by `opencode run --format json`.
 /// Returns (assistant text, input tokens, output tokens, tool calls).
 pub fn parse_events(raw: &str) -> Result<(String, u64, u64, u32), String> {
@@ -342,19 +502,9 @@ pub fn parse_events(raw: &str) -> Result<(String, u64, u64, u32), String> {
             }
             "step_finish" => {
                 if let Some(tokens) = event.get("part").and_then(|p| p.get("tokens")) {
-                    let get = |key: &str| tokens.get(key).and_then(Json::as_u64).unwrap_or(0);
-                    let cache_read = tokens
-                        .get("cache")
-                        .and_then(|c| c.get("read"))
-                        .and_then(Json::as_u64)
-                        .unwrap_or(0);
-                    let cache_write = tokens
-                        .get("cache")
-                        .and_then(|c| c.get("write"))
-                        .and_then(Json::as_u64)
-                        .unwrap_or(0);
-                    input_tokens += get("input") + cache_read + cache_write;
-                    output_tokens += get("output") + get("reasoning");
+                    let (step_input, step_output) = usage(tokens);
+                    input_tokens += step_input;
+                    output_tokens += step_output;
                 }
             }
             "tool_use" | "tool" => tool_calls += 1,
@@ -391,6 +541,66 @@ pub fn cost(cfg: &AgentConfig, input_tokens: u64, output_tokens: u64) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn agent_config() -> AgentConfig {
+        AgentConfig {
+            model: "opencode-go/test".to_string(),
+            price_in: None,
+            price_out: None,
+            timeout_ms: 1_000,
+            tools: true,
+            max_steps: 10,
+            max_repeat_tool_calls: 3,
+            max_tokens: 1_000,
+        }
+    }
+
+    #[test]
+    fn guard_stops_identical_tool_calls() {
+        let mut guard = Guard::new(&agent_config());
+        let call = r#"{"type":"tool_use","part":{"tool":"shell","state":{"input":{"command":"app.exe"}}}}"#;
+        guard.observe(call);
+        guard.observe(call);
+        assert!(guard.trip.is_none());
+        guard.observe(call);
+        assert!(guard.trip.as_deref().unwrap_or("").contains("shell"));
+    }
+
+    #[test]
+    fn guard_allows_different_tool_inputs() {
+        let mut guard = Guard::new(&agent_config());
+        for command in ["one", "two", "three", "four"] {
+            let call = r#"{"type":"tool_use","part":{"tool":"shell","state":{"input":{"command":"CMD"}}}}"#
+                .replace("CMD", command);
+            guard.observe(&call);
+        }
+        assert!(guard.trip.is_none());
+    }
+
+    #[test]
+    fn guard_stops_at_step_limit() {
+        let mut guard = Guard::new(&agent_config());
+        let step = r#"{"type":"step_finish","part":{"tokens":{"input":1,"output":1}}}"#;
+        for _ in 0..9 {
+            guard.observe(step);
+        }
+        assert!(guard.trip.is_none());
+        guard.observe(step);
+        assert!(guard.trip.as_deref().unwrap_or("").contains("step"));
+    }
+
+    #[test]
+    fn guard_stops_at_token_budget() {
+        let mut cfg = agent_config();
+        cfg.max_steps = 0;
+        cfg.max_tokens = 100;
+        let mut guard = Guard::new(&cfg);
+        let step = r#"{"type":"step_finish","part":{"tokens":{"input":40,"output":10}}}"#;
+        guard.observe(step);
+        assert!(guard.trip.is_none());
+        guard.observe(step);
+        assert!(guard.trip.as_deref().unwrap_or("").contains("token budget"));
+    }
 
     #[test]
     fn parses_text_and_usage() {

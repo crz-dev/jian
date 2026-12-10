@@ -338,6 +338,9 @@ mod tests {
             price_out: Some(2.0),
             timeout_ms: 1000,
             tools: false,
+            max_steps: 0,
+            max_repeat_tool_calls: 0,
+            max_tokens: 0,
         });
         assert_eq!(provider.label(), "agent");
         assert_eq!(provider.model(), "opencode-go/deepseek-v4.1-flash");
@@ -350,6 +353,9 @@ mod tests {
                 price_out: None,
                 timeout_ms: 1000,
                 tools: false,
+                max_steps: 0,
+                max_repeat_tool_calls: 0,
+                max_tokens: 0,
             })
             .cost(10, 10),
             None
