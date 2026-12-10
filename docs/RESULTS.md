@@ -12,20 +12,23 @@ because no API key was configured.
 
 ## v0.6 result: agent-loop mode (2026-12-09)
 
-Tool-enabled mode (`--agent-tools`) over the `app` suite, 1 seed. The agent may
-read, write, edit and run commands; the benchmark collects the written files and
-records tool calls. This is a different regime from the single-shot v0.5.
+Tool-enabled mode (`--agent-tools`) over the `app` suite, 2 seeds, 12 runs,
+after a hard agent system prompt: work only in the current directory, never
+explore, write the files, run the tests, fix at most once. Raw data:
+`docs/benchmarks/v0.6-agent-tools.jsonl`.
 
-| Task | zh tokens | zh tools | Rust tokens | Rust tools | Pass |
-|---|---:|---:|---:|---:|---|
-| app_inventory | 79,183 | 13 | 14,518 | 4 | 100% / 100% |
-| json_merge_module | 20,038 | 5 | 17,176 | 3 | 100% / 100% |
+| Variant | Pass | Tokens/run | Tools/run | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|
+| zh | 100% | 18,162 | 5.33 | $0.00310 | 15,392ms |
+| Rust | 100% | 13,039 | 3.67 | $0.00272 | 18,205ms |
 
-Both surfaces pass, but Rust is 3.5x to 5.5x cheaper in the tool loop because
-the zh agent explores and rewrites more. The zh single-shot app is 5,062 tokens
-and 3/3. This is the clearest next target: first-try code quality in the agent
-loop, not more surface syntax. The tool path is separate and does not change
-the 30-task or `app` suite numbers.
+Per task (zh / Rust tokens): `app_inventory` 26,098 / 13,641,
+`json_merge_module` 17,935 / 16,086, `debug_calc_modules` 10,454 / 9,390.
+The system prompt cut the zh app from 79,183 tokens and 13 calls to 26,098 and
+7 calls. Rust is still about 28% cheaper in the tool loop, while zh is faster.
+This is a different regime from the single-shot v0.5 result, where zh is
+cheaper; the tool path is separate and does not change the 30-task or `app`
+suite numbers.
 
 ## v0.5 result: multi-file app benchmark (2026-12-09)
 

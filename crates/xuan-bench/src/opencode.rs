@@ -253,6 +253,11 @@ fn write_config(work: &Path, model: &str, tools: bool) -> Result<(), String> {
     } else {
         "{ \"*\": false }"
     };
+    let system = if tools {
+        "      \"prompt\": \"Work only in the current directory. Never explore or read files outside it. Write the requested files, run the tests, fix at most once, then stop with one line.\",\n"
+    } else {
+        ""
+    };
     let config = format!(
         concat!(
             "{{\n",
@@ -260,6 +265,7 @@ fn write_config(work: &Path, model: &str, tools: bool) -> Result<(), String> {
             "  \"agent\": {{\n",
             "    \"{}\": {{\n",
             "      \"description\": \"Xuan benchmark code generator (tools disabled)\",\n",
+            "{}",
             "      \"mode\": \"primary\",\n",
             "      \"model\": \"{}\",\n",
             "      \"tools\": {}\n",
@@ -279,6 +285,7 @@ fn write_config(work: &Path, model: &str, tools: bool) -> Result<(), String> {
             "}}\n"
         ),
         AGENT,
+        system,
         escape(model),
         tools_json,
         escape(provider),

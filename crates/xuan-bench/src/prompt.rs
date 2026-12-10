@@ -324,6 +324,13 @@ pub fn tools(task: &Task, target: Target, cli: &str) -> String {
     }
     p.push_str(&task.spec);
     p.push('\n');
+    if let Some(start) = &task.start_code {
+        p.push_str("\nStarting files:\n");
+        p.push_str(start);
+        if !start.ends_with('\n') {
+            p.push('\n');
+        }
+    }
     push_feature_notes(&mut p, task);
     p
 }

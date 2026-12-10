@@ -231,18 +231,29 @@ them into a marker bundle, and records tool calls in the JSONL. The prompt
 includes the zh card and a "do not explore the repository" rule; the repair
 prompt asks the agent to fix the files in place.
 
-1-seed tool-loop check:
+Before the system prompt (1 seed):
 
 | Task | zh tokens | zh calls | Rust tokens | Rust calls | Pass |
 |---|---:|---:|---:|---:|---|
 | app_inventory | 79,183 | 13 | 14,518 | 4 | 100% / 100% |
 | json_merge_module | 20,038 | 5 | 17,176 | 3 | 100% / 100% |
 
-This flips the single-shot result: both pass, but Rust is much cheaper in the
-tool loop. The zh agent explores and rewrites more; the single-shot zh app is
-5,062 tokens and 3/3. The next target is first-try code quality in the tool
-loop, not more syntax. The `--agent-tools` path is a separate mode and does not
-change the 30-task or `app` suite measurements.
+A hard agent system prompt ("work only in the current directory, never
+explore, write the files, run the tests, fix at most once") cut most of the
+exploration. After it, 2 seeds, 12 runs:
+
+| Task | zh tokens | zh calls | Rust tokens | Rust calls |
+|---|---:|---:|---:|---:|
+| app_inventory | 26,098 | 7 | 13,641 | 4 |
+| json_merge_module | 17,935 | 5 | 16,086 | 3 |
+| debug_calc_modules | 10,454 | 4 | 9,390 | 4 |
+
+Overall: zh **18,162 tokens, 5.33 calls, $0.00310, 100%, 15.4s**; Rust
+**13,039 tokens, 3.67 calls, $0.00272, 100%, 18.2s**. The prompt cut zh from
+79k to 18k on the app. Rust is still cheaper in the tool loop, while zh is
+faster; the remaining gap is one or two zh tool calls on the full app. The
+single-shot paths remain the zh win. The `--agent-tools` mode is separate and
+does not change the 30-task or `app` suite measurements.
 
 ## Commands
 
@@ -264,6 +275,12 @@ cargo run -q -p xuan-bench -- --provider agent --no-think --compact-prompt \
   --no-skeleton --model deepseek-v4.1-flash --variants zh --baseline rust \
   --suite app --runs 3 --price-in 0.15 --price-out 0.60 \
   --out "$TEMP/xuan-app/out" --work "$TEMP/xuan-app/work"
+
+# tool-enabled agent loop over the same app tasks
+cargo run -q -p xuan-bench -- --provider agent --agent-tools --no-think \
+  --model deepseek-v4.1-flash --variants zh --baseline rust \
+  --suite app --runs 2 --price-in 0.15 --price-out 0.60 \
+  --out "$TEMP/xuan-agent/out" --work "$TEMP/xuan-agent/work"
 ```
 
 ## New tasks
