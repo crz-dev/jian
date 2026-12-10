@@ -2123,6 +2123,33 @@ __xuan_v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)); 
                 "__xuan_json_parse(&({}))",
                 expr(checked, &args[0])
             ),
+            "json_decode" => {
+                let target = match &args[0].kind {
+                    ExprKind::Var(name) => Some((name.clone(), false)),
+                    ExprKind::List(items) if items.len() == 1 => match &items[0].kind {
+                        ExprKind::Var(name) => Some((name.clone(), true)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match target {
+                    Some((name, true)) => {
+                        let item = json_struct_literal(checked, &name, "__xuan_o");
+                        format!(
+                            "(|| -> Result<Vec<{name}>, String> {{ let __xuan_j = __xuan_json_parse(&({src}))?; let mut __xuan_out: Vec<{name}> = Vec::new(); for __xuan_i in 0..__xuan_j.__xuan_len() {{ let __xuan_o = __xuan_j.__xuan_at(__xuan_i); __xuan_out.push({item}); }} Ok(__xuan_out) }})()",
+                            src = expr(checked, &args[1]),
+                        )
+                    }
+                    Some((name, false)) => {
+                        let item = json_struct_literal(checked, &name, "__xuan_j");
+                        format!(
+                            "(|| -> Result<{name}, String> {{ let __xuan_j = __xuan_json_parse(&({src}))?; Ok({item}) }})()",
+                            src = expr(checked, &args[1]),
+                        )
+                    }
+                    None => "Err(\"bad json_decode target\".to_string())".to_string(),
+                }
+            }
             "json_stringify" => format!(
                 "__xuan_json_stringify(&({}), false)",
                 expr(checked, &args[0])
@@ -3403,7 +3430,32 @@ fn type_uses_json(ty: &Type) -> bool {
     }
 }
 
+fn json_struct_literal(checked: &Checked, name: &str, obj: &str) -> String {
+    let Some(info) = checked.module.structs.iter().find(|s| s.name == name) else {
+        return format!("{name} {{}}");
+    };
+    let mut out = format!("{name} {{");
+    for field in &info.fields {
+        let accessor = match field.ty {
+            Type::Int => "__xuan_as_int",
+            Type::Float => "__xuan_as_float",
+            Type::Str => "__xuan_as_str",
+            Type::Bool => "__xuan_as_bool",
+            _ => "__xuan_as_str",
+        };
+        out.push_str(&format!(
+            "{}: ({obj}).__xuan_get(\"{}\").{}(),",
+            field.name, field.name, accessor
+        ));
+    }
+    out.push('}');
+    out
+}
+
 fn module_uses_json(checked: &Checked) -> bool {
+    if uses_builtin(checked, "json_decode") {
+        return true;
+    }
     if checked.expr_types.iter().any(type_uses_json) {
         return true;
     }

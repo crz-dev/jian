@@ -354,6 +354,7 @@ must be `bool`.
 | `filter(xs, f)` | `过滤(xs, f)` | `[T], fn(T) -> bool -> [T]` | keep matches |
 | `reduce(xs, init, f)` | `归约(xs, init, f)` | `[T], U, fn(U, T) -> U -> U` | fold a list |
 | `json_parse(s)` | `解JSON(s)` | `string -> Result[Json]` | parse a JSON document |
+| `json_decode(T, s)` / `json_decode([T], s)` | `解JSON为(T, s)` / `解JSON为([T], s)` | `string -> Result[T]` / `Result[[T]]` | typed decode: reads each struct field by name; scalar fields only |
 | `json_stringify(v)` | `串JSON(v)` | `Json -> string` | compact JSON text |
 | `json_pretty(v)` | `JSON美(v)` | `Json -> string` | two-space indented JSON |
 | `json_type(v)` | `JSON类(v)` | `Json -> string` | `null`, `bool`, `int`, `float`, `string`, `array` or `object` |

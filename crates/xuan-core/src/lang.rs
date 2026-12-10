@@ -262,6 +262,7 @@ pub fn canonical_builtin(word: &str) -> Option<&'static str> {
         "sum" | "求和" | "和" => Some("sum"),
         "reverse" | "倒序" => Some("reverse"),
         "json_parse" | "解JSON" | "解析JSON" => Some("json_parse"),
+        "json_decode" | "解JSON为" | "解JSON成" => Some("json_decode"),
         "json_stringify" | "串JSON" | "编码JSON" => Some("json_stringify"),
         "json_pretty" | "JSON美" | "美化JSON" => Some("json_pretty"),
         "json_type" | "JSON类" | "JSON类型" | "类" => Some("json_type"),

@@ -126,7 +126,7 @@ fn feature_notes(task: &Task) -> String {
         parts.push("过滤(xs, 函(x){x%2==0}); 映射; 归约(xs,0,函(a,b){a+b}); 排序按(xs,函(a,b){a>b}); 查找(xs,函(x){x>7}) gives an index; 位置(xs,8) gives an index.");
     }
     if has("json") {
-        parts.push("JSON: j=解包(解JSON(s)); JSON转整(JSON路径(j, \"[1]\")); j=JSON设路(j, \"[1]\", JSON整数(20)); o=JSON表({\"name\":\"xuan\",\"ok\":真,\"items\":[1,2]}); JSON类(o); JSON转串(JSON路径(o, \"name\")); JSON有路(o, \"items[1]\"); 串JSON(o). merge: 逐 k 于 JSON键(p){ j=JSON设路(j,k,JSON路径(p,k)) }. JSON路径 returns Json, no ?; JSON取整(j,\"k\") is the path shortcut. Raw: `{\"a\":1}`.");
+        parts.push("JSON: j=解包(解JSON(s)); JSON转整(JSON路径(j, \"[1]\")); j=JSON设路(j, \"[1]\", JSON整数(20)); o=JSON表({\"name\":\"xuan\",\"ok\":真,\"items\":[1,2]}); JSON类(o); JSON转串(JSON路径(o, \"name\")); JSON有路(o, \"items[1]\"); 串JSON(o). Typed decode: 解JSON为([Item], s) -> 结果[[Item]]; 解JSON为(Item, s) -> 结果[Item]; fields match by name. merge: 逐 k 于 JSON键(p){ j=JSON设路(j,k,JSON路径(p,k)) }. JSON路径 returns Json, no ?; JSON取整(j,\"k\") is the path shortcut. Raw: `{\"a\":1}`.");
     }
     if has("time") {
         parts.push("时间: call these builtins, do not define them: ISO时间(ts,off); ISO日期(ts,off); 时钟(ts,off); 时间戳(y,mo,d,h,mi,s,off).");

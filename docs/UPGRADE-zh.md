@@ -261,6 +261,26 @@ That cut zh by about 2% in this sample; the remaining app cost is the module
 signature slip (`load` returning a plain list instead of a Result), not the
 surface.
 
+## Round 5: typed JSON decode (2026-12-09)
+
+`解JSON为([Item], s)` decodes a JSON array directly into `结果[[Item]]`, and
+`解JSON为(Item, s)` decodes one object into `结果[Item]`. Fields are matched by
+name and must be int, float, string or bool. This removes the manual
+`JSON路径` loop from the app's `load` and the signature slip that came with it.
+
+Evidence, 3-seed `app` suite:
+
+| Variant | Pass | Pass@1 | Tokens/run | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|
+| zh | **89%** | 78% | **2,274** | **$0.00050** | **4,302ms** |
+| Rust | 67% | 67% | 4,463 | $0.00235 | 15,048ms |
+
+Per task: `app_inventory` zh 3/3 at 2,206 tokens vs Rust 0/3 at 8,921;
+`json_merge_module` zh 2/3 at 3,024 vs Rust 3/3 at 2,872;
+`debug_calc_modules` both 3/3 at about 1,595. The zh app is down from 5,062
+tokens. Rust still wins the JSON merge, but the full app is the large,
+consistent win: typed decode removes the manual parser that Rust has to write.
+
 ## Commands
 
 ```sh

@@ -10,6 +10,25 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
+## v0.7 result: typed JSON decode (2026-12-09)
+
+`解JSON为([Item], s)` decodes a JSON array to `结果[[Item]]`; `解JSON为(Item, s)`
+decodes one object. Fields match by name and may be int, float, string or bool.
+This is the first language feature that removes a whole hand-written parser
+from the app task. 3 seeds, 18 runs, `app` suite, from scratch. Raw data:
+`docs/benchmarks/v0.7-typed-json-app.jsonl`.
+
+| Variant | Pass | Pass@1 | Tokens/run | In/Out | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|
+| zh | **89%** | 78% | **2,274** | 2,042/232 | **$0.00050** | **4,302ms** |
+| Rust | 67% | 67% | 4,463 | 2,467/1,996 | $0.00235 | 15,048ms |
+
+Per task: `app_inventory` zh 3/3 at 2,206 tokens vs Rust 0/3 at 8,921;
+`json_merge_module` zh 2/3 at 3,024 vs Rust 3/3 at 2,872;
+`debug_calc_modules` both 3/3 at about 1,595. The zh app dropped from 5,062
+tokens in v0.5. Rust still wins the merge task; typed decode is the clear win
+on the full app.
+
 ## v0.6 result: agent-loop mode (2026-12-09)
 
 Tool-enabled mode (`--agent-tools`) over the `app` suite, 2 seeds, 12 runs,

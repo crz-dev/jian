@@ -1424,6 +1424,67 @@ impl Checker {
         }
     }
 
+    fn check_json_decode(&mut self, expr: &Expr, args: &[Expr]) -> Type {
+        self.calls
+            .insert(expr.id, CallKind::Builtin("json_decode".to_string()));
+        let unit = Type::Result(Box::new(Type::Unit));
+        if args.len() != 2 {
+            self.error(
+                expr.span,
+                "`解JSON为` takes a struct or [struct] type and a `string`",
+            );
+            return unit;
+        }
+        let target = match &args[0].kind {
+            ExprKind::Var(name) => Type::Named(name.clone()),
+            ExprKind::List(items) if items.len() == 1 => match &items[0].kind {
+                ExprKind::Var(name) => Type::List(Box::new(Type::Named(name.clone()))),
+                _ => {
+                    self.error(args[0].span, "`解JSON为` needs a struct or [struct] type");
+                    return unit;
+                }
+            },
+            _ => {
+                self.error(args[0].span, "`解JSON为` needs a struct or [struct] type");
+                return unit;
+            }
+        };
+        let struct_name = match &target {
+            Type::Named(name) => name.clone(),
+            Type::List(inner) => match &**inner {
+                Type::Named(name) => name.clone(),
+                _ => {
+                    self.error(args[0].span, "`解JSON为` needs a struct or [struct] type");
+                    return unit;
+                }
+            },
+            _ => {
+                self.error(args[0].span, "`解JSON为` needs a struct or [struct] type");
+                return unit;
+            }
+        };
+        let Some(info) = self.structs.get(&struct_name).cloned() else {
+            self.error(
+                args[0].span,
+                format!("`解JSON为` needs a struct type, found `{struct_name}`"),
+            );
+            return unit;
+        };
+        for (field, ty) in &info.fields {
+            if !matches!(ty, Type::Int | Type::Float | Type::Str | Type::Bool) {
+                self.error(
+                    args[0].span,
+                    format!("`解JSON为` cannot decode field `{field}` of type `{ty}`"),
+                );
+            }
+        }
+        let got = self.check_expr(&args[1]);
+        if got != Type::Str {
+            self.error(args[1].span, "`解JSON为` needs a `string`");
+        }
+        Type::Result(Box::new(target))
+    }
+
     fn map_parts(&mut self, ty: &Type, span: Span, name: &str) -> (Type, Type) {
         match ty {
             Type::Map(key, value) => ((**key).clone(), (**value).clone()),
@@ -2177,6 +2238,11 @@ impl Checker {
     }
 
     fn check_call(&mut self, expr: &Expr, name: &str, args: &[Expr]) -> Type {
+        if !self.fns.contains_key(name)
+            && crate::lang::canonical_builtin(name) == Some("json_decode")
+        {
+            return self.check_json_decode(expr, args);
+        }
         // A local value of function type shadows methods, functions and
         // builtins.
         if let Some(var) = self.lookup(name) {

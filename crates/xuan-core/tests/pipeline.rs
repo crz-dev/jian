@@ -81,6 +81,26 @@ fn no_space_chinese_compounds_still_parse() {
 }
 
 #[test]
+fn typed_json_decode_reads_struct_and_list() {
+    let src = r#"
+构 Item { name: 串, qty: 整, ok: 布 }
+函 main() -> 结果[整] {
+  设 xs = 解包(解JSON为([Item], `[{"name":"a","qty":1,"ok":true}]`))
+  印 长(xs)
+  印 xs[0].name
+  印 xs[0].qty
+  设 one = 解包(解JSON为(Item, `{"name":"b","qty":2,"ok":false}`))
+  印 one.name
+  好(0)
+}
+"#;
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("json-decode", &out.rust, &[], None);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "1\na\n1\nb\n");
+}
+
+#[test]
 fn interpolation_accepts_expressions() {
     let src = "函 add(a: 整, b: 整) -> 整 { a + b }\n函 main(){ 设 x = 1 设 y = 2 印 \"sum={add(x, y)} and {x + y}\" }";
     let out = compile_to_rust(src).unwrap();
