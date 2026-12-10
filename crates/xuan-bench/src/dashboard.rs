@@ -2739,6 +2739,7 @@ mod tests {
             cost_usd: None,
             elapsed_ms: 100,
             generation_ms: 10,
+            tool_calls: 0,
             error: None,
         }
     }

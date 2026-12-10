@@ -33,6 +33,7 @@ pub struct Generation {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub generation_ms: u128,
+    pub tool_calls: u32,
 }
 
 impl Provider {
@@ -81,6 +82,7 @@ impl Provider {
                         input_tokens: 0,
                         output_tokens: 0,
                         generation_ms: 0,
+                        tool_calls: 0,
                     });
                 }
                 if target.is_rust() {
@@ -92,6 +94,7 @@ impl Provider {
                         input_tokens: 0,
                         output_tokens: 0,
                         generation_ms: 0,
+                        tool_calls: 0,
                     });
                 }
                 let Target::Xuan(variant) = target else {
@@ -108,6 +111,7 @@ impl Provider {
                         input_tokens: 0,
                         output_tokens: 0,
                         generation_ms: 0,
+                        tool_calls: 0,
                     });
                 }
                 let code = if task.modules.is_empty() {
@@ -146,10 +150,11 @@ impl Provider {
                     input_tokens: 0,
                     output_tokens: 0,
                     generation_ms: 0,
+                    tool_calls: 0,
                 })
             }
             Provider::Api(cfg) => generate_api(cfg, prompt, work, tag),
-            Provider::Agent(cfg) => opencode::generate(cfg, prompt, work, tag),
+            Provider::Agent(cfg) => opencode::generate(cfg, prompt, task, target, work, tag),
         }
     }
 }
@@ -265,6 +270,7 @@ fn generate_api(
         input_tokens,
         output_tokens,
         generation_ms: elapsed,
+        tool_calls: 0,
     })
 }
 
@@ -331,6 +337,7 @@ mod tests {
             price_in: Some(1.0),
             price_out: Some(2.0),
             timeout_ms: 1000,
+            tools: false,
         });
         assert_eq!(provider.label(), "agent");
         assert_eq!(provider.model(), "opencode-go/deepseek-v4.1-flash");
@@ -342,6 +349,7 @@ mod tests {
                 price_in: None,
                 price_out: None,
                 timeout_ms: 1000,
+                tools: false,
             })
             .cost(10, 10),
             None

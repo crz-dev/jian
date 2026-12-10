@@ -31,16 +31,26 @@ pub struct AgentConfig {
     pub price_in: Option<f64>,
     pub price_out: Option<f64>,
     pub timeout_ms: u64,
+    /// Let the agent write files and run commands instead of returning code.
+    pub tools: bool,
 }
 
 pub fn generate(
     cfg: &AgentConfig,
     prompt: &str,
+    task: &crate::tasks::Task,
+    target: crate::target::Target,
     work: &Path,
     tag: &str,
 ) -> Result<Generation, String> {
     fs::create_dir_all(work).map_err(|e| format!("cannot create work dir: {e}"))?;
-    write_config(work, &cfg.model)?;
+    if cfg.tools {
+        for (name, text) in &task.modules {
+            fs::write(work.join(name), text)
+                .map_err(|e| format!("cannot stage module {name}: {e}"))?;
+        }
+    }
+    write_config(work, &cfg.model, cfg.tools)?;
 
     let prompt_path = work.join(format!("{tag}-prompt.txt"));
     fs::write(&prompt_path, prompt).map_err(|e| format!("cannot write prompt: {e}"))?;
@@ -63,7 +73,7 @@ pub fn generate(
 
     let started = Instant::now();
     let mut command = base_command();
-    let mut child = command
+    command
         .arg("run")
         .arg("--agent")
         .arg(AGENT)
@@ -73,8 +83,16 @@ pub fn generate(
         .arg("--model")
         .arg(&cfg.model)
         .arg("--file")
-        .arg(&prompt_abs)
-        .arg(MESSAGE)
+        .arg(&prompt_abs);
+    if cfg.tools {
+        command.arg("--auto");
+    }
+    let mut child = command
+        .arg(if cfg.tools {
+            "Build the app in the current directory. Follow the attached file."
+        } else {
+            MESSAGE
+        })
         .current_dir(work)
         .stdin(Stdio::null())
         .stdout(Stdio::from(events_file))
@@ -116,13 +134,62 @@ pub fn generate(
         ));
     }
 
-    let (text, input_tokens, output_tokens) = parse_events(&events)?;
+    let (text, input_tokens, output_tokens, tool_calls) = parse_events(&events)?;
+    let code = if cfg.tools {
+        collect_files(task, target, work).unwrap_or_else(|| extract_code(&text))
+    } else {
+        extract_code(&text)
+    };
     Ok(Generation {
-        code: extract_code(&text),
+        code,
         input_tokens,
         output_tokens,
         generation_ms: elapsed,
+        tool_calls,
     })
+}
+
+/// Read the files the tool-enabled agent wrote and turn them into a marker
+/// bundle the normal runner already understands.
+fn collect_files(
+    task: &crate::tasks::Task,
+    target: crate::target::Target,
+    work: &Path,
+) -> Option<String> {
+    let names: Vec<String> = if target.is_rust() {
+        task.files
+            .iter()
+            .map(|name| {
+                name.strip_suffix(".xn")
+                    .map(|base| format!("{base}.rs"))
+                    .unwrap_or_else(|| name.clone())
+            })
+            .collect()
+    } else {
+        task.files.clone()
+    };
+    let names = if names.is_empty() {
+        vec![if target.is_rust() {
+            "main.rs".to_string()
+        } else {
+            "main.xn".to_string()
+        }]
+    } else {
+        names
+    };
+    let mut bundle = String::new();
+    let mut found = false;
+    for name in names {
+        if let Ok(text) = fs::read_to_string(work.join(&name)) {
+            bundle.push_str(&format!("=== file: {name} ===\n{}\n", text.trim_end()));
+            found = true;
+        }
+    }
+    if found {
+        Some(bundle)
+    } else {
+        None
+    }
 }
 
 /// Locate the OpenCode CLI. On Windows the npm install is a `.cmd` shim, which
@@ -174,12 +241,17 @@ fn find_windows_exe() -> Option<PathBuf> {
     None
 }
 
-fn write_config(work: &Path, model: &str) -> Result<(), String> {
+fn write_config(work: &Path, model: &str, tools: bool) -> Result<(), String> {
     let dir = work.join(".opencode");
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create .opencode dir: {e}"))?;
     let (provider, base_model) = match model.split_once('/') {
         Some((provider, rest)) => (provider, rest.split('#').next().unwrap_or(rest)),
         None => ("opencode-go", model.split('#').next().unwrap_or(model)),
+    };
+    let tools_json = if tools {
+        "{ \"*\": false, \"read\": true, \"write\": true, \"edit\": true, \"bash\": true, \"shell\": true }"
+    } else {
+        "{ \"*\": false }"
     };
     let config = format!(
         concat!(
@@ -190,7 +262,7 @@ fn write_config(work: &Path, model: &str) -> Result<(), String> {
             "      \"description\": \"Xuan benchmark code generator (tools disabled)\",\n",
             "      \"mode\": \"primary\",\n",
             "      \"model\": \"{}\",\n",
-            "      \"tools\": {{ \"*\": false }}\n",
+            "      \"tools\": {}\n",
             "    }}\n",
             "  }},\n",
             "  \"providers\": {{\n",
@@ -208,6 +280,7 @@ fn write_config(work: &Path, model: &str) -> Result<(), String> {
         ),
         AGENT,
         escape(model),
+        tools_json,
         escape(provider),
         escape(base_model)
     );
@@ -216,11 +289,12 @@ fn write_config(work: &Path, model: &str) -> Result<(), String> {
 }
 
 /// Parse the JSONL event stream printed by `opencode run --format json`.
-/// Returns (assistant text, input tokens, output tokens).
-pub fn parse_events(raw: &str) -> Result<(String, u64, u64), String> {
+/// Returns (assistant text, input tokens, output tokens, tool calls).
+pub fn parse_events(raw: &str) -> Result<(String, u64, u64, u32), String> {
     let mut text = String::new();
     let mut input_tokens = 0u64;
     let mut output_tokens = 0u64;
+    let mut tool_calls = 0u32;
     let mut saw_event = false;
     let mut error: Option<String> = None;
 
@@ -276,6 +350,7 @@ pub fn parse_events(raw: &str) -> Result<(String, u64, u64), String> {
                     output_tokens += get("output") + get("reasoning");
                 }
             }
+            "tool_use" | "tool" => tool_calls += 1,
             _ => {}
         }
     }
@@ -294,7 +369,7 @@ pub fn parse_events(raw: &str) -> Result<(String, u64, u64), String> {
             )
         }));
     }
-    Ok((text, input_tokens, output_tokens))
+    Ok((text, input_tokens, output_tokens, tool_calls))
 }
 
 pub fn cost(cfg: &AgentConfig, input_tokens: u64, output_tokens: u64) -> Option<f64> {
@@ -318,10 +393,11 @@ mod tests {
             "\"tokens\":{\"input\":100,\"output\":20,\"reasoning\":5,",
             "\"cache\":{\"read\":10,\"write\":2}}}}\n"
         );
-        let (text, input, output) = parse_events(raw).unwrap();
+        let (text, input, output, tools) = parse_events(raw).unwrap();
         assert_eq!(text, "fn main() {}");
         assert_eq!(input, 112);
         assert_eq!(output, 25);
+        assert_eq!(tools, 0);
     }
 
     #[test]
@@ -331,7 +407,7 @@ mod tests {
             "{\"type\":\"text\",\"part\":{\"text\":\"fn main() \"}}\n",
             "{\"type\":\"text\",\"part\":{\"text\":\"{ print(1); }\"}}\n"
         );
-        let (text, _, _) = parse_events(raw).unwrap();
+        let (text, _, _, _) = parse_events(raw).unwrap();
         assert_eq!(text, "fn main() { print(1); }");
     }
 
@@ -359,12 +435,29 @@ mod tests {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        write_config(&dir, "opencode-go/deepseek-v4.1-flash").unwrap();
+        write_config(&dir, "opencode-go/deepseek-v4.1-flash", false).unwrap();
         let text = fs::read_to_string(dir.join(".opencode").join("opencode.json")).unwrap();
         assert!(text.contains("\"tools\": { \"*\": false }"));
         assert!(text.contains("opencode-go/deepseek-v4.1-flash"));
         assert!(text.contains("\"no-think\""));
         assert!(text.contains("\"type\": \"disabled\""));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writes_agent_config_with_tools_enabled() {
+        let dir = std::env::temp_dir().join(format!(
+            "xuan-opencode-tools-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        write_config(&dir, "opencode-go/deepseek-v4.1-flash", true).unwrap();
+        let text = fs::read_to_string(dir.join(".opencode").join("opencode.json")).unwrap();
+        assert!(text.contains("\"write\": true"));
+        assert!(text.contains("\"bash\": true"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

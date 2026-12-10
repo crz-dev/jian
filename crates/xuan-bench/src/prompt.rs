@@ -275,6 +275,79 @@ fn xuan_initial_compact(task: &Task, v: &Variant) -> String {
     p
 }
 
+/// Prompt for a tool-enabled agent that writes files directly.
+pub fn tools(task: &Task, target: Target, cli: &str) -> String {
+    let mut p = String::new();
+    let files = if task.files.is_empty() {
+        "the files named by the task".to_string()
+    } else {
+        task.files.join(", ")
+    };
+    match target {
+        Target::Rust => {
+            let names: Vec<String> = task
+                .files
+                .iter()
+                .map(|name| {
+                    name.strip_suffix(".xn")
+                        .map(|base| format!("{base}.rs"))
+                        .unwrap_or_else(|| name.clone())
+                })
+                .collect();
+            p.push_str("Build this Rust app (edition 2021, standard library only) in the current directory. Write the files with the write tool; do not return code in the reply.\n");
+            p.push_str(&format!(
+                "Files: {}. Entry: main.rs. Run `rustc --edition 2021 -O main.rs -o app.exe` and `app.exe {}`; fix until stdout is exact.\n",
+                names.join(", "),
+                task.args.join(" ")
+            ));
+            p.push_str("Use at most 6 tool calls; batch writes; end with one line: done: N tests, M runs.\n");
+            p.push_str("Do not explore the repository; the task directory is self-contained.\n");
+            p.push_str("- int means i64, string means String, [int] means Vec<i64>, print(x) means println!.\n");
+        }
+        Target::Xuan(v) => {
+            let run_args = if task.args.is_empty() {
+                String::new()
+            } else {
+                format!(" -- {}", task.args.join(" "))
+            };
+            p.push_str("Build this Xuan app in the current directory. Write the files with the write tool; do not return code in the reply.\n");
+            p.push_str(&format!(
+                "Files: {}. Entry: {}. Run `{} test {}` and `{} run {}{}`; fix the files until stdout is exact.\n",
+                files, task.entry, cli, task.entry, cli, task.entry, run_args
+            ));
+            p.push_str("Use at most 6 tool calls; batch writes; end with one line: done: N tests, M runs.\n");
+            p.push_str("Do not explore the repository; the task directory is self-contained. Use this card:\n");
+            p.push_str(lang::CHEATSHEET_ZH);
+            p.push('\n');
+            let _ = v;
+        }
+    }
+    p.push_str(&task.spec);
+    p.push('\n');
+    push_feature_notes(&mut p, task);
+    p
+}
+
+pub fn tools_repair(task: &Task, target: Target, failure: &str, cli: &str) -> String {
+    let mut p = String::new();
+    p.push_str("The app in the current directory failed. Fix the files in place and rerun; do not return code in the reply.\n");
+    let command = match target {
+        Target::Rust => "`rustc --edition 2021 -O main.rs -o app.exe` and `app.exe`".to_string(),
+        Target::Xuan(_) => format!("`{cli} test {}` and `{cli} run {}`", task.entry, task.entry),
+    };
+    p.push_str(&format!(
+        "Run {command}. Use at most 3 tool calls; end with one line: done: N tests, M runs.\n"
+    ));
+    p.push_str("FAILURE:\n");
+    let head = failure.lines().take(14).collect::<Vec<_>>().join("\n");
+    p.push_str(&head);
+    if !p.ends_with('\n') {
+        p.push('\n');
+    }
+    p
+}
+
+
 pub fn repair(task: &Task, target: Target, code: &str, failure: &str, compact: bool) -> String {
     match target {
         Target::Xuan(v) if compact => xuan_repair_compact(task, v, code, failure),

@@ -10,6 +10,23 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
+## v0.6 result: agent-loop mode (2026-12-09)
+
+Tool-enabled mode (`--agent-tools`) over the `app` suite, 1 seed. The agent may
+read, write, edit and run commands; the benchmark collects the written files and
+records tool calls. This is a different regime from the single-shot v0.5.
+
+| Task | zh tokens | zh tools | Rust tokens | Rust tools | Pass |
+|---|---:|---:|---:|---:|---|
+| app_inventory | 79,183 | 13 | 14,518 | 4 | 100% / 100% |
+| json_merge_module | 20,038 | 5 | 17,176 | 3 | 100% / 100% |
+
+Both surfaces pass, but Rust is 3.5x to 5.5x cheaper in the tool loop because
+the zh agent explores and rewrites more. The zh single-shot app is 5,062 tokens
+and 3/3. This is the clearest next target: first-try code quality in the agent
+loop, not more surface syntax. The tool path is separate and does not change
+the 30-task or `app` suite numbers.
+
 ## v0.5 result: multi-file app benchmark (2026-12-09)
 
 First multi-file benchmark. Three app-shaped tasks in a separate `app` suite:

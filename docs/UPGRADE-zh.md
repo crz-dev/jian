@@ -222,6 +222,28 @@ string literals written with single braces (interpolation error) and missing
 `?`/`好(0)` conventions. Rust needed 2 attempts on `closure_stats`,
 `string_report` and `time_window`.
 
+## Round 4: agent-loop mode (2026-12-09)
+
+`--agent-tools` runs the same app tasks with a tool-enabled agent. The agent
+config allows only `read`, `write`, `edit`, `bash` and `shell`; the benchmark
+stages the task's read-only inputs, lets the agent write the files, collects
+them into a marker bundle, and records tool calls in the JSONL. The prompt
+includes the zh card and a "do not explore the repository" rule; the repair
+prompt asks the agent to fix the files in place.
+
+1-seed tool-loop check:
+
+| Task | zh tokens | zh calls | Rust tokens | Rust calls | Pass |
+|---|---:|---:|---:|---:|---|
+| app_inventory | 79,183 | 13 | 14,518 | 4 | 100% / 100% |
+| json_merge_module | 20,038 | 5 | 17,176 | 3 | 100% / 100% |
+
+This flips the single-shot result: both pass, but Rust is much cheaper in the
+tool loop. The zh agent explores and rewrites more; the single-shot zh app is
+5,062 tokens and 3/3. The next target is first-try code quality in the tool
+loop, not more syntax. The `--agent-tools` path is a separate mode and does not
+change the 30-task or `app` suite measurements.
+
 ## Commands
 
 ```sh

@@ -48,6 +48,7 @@ Options:
   --full-prompt          Use the long Xuan prompt
   --no-skeleton          Ignore task skeletons (measure from-scratch prompt)
   --no-think             Agent provider: disable DeepSeek thinking
+  --agent-tools          Agent provider: let the model write files and run commands
   --dashboard PATH       Write an interactive HTML dashboard after the run
   --from-jsonl PATH      Build a dashboard from existing results instead of running
   --out DIR              Results directory (default: bench/results)
@@ -87,6 +88,7 @@ struct Options {
     compact_prompt: bool,
     no_skeleton: bool,
     no_think: bool,
+    agent_tools: bool,
     dashboard: Option<PathBuf>,
     from_jsonl: Option<PathBuf>,
     out: PathBuf,
@@ -186,12 +188,13 @@ fn run() -> Result<(), String> {
                 done += 1;
                 let status = if record.success { "PASS" } else { "FAIL" };
                 println!(
-                    "[{done}/{total}] {:<12} {:<4} run {}: {} attempts={} tokens={} time={}ms",
+                    "[{done}/{total}] {:<12} {:<4} run {}: {} attempts={} tools={} tokens={} time={}ms",
                     record.task,
                     record.variant,
                     record.run,
                     status,
                     record.attempts,
+                    record.tool_calls,
                     record.input_tokens + record.output_tokens,
                     record.elapsed_ms
                 );
@@ -281,6 +284,7 @@ fn build_provider(opts: &Options) -> Result<Provider, String> {
                 price_in: opts.price_in,
                 price_out: opts.price_out,
                 timeout_ms: 300_000,
+                tools: opts.agent_tools,
             }))
         }
         other => Err(format!(
@@ -303,12 +307,17 @@ fn run_once(
     let mut input_tokens = 0u64;
     let mut output_tokens = 0u64;
     let mut generation_ms = 0u128;
+    let mut tool_calls = 0u32;
     let mut attempts = 0u32;
     let mut last_failure: Option<String> = None;
     let mut transport_error: Option<String> = None;
     let mut exec = None;
 
-    let mut prompt = prompt::initial(task, target, opts.compact_prompt, opts.no_skeleton);
+    let mut prompt = if opts.agent_tools {
+        prompt::tools(task, target, &xuan_cli())
+    } else {
+        prompt::initial(task, target, opts.compact_prompt, opts.no_skeleton)
+    };
     for attempt in 1..=max_attempts {
         attempts = attempt;
         let dir = work_root
@@ -326,6 +335,7 @@ fn run_once(
         input_tokens += generation.input_tokens;
         output_tokens += generation.output_tokens;
         generation_ms += generation.generation_ms;
+        tool_calls += generation.tool_calls;
 
         if let Err(e) = fs::create_dir_all(&dir) {
             transport_error = Some(format!("cannot create {}: {e}", dir.display()));
@@ -354,13 +364,22 @@ fn run_once(
         }
         last_failure = failure;
         if attempt < max_attempts {
-            prompt = prompt::repair(
-                task,
-                target,
-                &generation.code,
-                &repair_failure(last_failure.as_deref().unwrap_or("unknown failure")),
-                opts.compact_prompt,
-            );
+            prompt = if opts.agent_tools {
+                prompt::tools_repair(
+                    task,
+                    target,
+                    last_failure.as_deref().unwrap_or("unknown failure"),
+                    &xuan_cli(),
+                )
+            } else {
+                prompt::repair(
+                    task,
+                    target,
+                    &generation.code,
+                    &repair_failure(last_failure.as_deref().unwrap_or("unknown failure")),
+                    opts.compact_prompt,
+                )
+            };
         }
     }
 
@@ -393,6 +412,7 @@ fn run_once(
         cost_usd: provider.cost(input_tokens, output_tokens),
         elapsed_ms: started.elapsed().as_millis(),
         generation_ms,
+        tool_calls,
         error,
     }
 }
@@ -419,6 +439,7 @@ fn parse_args() -> Result<Options, String> {
         compact_prompt: true,
         no_skeleton: false,
         no_think: false,
+        agent_tools: false,
         dashboard: None,
         from_jsonl: None,
         out: PathBuf::from("bench/results"),
@@ -467,6 +488,7 @@ fn parse_args() -> Result<Options, String> {
             "--full-prompt" => opts.compact_prompt = false,
             "--no-skeleton" => opts.no_skeleton = true,
             "--no-think" => opts.no_think = true,
+            "--agent-tools" => opts.agent_tools = true,
             "--baseline" => {
                 let v = value()?;
                 if v != "rust" {
@@ -570,6 +592,26 @@ fn repair_failure(text: &str) -> String {
     truncate(&head, 1100)
 }
 
+/// Path to the xuan CLI for tool-enabled agent sessions. Prefer `XUAN_CLI`,
+/// then the binary next to `xuan-bench`, then PATH.
+fn xuan_cli() -> String {
+    if let Ok(path) = env::var("XUAN_CLI") {
+        if !path.trim().is_empty() {
+            return path;
+        }
+    }
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let name = if cfg!(windows) { "xuan.exe" } else { "xuan" };
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return candidate.display().to_string();
+            }
+        }
+    }
+    "xuan".to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,6 +667,7 @@ mod tests {
             compact_prompt: true,
             no_skeleton: false,
             no_think: false,
+            agent_tools: false,
             dashboard: None,
             from_jsonl: None,
             out: PathBuf::from("bench/results"),

@@ -20,6 +20,7 @@ pub struct Record {
     pub cost_usd: Option<f64>,
     pub elapsed_ms: u128,
     pub generation_ms: u128,
+    pub tool_calls: u32,
     pub error: Option<String>,
 }
 
@@ -32,7 +33,7 @@ impl Record {
                 "\"compile_ok\":{},\"rustc_ok\":{},\"tests_ok\":{},",
                 "\"attempts\":{},\"input_tokens\":{},\"output_tokens\":{},",
                 "\"cost_usd\":{},\"elapsed_ms\":{},\"generation_ms\":{},",
-                "\"error\":{}}}"
+                "\"tool_calls\":{},\"error\":{}}}"
             ),
             escape(&self.task),
             escape(&self.kind),
@@ -53,6 +54,7 @@ impl Record {
             },
             self.elapsed_ms,
             self.generation_ms,
+            self.tool_calls,
             match &self.error {
                 Some(e) => format!("\"{}\"", escape(e)),
                 None => "null".to_string(),
@@ -114,6 +116,7 @@ impl Record {
             cost_usd,
             elapsed_ms: req_u64(v, "elapsed_ms")? as u128,
             generation_ms: v.get("generation_ms").and_then(Json::as_u64).unwrap_or(0) as u128,
+            tool_calls: v.get("tool_calls").and_then(Json::as_u64).unwrap_or(0) as u32,
             error,
         })
     }
