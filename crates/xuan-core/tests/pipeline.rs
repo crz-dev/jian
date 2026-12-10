@@ -81,6 +81,15 @@ fn no_space_chinese_compounds_still_parse() {
 }
 
 #[test]
+fn interpolation_accepts_expressions() {
+    let src = "函 add(a: 整, b: 整) -> 整 { a + b }\n函 main(){ 设 x = 1 设 y = 2 印 \"sum={add(x, y)} and {x + y}\" }";
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("interp-expr", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "sum=3 and 3\n");
+}
+
+#[test]
 fn json_object_in_normal_string_is_literal() {
     let src = r#"fn main() { print("{\"a\":1}") }"#;
     let out = compile_to_rust(src).unwrap();
@@ -1560,7 +1569,7 @@ fn string_errors_are_reported() {
     let empty = compile("fn main() { print(\"{}\") }").unwrap();
     assert!(empty.ir.contains("(string \"{}\")"), "{}", empty.ir);
 
-    let expr = compile("fn main() { print(\"{1+2}\") }").unwrap_err();
+    let expr = compile("fn main() { print(\"{1+}\") }").unwrap_err();
     assert!(expr.iter().any(|e| e.message.contains("cannot interpolate")));
 
     let slice_int = compile("fn main() { let x = 1; print(x[0..1]) }").unwrap_err();

@@ -94,11 +94,12 @@ Chinese variant. `主`/`入口` are normalized to `main` before checking.
 - Integers: decimal digits, optional `_` separators; 64-bit signed range.
 - Floats: digits `.` digits, with at least one digit on each side and no
   exponent form (`1.5`, not `.5`, `1.` or `1e3`); stored as `f64`.
-- Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`. `{name}` and
-  `{value.field}` interpolate a variable or field path (converted with
-  `to_string`); `{{`, `}}` and an empty `{}` are literal braces. `"hi {name}"`
-  is shorthand for `"hi " + to_string(name)`. Curly quotes (`“ ”`) are accepted
-  as string delimiters, and a raw newline inside a string is kept as `\n`.
+- Strings: double quoted, with escapes `\n \t \r \0 \\ \" \'`. `{name}`,
+  `{value.field}` and a general expression (`{a + b}`, `{f(x)}`) interpolate
+  and are converted with `to_string`; `{{`, `}}` and an empty `{}` are literal
+  braces. `"hi {name}"` is shorthand for `"hi " + to_string(name)`. Curly quotes
+  (`“ ”`) are accepted as string delimiters, and a raw newline inside a string
+  is kept as `\n`.
 - Raw strings use backticks: `` `...` `` has no escapes and no interpolation, so
   `` `{"a":1}` `` and `` `C:\tmp\x` `` stay literal. A literal brace inside a
   normal string is written `{{` / `}}`.

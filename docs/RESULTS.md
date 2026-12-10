@@ -19,16 +19,17 @@ explore, write the files, run the tests, fix at most once. Raw data:
 
 | Variant | Pass | Tokens/run | Tools/run | Cost/success | Gen/run |
 |---|---:|---:|---:|---:|---:|
-| zh | 100% | 18,162 | 5.33 | $0.00310 | 15,392ms |
-| Rust | 100% | 13,039 | 3.67 | $0.00272 | 18,205ms |
+| zh | 100% | 17,766 | 5.33 | $0.00304 | 15,550ms |
+| Rust | 100% | 13,334 | 4.00 | $0.00278 | 18,866ms |
 
-Per task (zh / Rust tokens): `app_inventory` 26,098 / 13,641,
-`json_merge_module` 17,935 / 16,086, `debug_calc_modules` 10,454 / 9,390.
-The system prompt cut the zh app from 79,183 tokens and 13 calls to 26,098 and
-7 calls. Rust is still about 28% cheaper in the tool loop, while zh is faster.
-This is a different regime from the single-shot v0.5 result, where zh is
-cheaper; the tool path is separate and does not change the 30-task or `app`
-suite numbers.
+Per task (zh / Rust tokens): `app_inventory` 24,794 / 13,647,
+`json_merge_module` 18,106 / 17,272, `debug_calc_modules` 10,396 / 9,082.
+The system prompt cut the zh app from 79,183 tokens and 13 calls to 24,794 and
+7 calls. String interpolation now accepts expressions, which removed the
+`"{line_total(it)}"` repair and cut zh by about 2%. Rust is still about 33%
+cheaper in the tool loop, while zh is faster. This is a different regime from
+the single-shot v0.5 result, where zh is cheaper; the tool path is separate and
+does not change the 30-task or `app` suite numbers.
 
 ## v0.5 result: multi-file app benchmark (2026-12-09)
 

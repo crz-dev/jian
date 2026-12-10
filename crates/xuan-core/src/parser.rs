@@ -1749,10 +1749,30 @@ impl<'a> Parser<'a> {
         Ok(acc)
     }
 
+    /// Parse the inside of `{...}` as a full expression. This lets models write
+    /// `"{line_total(it)}"` or `"{a + b}"`, not only a variable path.
+    fn parse_inner_expr(&mut self, path: &str, span: Span) -> Option<Expr> {
+        let tokens = crate::lexer::lex_at(path, span.line).ok()?;
+        let mut sub = Parser {
+            toks: &tokens,
+            pos: 0,
+            next_expr_id: self.next_expr_id,
+        };
+        let expr = sub.parse_expr().ok()?;
+        if !matches!(sub.peek(), Tok::Eof) {
+            return None;
+        }
+        self.next_expr_id = sub.next_expr_id;
+        Some(expr)
+    }
+
     fn interpolation_expr(&mut self, path: &str, span: Span) -> Result<Expr, Diag> {
         let mut segments = path.split('.');
         let first = segments.next().unwrap_or("");
         if !is_ident_text(first) {
+            if let Some(expr) = self.parse_inner_expr(path, span) {
+                return Ok(expr);
+            }
             // A JSON object written in a normal string (`"{\"a\":1}"`) is a
             // literal, not a bad interpolation hole. Raw backticks remain the
             // recommended form, but this keeps the common slip compiling.
@@ -1766,6 +1786,9 @@ impl<'a> Parser<'a> {
         let mut expr = self.new_expr(ExprKind::Var(first.to_string()), span);
         for segment in segments {
             if !is_ident_text(segment) {
+                if let Some(expr) = self.parse_inner_expr(path, span) {
+                    return Ok(expr);
+                }
                 if path.contains('"') || path.contains(':') {
                     return Ok(self.new_expr(ExprKind::Str(format!("{{{path}}}")), span));
                 }

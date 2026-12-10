@@ -244,16 +244,22 @@ exploration. After it, 2 seeds, 12 runs:
 
 | Task | zh tokens | zh calls | Rust tokens | Rust calls |
 |---|---:|---:|---:|---:|
-| app_inventory | 26,098 | 7 | 13,641 | 4 |
-| json_merge_module | 17,935 | 5 | 16,086 | 3 |
-| debug_calc_modules | 10,454 | 4 | 9,390 | 4 |
+| app_inventory | 24,794 | 7 | 13,647 | 5 |
+| json_merge_module | 18,106 | 5 | 17,272 | 3 |
+| debug_calc_modules | 10,396 | 4 | 9,082 | 4 |
 
-Overall: zh **18,162 tokens, 5.33 calls, $0.00310, 100%, 15.4s**; Rust
-**13,039 tokens, 3.67 calls, $0.00272, 100%, 18.2s**. The prompt cut zh from
-79k to 18k on the app. Rust is still cheaper in the tool loop, while zh is
-faster; the remaining gap is one or two zh tool calls on the full app. The
-single-shot paths remain the zh win. The `--agent-tools` mode is separate and
-does not change the 30-task or `app` suite measurements.
+Overall: zh **17,766 tokens, 5.33 calls, $0.00304, 100%, 15.6s**; Rust
+**13,334 tokens, 4.00 calls, $0.00278, 100%, 18.9s**. The prompt cut zh from
+79k to 18k on the app. Rust is still about 33% cheaper in the tool loop, while
+zh is faster; the remaining gap is one or two zh tool calls on the full app.
+The single-shot paths remain the zh win. The `--agent-tools` mode is separate
+and does not change the 30-task or `app` suite measurements.
+
+The tool corpus also showed `"{line_total(it)}"` as a recurring repair. String
+interpolation now parses a full expression, not only a variable or field path.
+That cut zh by about 2% in this sample; the remaining app cost is the module
+signature slip (`load` returning a plain list instead of a Result), not the
+surface.
 
 ## Commands
 
