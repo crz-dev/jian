@@ -55,6 +55,65 @@ fn main() { 返; }
 }
 
 #[test]
+fn chinese_identifiers_do_not_split_on_keywords() {
+    let src = r#"
+构 Item { name: 串 }
+函 构建报告(xs: [整]) -> 整 { 长(xs) }
+函 main() {
+  设 命令 = 1
+  设 配置 = 2
+  设 当前 = 3
+  印 命令 + 配置 + 当前 + 构建报告([1, 2])
+}
+"#;
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("cjk-identifiers", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "8\n");
+}
+
+#[test]
+fn no_space_chinese_compounds_still_parse() {
+    let src = "函 f(n:整)->整{若n%2==0{返n}\n返0}\n函 main(){设xs=[1,2]\n逐x于xs{印x}\n若 1==2{印0}否则若 1==1{印f(2)}否则{印0}}";
+    compile(src).unwrap();
+    compile("函 main(){设 xs=[1,2] 逐项于xs{印项}}").unwrap();
+    compile("函 f() -> 整 { 设 值 = 1 返值}\n函 main(){印 f()}").unwrap();
+}
+
+#[test]
+fn json_object_in_normal_string_is_literal() {
+    let src = r#"fn main() { print("{\"a\":1}") }"#;
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("json-literal", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "{\"a\":1}\n");
+}
+
+#[test]
+fn typed_empty_list_may_omit_call() {
+    let src = "函 main(){ 设 xs = [整] 推(xs, 1) 印 长(xs) }";
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("typed-empty", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "1\n");
+}
+
+#[test]
+fn return_type_may_omit_arrow() {
+    let src = "函 f() 整 { 1 }\n函 g() [整] { [1] }\n函 h() 结果[整] { 好(1) }\n函 main(){印 f() 印 g()[0] 印 解包(h())}";
+    let out = compile_to_rust(src).unwrap();
+    let run = run_generated("no-arrow", &out.rust, &[], None);
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "1\n1\n1\n");
+}
+
+#[test]
+fn unit_return_aliases_compile() {
+    let src = "函 a() -> 空 { 返 }\n函 b() -> () { 返 }\n函 c() -> unit { 返 }\n函 main() { a() }";
+    compile(src).unwrap();
+}
+
+#[test]
 fn continue_and_break_synonyms_compile() {
     compile("fn main() { 逐 i 于 0..3 { 若 i == 1 { 继 } 若 i == 2 { 停止 } 印 i } }").unwrap();
 }

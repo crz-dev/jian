@@ -734,6 +734,21 @@ impl<'a> Parser<'a> {
         self.expect(Punct::RParen)?;
         let ret = if self.eat(Punct::Arrow) {
             self.parse_type()?
+        } else if matches!(self.peek(), Tok::Ident(_))
+            || matches!(
+                self.peek(),
+                Tok::Kw(
+                    Keyword::TypeInt
+                        | Keyword::TypeBool
+                        | Keyword::TypeString
+                        | Keyword::TypeFloat
+                )
+            )
+            || self.at(Punct::LBracket)
+            || (self.at(Punct::LParen) && matches!(self.peek_n(1), Tok::Punct(Punct::RParen)))
+        {
+            // Forgiving form: a return type may omit `->` (`函 f() 整 { ... }`).
+            self.parse_type()?
         } else {
             Type::Unit
         };
@@ -827,8 +842,11 @@ impl<'a> Parser<'a> {
         let span = self.span();
         let parsed = (|| -> Result<(Type, Expr), Diag> {
             let ty = self.parse_type()?;
-            self.expect(Punct::LParen)?;
-            self.expect(Punct::RParen)?;
+            // `[整]()` is the canonical typed empty list; `[整]` is accepted
+            // too, because a type keyword cannot be a list element expression.
+            if self.eat(Punct::LParen) {
+                self.expect(Punct::RParen)?;
+            }
             Ok((ty, self.new_expr(ExprKind::List(Vec::new()), span)))
         })();
         match parsed {
@@ -841,6 +859,12 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type(&mut self) -> Result<Type, Diag> {
+        // `()` is the unit type, as in Rust.
+        if self.at(Punct::LParen) && matches!(self.peek_n(1), Tok::Punct(Punct::RParen)) {
+            self.bump();
+            self.bump();
+            return Ok(Type::Unit);
+        }
         if self.eat(Punct::LBracket) {
             let inner = self.parse_type()?;
             self.expect(Punct::RBracket)?;
@@ -886,6 +910,7 @@ impl<'a> Parser<'a> {
             // A model sometimes writes `x: 真` for a bool annotation.
             Tok::Kw(Keyword::True) | Tok::Kw(Keyword::False) => Type::Bool,
             Tok::Ident(name) => match name.as_str() {
+                "空" | "空类型" | "无返回" | "unit" => Type::Unit,
                 "整数" => Type::Int,
                 "布尔" | "真假" | "真" | "假" => Type::Bool,
                 "字符串" => Type::Str,
@@ -1728,6 +1753,12 @@ impl<'a> Parser<'a> {
         let mut segments = path.split('.');
         let first = segments.next().unwrap_or("");
         if !is_ident_text(first) {
+            // A JSON object written in a normal string (`"{\"a\":1}"`) is a
+            // literal, not a bad interpolation hole. Raw backticks remain the
+            // recommended form, but this keeps the common slip compiling.
+            if path.contains('"') || path.contains(':') {
+                return Ok(self.new_expr(ExprKind::Str(format!("{{{path}}}")), span));
+            }
             return Err(Diag::new(span, format!("cannot interpolate `{{{path}}}`")).with_hint(
                 "interpolation takes a variable or field path, like {name} or {user.name}",
             ));
@@ -1735,6 +1766,9 @@ impl<'a> Parser<'a> {
         let mut expr = self.new_expr(ExprKind::Var(first.to_string()), span);
         for segment in segments {
             if !is_ident_text(segment) {
+                if path.contains('"') || path.contains(':') {
+                    return Ok(self.new_expr(ExprKind::Str(format!("{{{path}}}")), span));
+                }
                 return Err(Diag::new(span, format!("cannot interpolate `{{{path}}}`")).with_hint(
                     "interpolation takes a variable or field path, like {name} or {user.name}",
                 ));

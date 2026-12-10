@@ -10,6 +10,70 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
+## v0.4.1 result: medium-app reliability (2026-12-09)
+
+Same 30 tasks, two seeds, zh only, after the CJK identifier rule, `空`/`()`
+unit aliases, missing-`->` returns, `[T]` typed empty lists, the empty-list
+reminder, and the JSON-literal fallback. Raw data:
+`docs/benchmarks/v0.4.1-final-zh.jsonl`.
+
+| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v0.4 zh | 98% | 90% | 1.10 | 1,605 | 1,489/116 | $0.000298 | 4,312ms |
+| **v0.4.1 zh** | 97% | **93%** | **1.07** | **1,584** | 1,470/115 | $0.000300 | **2,661ms** |
+
+The one-run final-pass drop is two model slips (`[]:[串]`, a `逐` expression
+inside a call), not a language regression. First-try rate, attempts and tokens
+improve; cost is flat. On the 4-module capstone (CLI, file IO, JSON, Result,
+tests), zh now passes first try at 2,947 tokens, 8s and 0 repairs; Rust was
+3,670 tokens, 19s and 0 repairs. Before these fixes zh needed 6,219 tokens and
+one repair. Do not quote the capstone as a broad language ranking; it is one
+single-shot sample per surface. `cargo test --workspace` passes 137 tests.
+
+## v0.4.1 result: medium-app pass (2026-12-09)
+
+Same 30 tasks, two seeds, zh only, after the Round 2 fixes: CJK identifiers are
+no longer split by keyword prefixes, `空`/`()`/`unit` unit types, return types
+may omit `->`, `[整]` is a typed empty list, JSON-like braces in a normal string
+are literal, and the app/result notes were tightened. Raw data:
+`docs/benchmarks/v0.4.1-final-zh.jsonl`.
+
+| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v0.4 zh | 98% | 90% | 1.10 | 1,605 | 1,489/116 | $0.000298 | 4,312ms |
+| **v0.4.1 zh** | 97% | **93%** | **1.07** | **1,584** | 1,470/115 | $0.000300 | **2,661ms** |
+
+The sample has two model syntax slips (`file_report` wrote `[]:[串]`,
+`odd_squares` put a `逐` loop inside a call), so final pass is one run below
+v0.4 while first-try rate, attempts and tokens improve; cost is flat. The
+4-module capstone now passes first try at **2,947 tokens, 8s, 0 repairs, 6/6
+tests**, versus 6,219 tokens and one repair before, and Rust at 3,670 tokens,
+19s and no repairs. Treat the capstone as one single-shot sample per surface.
+
+## v0.4.1 result: medium-app pass (2026-12-09)
+
+Same 30 tasks, 2 seeds, zh only for the final table, after the CJK identifier
+rule, `空`/`()`/`unit` unit types, arrowless return types, `[T]` empty lists,
+the empty-list reminder, and the JSON-literal fallback. A 1-seed zh + Rust
+probe is also recorded. Raw data: `docs/benchmarks/v0.4.1-final-zh.jsonl`.
+
+| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v0.4 final zh | 98% | 90% | 1.10 | 1,605 | 1,489/116 | $0.000298 | 4,312ms |
+| **v0.4.1 final zh** | 97% | **93%** | **1.07** | **1,584** | 1,470/115 | $0.000300 | **2,661ms** |
+
+The one-run final-pass difference is two model slips, not language regressions:
+`file_report` wrote `设 名=[]:[串]` and `odd_squares` put a `逐` loop inside a
+call argument. `json_merge` and `string_words` now pass. The 1-seed zh + Rust
+probe was zh 1,697 vs Rust 1,773 tokens, both 93% pass, $0.00035 vs $0.00045 per
+success. The 4-module capstone now passes first try at 2,947 tokens, 8s and 0
+repairs; Rust was 3,670 tokens, 19s and 0 repairs, and zh was 6,219 tokens and
+one repair before these changes.
+
+Caveats: the 30-task final pass is within one run of v0.4; do not claim a cost
+win (it is flat). The capstone is one template-assisted sample per surface.
+`cargo test --workspace` passes 137 tests.
+
 ## v0.4 result: zh medium-app upgrade (2026-12-09)
 
 Model: `opencode-go/deepseek-v4.1-flash#no-think`, temperature 0, OpenCode agent

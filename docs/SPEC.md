@@ -106,23 +106,26 @@ Chinese variant. `主`/`入口` are normalized to `main` before checking.
   terminator when the next token starts on a later line; a statement keyword
   (`设`, `若`, `印`, `返`, ...) also starts a new statement on the same line.
   Blocks use `{ }`. Extra `;` are ignored at the top level and in blocks.
-- Chinese source may omit spaces between a keyword and its operand:
-  `若n%2==0{返n}`, `否则若`, `设t=0`. The lexer splits the longest keyword
-  prefix from a non-ASCII word; `设备` stays a single identifier. ASCII words
-  are never split (`inner` is not `in` + `ner`).
+- Chinese source may omit spaces between a keyword and an ASCII operand:
+  `若n%2==0{返n}`, `设t=0`, `逐x于xs`. An all-CJK run stays one identifier
+  unless the whole run is a keyword or an unambiguous no-space compound
+  (`否则若`, `逐项于xs`, `若条件{`, `函名(`, `构名{`, `印项}`); this keeps
+  `命令`, `配置`, `当前` and `构建报告` intact. ASCII words are never split
+  (`inner` is not `in` + `ner`).
 - Natural synonyms are accepted: `归`/`返回` (return), `如`/`如果` (if),
   `不然` (else), `打印`/`输出` (print), `是`/`否` (true/false), `断`/`跳出`/
   `停止` (break), `继续`/`继` (continue). `或`/`或者`, `且`/`并且` and `非` are
   `||`, `&&` and `!`. The formatter emits the canonical short spellings.
-- Type aliases `整数`, `布尔`, `字符串` mean `int`, `bool`, `string`. The result
-  type is `Result[T]`, spelled `结果[T]` by the Chinese formatter; the
-  Rust-style `Result<T>` is accepted as an alias. A single `=` in an `if`/`while`
-  condition is accepted as `==`.
+- Type aliases `整数`, `布尔`, `字符串` mean `int`, `bool`, `string`; `空`, `()`
+  and `unit` are the unit type. The result type is `Result[T]`, spelled
+  `结果[T]` by the Chinese formatter; the Rust-style `Result<T>` is accepted as
+  an alias. A single `=` in an `if`/`while` condition is accepted as `==`.
 - The last expression of a value-returning function is the return value:
   `函 f() -> 整 { 1 }` is `return 1;`. An explicit `返 e` is equivalent; a bare
   `返` before `}` or at end of file returns unit.
 - `main` may declare a return type (`fn main() -> int`); the value is discarded
-  in codegen. `main` still takes no parameters.
+  in codegen. `main` still takes no parameters. A function return type may omit
+  the arrow: `函 f() 整 { 1 }` is the same as `函 f() -> 整 { 1 }`.
 - `设 x = e;` is a one-token shorthand for `令 变 x = e;`; the lexer expands it
   into the canonical `let mut` tokens. The long form remains accepted.
 - `印 e;` is accepted as `印(e);`. The Chinese formatter emits the
@@ -405,7 +408,8 @@ must be `bool`.
   loop forms.
 - Lists are homogeneous: `[整]`, `[串]`, `[Point]`, and nested lists are
   allowed. The element type is inferred from the literal or annotation; an
-  empty list needs an annotation and otherwise defaults to `[int]`. Indexing
+  empty list needs an annotation and otherwise defaults to `[int]`. `[整]` and
+  `[整]()` both spell a typed empty list. Indexing
   uses zero-based `xs[i]` and panics on an out-of-bounds index (Rust
   semantics). `push(xs, v)` requires a list variable and a value of the
   element type. Iteration uses a snapshot when the body mutates the list, so

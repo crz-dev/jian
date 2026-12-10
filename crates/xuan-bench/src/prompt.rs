@@ -111,7 +111,7 @@ fn feature_notes(task: &Task) -> String {
         parts.push("表: 设 m: {串:整} = {}; 置(m,k,v); 取值(m,k,0); 有(m,k); 删(m,k); 逐 k,v 于 m{}; 键(m); 值(m).");
     }
     if has("result") {
-        parts.push("结果[整]: 好(n)/错(\"bad\"); 设 r=f()?; 若 成功(r){...}否则{...}; 解包(r). 转整(s) is builtin; do not define it.");
+        parts.push("结果[整]: 好(n)/错(\"bad\"); 设 r=f()?; 若 成功(r){...}否则{...}; 解包(r). 结果/Result is builtin; never define it. 转整(s) is builtin too.");
     }
     if has("enums") {
         parts.push("枚举 E{ A B(整) }; construct E::A and E::B(2); 匹配 e{ E::A=>{...} E::B(x)=>{...} }.");
@@ -126,13 +126,13 @@ fn feature_notes(task: &Task) -> String {
         parts.push("过滤(xs, 函(x){x%2==0}); 映射; 归约(xs,0,函(a,b){a+b}); 排序按(xs,函(a,b){a>b}); 查找(xs,函(x){x>7}) gives an index; 位置(xs,8) gives an index.");
     }
     if has("json") {
-        parts.push("JSON: j=解包(解JSON(s)); JSON转整(JSON路径(j, \"[1]\")); j=JSON设路(j, \"[1]\", JSON整数(20)); o=JSON表({\"name\":\"xuan\",\"ok\":真,\"items\":[1,2]}); JSON类(o); JSON转串(JSON路径(o, \"name\")); JSON有路(o, \"items[1]\"); 串JSON(o). merge: 逐 k 于 JSON键(p){ j=JSON设路(j,k,JSON路径(p,k)) }. Raw: `{\"a\":1}`.");
+        parts.push("JSON: j=解包(解JSON(s)); JSON转整(JSON路径(j, \"[1]\")); j=JSON设路(j, \"[1]\", JSON整数(20)); o=JSON表({\"name\":\"xuan\",\"ok\":真,\"items\":[1,2]}); JSON类(o); JSON转串(JSON路径(o, \"name\")); JSON有路(o, \"items[1]\"); 串JSON(o). merge: 逐 k 于 JSON键(p){ j=JSON设路(j,k,JSON路径(p,k)) }. JSON路径 returns Json, no ?; JSON取整(j,\"k\") is the path shortcut. Raw: `{\"a\":1}`.");
     }
     if has("time") {
         parts.push("时间: call these builtins, do not define them: ISO时间(ts,off); ISO日期(ts,off); 时钟(ts,off); 时间戳(y,mo,d,h,mi,s,off).");
     }
     if has("strings") {
-        parts.push("串: 词(s); 片(s,a,b); 重(s,n); 拼(a,b); 分行(s); 大写(s); 小写(s); 分(s,\" \"); 合(xs,\"-\").");
+        parts.push("串: 词(s); 片(s,a,b); 重(s,n); 拼(a,b) 仅并两串或两列; 分行(s); 大写(s); 小写(s); 分(s,\" \"); 合(xs,sep) 并串列, not 拼.");
     }
     if has("methods") || has("struct") {
         parts.push("方法写在构内: 构 P{x:整 函 add(self,n:整)->整{self.x=self.x+n self.x}}; p.add(2).");
@@ -219,7 +219,7 @@ fn xuan_initial_compact_zh(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
     p.push_str("Write Xuan. Use Chinese keywords, but keep the task's function and type names. Never redefine a builtin.\n");
     p.push_str("函 f(xs:[整])->整{设 t=0 逐 x 于 xs{t=t+x} t} 函 main(){设 xs=[1,2] 印 f(xs)}\n");
-    p.push_str("设 x=e; 若 c{}否则{}; 当 c{}; 逐 x 于 xs{}; 逐 i 于 0..n (0..=n includes n); 返 e; 印 e; 构 P{x:整}; P{x:1}; p.x=2; xs[i]=v; 整 布 串 浮 [整] {串:整} 结果[整]; newline/`;` ends a statement; last expr returns.\n");
+    p.push_str("设 x=e; 若 c{}否则{}; 当 c{}; 逐 x 于 xs{}; 逐 i 于 1..=20 includes 20; 1..20 excludes 20; 返 e; 印 e; 构 P{x:整}; P{x:1}; p.x=2; xs[i]=v; 整 布 串 浮 空 [整] {串:整} 结果[整]; empty list needs a type: 设 xs: [串] = []; newline/`;` ends a statement; last expr returns.\n");
     p.push_str("长 推 字 分 合 转串 转整 修 含 词 片 拼 重 大写 小写 求和 排序 排序按 过滤 映射 归约 查找 位置 解包.\n");
     p.push_str("String loop: 逐 c 于 s { 印 c } visits one-character strings; reverse with 设 r=\"\" 逐 c 于 s { r=c+r } 返 r.\n");
     push_feature_notes(&mut p, task);

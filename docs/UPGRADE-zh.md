@@ -83,7 +83,98 @@ Rust was cheaper and needed fewer repairs on this app. The zh failures were
 concrete and fixable: `拼` (concat) vs `合` (join), `空` used as a unit type,
 `JSON路径(...)?` (it returns `Json`, not `Result`), and a Chinese identifier
 starting with a keyword (`构建报告` split on `构`). The capstone target is **not
-met**; these are the next language/prompt fixes.
+met** in Round 1; Round 2 below fixes these and reverses the result on a new
+single-shot sample. The 30-task aggregate remains the conservative measure.
+
+## Round 2: medium-app fixes (2026-12-09)
+
+Nine changes from the capstone failure corpus:
+
+1. **CJK identifier rule.** An all-CJK run is now one identifier unless the
+   whole run is a keyword or an unambiguous compound. `命令`, `配置`, `当前`
+   and `构建报告` survive; `若n%2==0`, `逐x于xs`, `逐项于xs`, `否则若`,
+   `若条件{`, `函名(`, `构名{`, `印项}` and `返值}` still parse. Files:
+   `lexer.rs`, `pipeline.rs`.
+2. **Unit type aliases.** `空`, `()` and `unit` are accepted as `Type::Unit`.
+   Files: `parser.rs`, `pipeline.rs`.
+3. **Range reminder.** The compact card states `1..=20 includes 20; 1..20
+   excludes 20` explicitly, restoring the line dropped in round 1.
+4. **App notes.** The strings note says `合` joins a `[串]` and `拼` only
+   concatenates two values; the JSON note says `JSON路径` returns `Json` (no
+   `?`) and `JSON取整(j,"k")` is the path shortcut.
+5. **Return type without `->`.** A function may write `函 f() 整 { ... }`;
+   the parser accepts a type immediately after `)`. This came from a
+   tool-enabled capstone run that omitted the arrow in all four modules.
+   Files: `parser.rs`, `pipeline.rs`.
+6. **Typed empty list without a call.** `[整]` is accepted alongside `[整]()`.
+   Files: `parser.rs`, `pipeline.rs`.
+7. **Empty-list card reminder.** The compact card says `empty list needs a
+   type: 设 xs: [串] = []`, covering the `设 r = []` idiom that broke
+   `string_words`. Files: `prompt.rs`.
+8. **JSON object in a normal string is literal.** A brace group containing a
+   quote or colon (`"{\"a\":1}"`) is kept as text instead of raising an
+   interpolation error, so the common single-brace JSON slip compiles. Raw
+   backticks remain the recommended form. Files: `parser.rs`, `pipeline.rs`.
+9. **Result note.** The result feature note now says `结果/Result is builtin;
+   never define it`, after a run defined `构 结果[整] { ... }`. Files:
+   `prompt.rs`.
+8. **JSON-like braces in normal strings.** A brace group that contains a quote
+   or colon is treated as a literal (`"{\"a\":1}"`), not an interpolation
+   error. Raw backticks remain the recommended form. Files: `parser.rs`.
+9. **Result note.** The result feature note now says `结果/Result is builtin;
+   never define it`, after a model defined `构 结果[整]`. Files: `prompt.rs`.
+
+Evidence:
+
+- Lexer corpus: all identifier and no-space cases parse. The two fragments
+  that only define a helper fail the normal missing-`main` check, not the
+  lexer.
+- Capstone, same prompt and single-shot:
+
+| Surface | First try | Repairs | Tokens | Wall | Tests |
+|---|---|---:|---:|---:|---|
+| zh before | failed (`拼` vs `合`) | 1 | 6,219 | 27s | 6/6 after repair |
+| **zh after** | **passed** | **0** | **2,947** | **8s** | **6/6** |
+| Rust | passed | 0 | 3,670 | 19s | 2/2 |
+
+The zh capstone is now cheaper than Rust and needs no repair. The generated
+code used `合(lines,"\n")`, raw JSON backticks and ASCII names; the new aliases
+were not all exercised, but the prompt and parser fixes removed the failures.
+
+### 30-task 1-seed check
+
+| Variant | Runs | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| zh | 30 | 93% | 90% | 1.10 | 1,697 | 1,527/170 | $0.00035 | 2,963ms |
+| Rust | 30 | 93% | 87% | 1.13 | 1,773 | 1,440/333 | $0.00045 | 3,639ms |
+
+This sample is a small win against Rust in tokens (4.3%), cost (22%) and
+generation time (19%), with equal final pass and a higher first-try rate. It is
+not a clean win against the Round 1 2-seed zh number (1,605 tokens, 98% pass):
+the sample has two model syntax slips (`string_words` mixed in `while`,
+`time_window` used a named `=`), while Rust failed `json_merge` and
+`time_window`. A 2-seed zh-only pass follows to separate the changes from
+sample noise.
+
+A 2-seed probe before the last two fixes scored 92% pass; its failures were
+the `设 r = []` / `[整]` empty-list idioms and missing arrows. After those
+fixes, a targeted six-task screen passed 5/6: `odd_squares`, `string_words`,
+`fizzbuzz`, `json_merge` and `file_report` passed first try; `result_parse`
+still needed a repair.
+
+### Final 2-seed zh check (60 runs)
+
+| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Round 1 zh | 98% | 90% | 1.10 | 1,605 | 1,489/116 | $0.000298 | 4,312ms |
+| **final zh** | 97% | **93%** | **1.07** | **1,584** | 1,470/115 | $0.000300 | **2,661ms** |
+
+The final sample has two model syntax slips, not language regressions:
+`file_report` wrote `设 名=[]:[串]` (a postfix annotation) and `odd_squares`
+put a `逐` loop inside a call argument. `json_merge` and `string_words` now
+pass. The net is a first-try and attempt-rate win, a small token win, flat
+final pass within one run, and flat cost. The capstone is the large win.
+
 
 ## Baseline on the 30-task suite (before the upgrade)
 

@@ -211,6 +211,108 @@ fn next_split(word: &str) -> Option<(usize, usize, Split)> {
     None
 }
 
+/// A Chinese identifier must not be split just because it starts with a
+/// keyword (`命令`, `配置`, `当前`, `构建报告`). Only split the few no-space
+/// compounds that are unambiguous in practice: `否则若`, `逐项于xs`, and a
+/// control keyword immediately before `{` or `(` (`若条件{`, `函名(`).
+fn split_cjk_word(word: &str, next: Option<char>) -> Option<Vec<Tok>> {
+    // `否则若` / `否则如果` are the common no-space else-if forms.
+    if let Some(rest) = word
+        .strip_prefix("否则若")
+        .or_else(|| word.strip_prefix("否则如果"))
+    {
+        let mut out = vec![Tok::Kw(Keyword::Else), Tok::Kw(Keyword::If)];
+        if !rest.is_empty() {
+            out.push(Tok::Ident(rest.to_string()));
+        }
+        return Some(out);
+    }
+    // `逐项于xs` and `逐 x 于 xs` without spaces.
+    if word.starts_with('逐') {
+        if let Some(pos) = word.find('于') {
+            let mid_start = '逐'.len_utf8();
+            if pos > mid_start {
+                let mid = &word[mid_start..pos];
+                let rest = &word[pos + '于'.len_utf8()..];
+                let mut out = vec![
+                    Tok::Kw(Keyword::For),
+                    Tok::Ident(mid.to_string()),
+                    Tok::Kw(Keyword::In),
+                ];
+                if !rest.is_empty() {
+                    out.push(Tok::Ident(rest.to_string()));
+                }
+                return Some(out);
+            }
+        }
+    }
+    // A control keyword followed immediately by a block or call:
+    // `若条件{`, `当条件{`, `函名(`, `构名{`.
+    if matches!(next, Some('{') | Some('(')) {
+        for (prefix, kw) in [
+            ("如果", Keyword::If),
+            ("若", Keyword::If),
+            ("当", Keyword::While),
+        ] {
+            if let Some(rest) = word.strip_prefix(prefix) {
+                if !rest.is_empty() {
+                    return Some(vec![Tok::Kw(kw), Tok::Ident(rest.to_string())]);
+                }
+            }
+        }
+    }
+    if matches!(next, Some('(')) {
+        if let Some(rest) = word.strip_prefix("函") {
+            if !rest.is_empty() {
+                return Some(vec![
+                    Tok::Kw(Keyword::Fn),
+                    Tok::Ident(rest.to_string()),
+                ]);
+            }
+        }
+    }
+    if matches!(next, Some('{')) {
+        for (prefix, kw) in [
+            ("枚举", Keyword::Enum),
+            ("枚", Keyword::Enum),
+            ("匹配", Keyword::Match),
+            ("匹", Keyword::Match),
+            ("构", Keyword::Struct),
+        ] {
+            if let Some(rest) = word.strip_prefix(prefix) {
+                if !rest.is_empty() {
+                    return Some(vec![Tok::Kw(kw), Tok::Ident(rest.to_string())]);
+                }
+            }
+        }
+    }
+    // A no-space statement at the end of a block: `印项}`, `返值}`.
+    if matches!(next, Some('}') | Some(';')) {
+        for (prefix, kw) in [("印", Keyword::Print), ("返", Keyword::Return)] {
+            if let Some(rest) = word.strip_prefix(prefix) {
+                if !rest.is_empty() {
+                    return Some(vec![Tok::Kw(kw), Tok::Ident(rest.to_string())]);
+                }
+            }
+        }
+    }
+    // Logic operators inside a CJK run (`甲或乙`, `非甲`) still split without
+    // spaces. Keyword matches are ignored here to protect identifiers.
+    if let Some((start, end, Split::Punct(p))) = next_split(word) {
+        let mut out = Vec::new();
+        if start > 0 {
+            out.push(Tok::Ident(word[..start].to_string()));
+        }
+        out.push(Tok::Punct(p));
+        let rest = &word[end..];
+        if !rest.is_empty() {
+            out.push(Tok::Ident(rest.to_string()));
+        }
+        return Some(out);
+    }
+    None
+}
+
 pub fn lex(source: &str) -> Result<Vec<Token>, Diag> {
     Lexer::new(source, 1).run()
 }
@@ -330,6 +432,44 @@ impl Lexer {
                         None => Tok::Ident(word),
                     };
                     tokens.push(Token { tok, span });
+                    continue;
+                }
+                // An all-CJK run is an identifier unless the whole run is a
+                // keyword or one of the unambiguous no-space compounds. This
+                // keeps `命令`, `配置` and `构建报告` intact.
+                if !word.chars().any(|c| c.is_ascii()) {
+                    if let Some(kw) = lang::lookup(&word) {
+                        tokens.push(Token {
+                            tok: Tok::Kw(kw),
+                            span,
+                        });
+                        continue;
+                    }
+                    if lang::canonical_builtin(&word).is_some() {
+                        tokens.push(Token {
+                            tok: Tok::Ident(word),
+                            span,
+                        });
+                        continue;
+                    }
+                    // Builtin aliases are atomic: `解包或` must not split on `或`.
+                    if lang::canonical_builtin(&word).is_some() {
+                        tokens.push(Token {
+                            tok: Tok::Ident(word),
+                            span,
+                        });
+                        continue;
+                    }
+                    if let Some(toks) = split_cjk_word(&word, self.peek(0)) {
+                        for tok in toks {
+                            tokens.push(Token { tok, span });
+                        }
+                        continue;
+                    }
+                    tokens.push(Token {
+                        tok: Tok::Ident(word),
+                        span,
+                    });
                     continue;
                 }
                 // Chinese code is commonly written without spaces between a
