@@ -281,6 +281,23 @@ Per task: `app_inventory` zh 3/3 at 2,206 tokens vs Rust 0/3 at 8,921;
 tokens. Rust still wins the JSON merge, but the full app is the large,
 consistent win: typed decode removes the manual parser that Rust has to write.
 
+## Round 6: current-stack refresh (2026-12-09)
+
+30 tasks, 2 seeds, 120 runs, after expression interpolation and typed decode:
+
+| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|
+| zh | 97% | **95%** | **1.05** | **1,555** | **$0.00029** | **3,011ms** |
+| Rust | 98% | 88% | 1.12 | 1,742 | $0.00042 | 4,402ms |
+
+The two zh failures are both `odd_squares`, where the model wrote a `逐` loop
+inside a call (`expected expression, found for`). Rust failed `time_window`
+run 1. The 2-seed tool loop on the typed-decode app regressed: zh 83% pass
+(one 300s timeout) at 15,172 tokens and 4.67 calls, Rust 100% at 12,834 and
+3.67. A concrete `解JSON为` example cut zh from 35k tokens and 9 calls, but the
+timeout remains. Typed decode is a single-shot win (v0.7) but the tool agent
+over-iterates; the next fix is the tool timeout/repair loop, not more syntax.
+
 ## Commands
 
 ```sh

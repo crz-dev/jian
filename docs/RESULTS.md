@@ -10,6 +10,30 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
+## v0.8 result: current-stack refresh (2026-12-09)
+
+The current stack after expression interpolation and typed JSON decode. 30
+tasks, 2 seeds, 120 runs, from scratch. Raw data:
+`docs/benchmarks/v0.8-30task-zh-rust.jsonl`.
+
+| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| zh | 97% | **95%** | **1.05** | **1,555** | 1,442/113 | **$0.00029** | **3,011ms** |
+| Rust | 98% | 88% | 1.12 | 1,742 | 1,411/331 | $0.00042 | 4,402ms |
+
+Per task, the app results are in v0.7. On the 30-task suite zh wins tokens
+(10.7%), cost (31%), generation time (32%) and first-try rate (+7pp); final
+pass is one run below Rust. The two zh failures are both `odd_squares`, where
+the model wrote a `逐` loop as a call argument (`expected expression, found
+for`). Rust's one failure is `time_window` run 1.
+
+The 2-seed tool-loop refresh on the typed-decode app shows the opposite:
+zh 83% pass (one 300s timeout) at 15,172 tokens and 4.67 calls, Rust 100% at
+12,834 and 3.67 (`docs/benchmarks/v0.8-agent-tools.jsonl`). A concrete
+`解JSON为` example cut zh from 35k tokens and 9 calls, but the timeout remains.
+Typed decode helps the single-shot app (v0.7) but the tool agent over-iterates
+on it; this is the next fix.
+
 ## v0.7 result: typed JSON decode (2026-12-09)
 
 `解JSON为([Item], s)` decodes a JSON array to `结果[[Item]]`; `解JSON为(Item, s)`

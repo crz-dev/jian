@@ -319,6 +319,7 @@ pub fn tools(task: &Task, target: Target, cli: &str) -> String {
             p.push_str("Do not explore the repository; the task directory is self-contained. Use this card:\n");
             p.push_str(lang::CHEATSHEET_ZH);
             p.push('\n');
+            p.push_str("Typed JSON example: 函 load(text: 串) -> 结果[[Item]] { 解JSON为([Item], text) }. Do not hand-parse JSON when a struct is available.\n");
             let _ = v;
         }
     }
