@@ -600,6 +600,8 @@ mod tests {
             args: Vec::new(),
             stdin: None,
             modules: Vec::new(),
+            files: Vec::new(),
+            entry: "candidate.xn".to_string(),
         }
     }
 

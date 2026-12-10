@@ -1,0 +1,18 @@
+=== file: merge.xn ===
+函 合并(a: Json, b: Json) -> Json {
+  设 out = a
+  逐 k 于 JSON键(b) {
+    out = JSON设路(out, k, JSON路径(b, k))
+  }
+  out
+}
+
+=== file: main.xn ===
+导入 "merge.xn"
+
+函 main() -> 结果[整] {
+  设 base = 解包(解JSON(`{"name":"app","workers":2,"debug":true}`))
+  设 patch = 解包(解JSON(`{"workers":4,"debug":false,"ports":[80,443]}`))
+  印 串JSON(合并(base, patch))
+  好(0)
+}

@@ -16,6 +16,173 @@ pub struct ExecResult {
     pub stdout: String,
 }
 
+/// Split a candidate into files. Accepts `=== file: name ===` markers, and
+/// falls back to fenced blocks whose first line is `// name` or `# name`.
+pub fn split_bundle(code: &str, allowed: &[String]) -> Vec<(String, String)> {
+    let marked = split_markers(code);
+    if !marked.is_empty() {
+        return marked;
+    }
+    split_fences(code, allowed)
+}
+
+fn split_markers(code: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut name: Option<String> = None;
+    let mut body = String::new();
+    let mut preamble = String::new();
+    for line in code.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            continue;
+        }
+        if trimmed.starts_with("===") && trimmed.ends_with("===") && trimmed.len() > 6 {
+            let inner = trimmed.trim_matches('=').trim();
+            let inner = inner.strip_prefix("file:").unwrap_or(inner).trim();
+            if !inner.is_empty() && !inner.contains(' ') && !inner.contains('\\') {
+                if let Some(prev) = name.take() {
+                    out.push((prev, body.trim_end().to_string() + "\n"));
+                    body.clear();
+                }
+                name = Some(inner.to_string());
+                continue;
+            }
+        }
+        if name.is_some() {
+            body.push_str(line);
+            body.push('\n');
+        } else {
+            preamble.push_str(line);
+            preamble.push('\n');
+        }
+    }
+    if let Some(prev) = name {
+        out.push((prev, body.trim_end().to_string() + "\n"));
+    }
+    if !preamble.trim().is_empty() {
+        out.insert(0, (String::new(), preamble.trim_end().to_string() + "\n"));
+    }
+    out
+}
+
+fn split_fences(code: &str, allowed: &[String]) -> Vec<(String, String)> {
+    let mut blocks: Vec<(String, String)> = Vec::new();
+    let mut in_block = false;
+    let mut body = String::new();
+    let mut name: Option<String> = None;
+    let mut first = false;
+    for line in code.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            if in_block {
+                blocks.push((
+                    name.take().unwrap_or_default(),
+                    body.trim_end().to_string() + "\n",
+                ));
+                body.clear();
+                in_block = false;
+            } else {
+                in_block = true;
+                first = true;
+                body.clear();
+                name = None;
+            }
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        if first {
+            first = false;
+            let candidate = trimmed
+                .strip_prefix("//")
+                .or_else(|| trimmed.strip_prefix('#'))
+                .map(str::trim);
+            if let Some(candidate) = candidate {
+                if allowed.iter().any(|name| name == candidate) {
+                    name = Some(candidate.to_string());
+                    continue;
+                }
+            }
+        }
+        body.push_str(line);
+        body.push('\n');
+    }
+    let mut used: Vec<String> = blocks
+        .iter()
+        .filter_map(|(name, _)| if name.is_empty() { None } else { Some(name.clone()) })
+        .collect();
+    let mut next = 0;
+    for (name, _) in blocks.iter_mut() {
+        if name.is_empty() {
+            while next < allowed.len() && used.contains(&allowed[next]) {
+                next += 1;
+            }
+            if next < allowed.len() {
+                *name = allowed[next].clone();
+                used.push(allowed[next].clone());
+            }
+        }
+    }
+    blocks.retain(|(name, _)| !name.is_empty());
+    blocks
+}
+
+fn rust_name(name: &str) -> String {
+    name.strip_suffix(".xn")
+        .map(|base| format!("{base}.rs"))
+        .unwrap_or_else(|| name.to_string())
+}
+
+fn write_bundle(
+    code: &str,
+    dir: &Path,
+    entry: &str,
+    allowed: &[String],
+) -> Result<std::path::PathBuf, String> {
+    let mut files = split_bundle(code, allowed);
+    if let Some(pos) = files.iter().position(|(name, _)| name.is_empty()) {
+        let (_, body) = files.remove(pos);
+        let code_like = ["函", "构", "fn ", "导入", "struct"]
+            .iter()
+            .any(|needle| body.contains(needle));
+        if code_like {
+            if let Some(target) = allowed
+                .iter()
+                .find(|name| name.as_str() != entry && !files.iter().any(|(n, _)| n == *name))
+            {
+                files.insert(0, (target.clone(), body));
+            }
+        }
+    }
+    if files.is_empty() {
+        let path = dir.join(entry);
+        fs::write(&path, code).map_err(|e| format!("cannot write {entry}: {e}"))?;
+        return Ok(path);
+    }
+    for (name, body) in &files {
+        if !allowed.iter().any(|a| a == name) {
+            return Err(format!(
+                "returned an unknown file `{name}`; allowed: {}",
+                allowed.join(", ")
+            ));
+        }
+        fs::write(dir.join(name), body)
+            .map_err(|e| format!("cannot write {name}: {e}"))?;
+    }
+    if !files.iter().any(|(name, _)| name == entry) {
+        return Err(format!(
+            "missing entry file `{entry}`; returned: {}",
+            files
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(dir.join(entry))
+}
+
 /// Compile a Xuan candidate with the real Xuan pipeline, then rustc, then run it.
 pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     if let Err(e) = fs::create_dir_all(dir) {
@@ -26,7 +193,13 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
             return fail(false, format!("cannot stage module {name}: {e}"));
         }
     }
-    let compiled = if task.modules.is_empty() {
+    let compiled = if !task.files.is_empty() {
+        let path = match write_bundle(code, dir, &task.entry, &task.files) {
+            Ok(path) => path,
+            Err(e) => return fail(false, format!("multi-file candidate: {e}")),
+        };
+        xuan_core::compile_file(&path)
+    } else if task.modules.is_empty() {
         xuan_core::compile_to_rust(code)
     } else {
         let entry = dir.join("candidate.xn");
@@ -46,7 +219,7 @@ pub fn run_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     };
     fs::write(dir.join("program.ir"), &out.compiled.ir).ok();
     fs::write(dir.join("main.rs"), &out.rust).ok();
-    execute_rust(task, dir, true)
+    execute_rust(task, dir, true, "main.rs")
 }
 
 /// Compile a plain-Rust baseline candidate and run it. Used for the `rust`
@@ -55,13 +228,27 @@ pub fn run_rust_candidate(code: &str, task: &Task, dir: &Path) -> ExecResult {
     if let Err(e) = fs::create_dir_all(dir) {
         return fail(false, format!("cannot create work dir: {e}"));
     }
-    if let Err(e) = fs::write(dir.join("main.rs"), code) {
-        return fail(false, format!("cannot write Rust source: {e}"));
+    if task.files.is_empty() {
+        if let Err(e) = fs::write(dir.join("main.rs"), code) {
+            return fail(false, format!("cannot write Rust source: {e}"));
+        }
+        return execute_rust(task, dir, true, "main.rs");
     }
-    execute_rust(task, dir, true)
+    let entry = rust_name(&task.entry);
+    let allowed: Vec<String> = task.files.iter().map(|name| rust_name(name)).collect();
+    let path = match write_bundle(code, dir, &entry, &allowed) {
+        Ok(path) => path,
+        Err(e) => return fail(false, format!("multi-file Rust candidate: {e}")),
+    };
+    let entry_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("main.rs")
+        .to_string();
+    execute_rust(task, dir, true, &entry_name)
 }
 
-fn execute_rust(task: &Task, dir: &Path, compiled: bool) -> ExecResult {
+fn execute_rust(task: &Task, dir: &Path, compiled: bool, entry: &str) -> ExecResult {
     let exe_name = if cfg!(windows) {
         "program.exe"
     } else {
@@ -77,7 +264,7 @@ fn execute_rust(task: &Task, dir: &Path, compiled: bool) -> ExecResult {
         .arg("-O")
         .arg("-o")
         .arg(exe_name)
-        .arg("main.rs")
+        .arg(entry)
         .current_dir(dir);
     let rustc_result = match run_proc(&mut rustc, 60_000, &rustc_out, &rustc_err, None) {
         Ok(r) => r,
@@ -293,7 +480,32 @@ mod tests {
             args: Vec::new(),
             stdin: None,
             modules: Vec::new(),
+            files: Vec::new(),
+            entry: "candidate.xn".to_string(),
         }
+    }
+
+    #[test]
+    fn split_bundle_reads_markers_and_skips_fences() {
+        let bundle = "```xuan\n=== file: a.xn ===\nfn a() {}\n=== file: b.xn ===\nfn b() {}\n```";
+        let files = split_bundle(bundle, &["a.xn".to_string(), "b.xn".to_string()]);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].0, "a.xn");
+        assert_eq!(files[1].0, "b.xn");
+        assert!(files[1].1.contains("fn b"));
+    }
+
+    #[test]
+    fn split_bundle_keeps_code_before_the_first_marker() {
+        let bundle = "函 helper() { 1 }\n=== file: main.xn ===\n函 main() { 印 helper() }\n";
+        let files = split_bundle(
+            bundle,
+            &["helper.xn".to_string(), "main.xn".to_string()],
+        );
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].0, "");
+        assert!(files[0].1.contains("helper"));
+        assert_eq!(files[1].0, "main.xn");
     }
 
     #[test]

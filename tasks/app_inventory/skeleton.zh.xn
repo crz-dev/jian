@@ -1,0 +1,30 @@
+=== file: model.xn ===
+? Item {
+  name: 串
+  region: 串
+  qty: 整
+  price: 整
+}
+
+? line_total(it: Item) -> 整 {
+  ?
+}
+
+=== file: store.xn ===
+导入 "model.xn"
+
+? load(text: 串) -> 结果[[Item]] {
+  ?
+}
+
+? keep(xs: [Item]) -> [Item] {
+  ?
+}
+
+=== file: main.xn ===
+导入 "model.xn"
+导入 "store.xn"
+
+函 main() -> 结果[整] {
+  ?
+}

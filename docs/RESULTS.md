@@ -10,45 +10,27 @@ pilot has real DeepSeek session token counts, section 9 adds a repeatable
 final no-think compact benchmark. The full paid-API run is still pending
 because no API key was configured.
 
-## v0.4.1 result: medium-app reliability (2026-12-09)
+## v0.5 result: multi-file app benchmark (2026-12-09)
 
-Same 30 tasks, two seeds, zh only, after the CJK identifier rule, `空`/`()`
-unit aliases, missing-`->` returns, `[T]` typed empty lists, the empty-list
-reminder, and the JSON-literal fallback. Raw data:
-`docs/benchmarks/v0.4.1-final-zh.jsonl`.
-
-| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| v0.4 zh | 98% | 90% | 1.10 | 1,605 | 1,489/116 | $0.000298 | 4,312ms |
-| **v0.4.1 zh** | 97% | **93%** | **1.07** | **1,584** | 1,470/115 | $0.000300 | **2,661ms** |
-
-The one-run final-pass drop is two model slips (`[]:[串]`, a `逐` expression
-inside a call), not a language regression. First-try rate, attempts and tokens
-improve; cost is flat. On the 4-module capstone (CLI, file IO, JSON, Result,
-tests), zh now passes first try at 2,947 tokens, 8s and 0 repairs; Rust was
-3,670 tokens, 19s and 0 repairs. Before these fixes zh needed 6,219 tokens and
-one repair. Do not quote the capstone as a broad language ranking; it is one
-single-shot sample per surface. `cargo test --workspace` passes 137 tests.
-
-## v0.4.1 result: medium-app pass (2026-12-09)
-
-Same 30 tasks, two seeds, zh only, after the Round 2 fixes: CJK identifiers are
-no longer split by keyword prefixes, `空`/`()`/`unit` unit types, return types
-may omit `->`, `[整]` is a typed empty list, JSON-like braces in a normal string
-are literal, and the app/result notes were tightened. Raw data:
-`docs/benchmarks/v0.4.1-final-zh.jsonl`.
+First multi-file benchmark. Three app-shaped tasks in a separate `app` suite:
+`app_inventory` (3 modules, JSON, file IO), `json_merge_module` (2 modules,
+JSON merge), `debug_calc_modules` (3 modules, debug). The harness accepts
+`=== file: NAME ===` bundles, one fenced block per file with a `// name` first
+line, and compiles the entry with `compile_file`. 3 seeds, 18 runs, from
+scratch. Raw data: `docs/benchmarks/v0.5-multifile-zh-rust.jsonl`.
 
 | Variant | Pass | Pass@1 | Attempts/run | Tokens/run | In/Out | Cost/success | Gen/run |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| v0.4 zh | 98% | 90% | 1.10 | 1,605 | 1,489/116 | $0.000298 | 4,312ms |
-| **v0.4.1 zh** | 97% | **93%** | **1.07** | **1,584** | 1,470/115 | $0.000300 | **2,661ms** |
+| zh | **89%** | 56% | 1.44 | **3,029** | 2,592/437 | **$0.00073** | **5,242ms** |
+| Rust | 78% | 56% | 1.44 | 4,294 | 2,458/1,836 | $0.00189 | 11,609ms |
 
-The sample has two model syntax slips (`file_report` wrote `[]:[串]`,
-`odd_squares` put a `逐` loop inside a call), so final pass is one run below
-v0.4 while first-try rate, attempts and tokens improve; cost is flat. The
-4-module capstone now passes first try at **2,947 tokens, 8s, 0 repairs, 6/6
-tests**, versus 6,219 tokens and one repair before, and Rust at 3,670 tokens,
-19s and no repairs. Treat the capstone as one single-shot sample per surface.
+Per task: `app_inventory` zh 3/3 vs Rust 1/3, `json_merge_module` zh 2/3 vs
+Rust 3/3, `debug_calc_modules` both 3/3. This is the first sample where the
+medium-app aggregate favors zh on pass, tokens, cost and time at once. It is
+also the noisiest: a later 3-run `json_merge_module` zh check was 1/3 because
+the model returned only one file or missed a marker. Multi-file output
+compliance is the next bottleneck; do not treat the 11pp pass gap as stable.
+The `app` suite is separate; `core,feature,project` remains the 30-task suite.
 
 ## v0.4.1 result: medium-app pass (2026-12-09)
 

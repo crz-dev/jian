@@ -31,6 +31,10 @@ pub struct Task {
     /// Read-only modules staged next to the entry file so `import "x.xn"`
     /// works. The model edits only the entry file.
     pub modules: Vec<(String, String)>,
+    /// Model-authored files for a multi-file task. Empty means single-file.
+    pub files: Vec<String>,
+    /// Entry file for a multi-file task (default `main.xn`).
+    pub entry: String,
 }
 
 impl Task {
@@ -194,6 +198,30 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         None => Vec::new(),
     };
 
+    let files = match json.get("files").and_then(Json::as_array) {
+        Some(values) => values
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| format!("{manifest:?}: files must contain strings"))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    let entry = json
+        .get("entry")
+        .and_then(Json::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if files.is_empty() {
+                "candidate.xn".to_string()
+            } else {
+                "main.xn".to_string()
+            }
+        });
+
     Ok(Task {
         id,
         title,
@@ -215,6 +243,8 @@ fn load_one(dir: &Path, manifest: &Path) -> Result<Task, String> {
         args,
         stdin,
         modules,
+        files,
+        entry,
     })
 }
 

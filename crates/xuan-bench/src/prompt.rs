@@ -138,7 +138,7 @@ fn feature_notes(task: &Task) -> String {
         parts.push("方法写在构内: 构 P{x:整 函 add(self,n:整)->整{self.x=self.x+n self.x}}; p.add(2).");
     }
     if has("io") {
-        parts.push("IO: 参数() is [串] and excludes the program name. Append ? to every 读文件(p)/写文件(p,s) call; do not inspect the Result. main()->结果[整]{...好(0)}. Raw path: `C:\\tmp\\f`.");
+        parts.push("IO: 参数() is [串] and excludes the program name. Append ? to every 读文件(p)/写文件(p,s) call; do not inspect the Result. Join output lines with 合(lines,\"\\n\") (not 拼). main()->结果[整]{...好(0)}. Raw path: `C:\\tmp\\f`.");
     }
     if has("imports") {
         parts.push("模块: 导入 \"stats.xn\" at top; imported functions and types are global, no prefix.");
@@ -201,13 +201,35 @@ fn task_section(task: &Task, v: &Variant) -> String {
             );
         }
     }
-    p.push_str("\nOnly the program.\n");
+    if !task.files.is_empty() {
+        let example = task
+            .files
+            .iter()
+            .take(2)
+            .map(|name| format!("=== file: {name} ===\n<code>"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        p.push_str(&format!(
+            "\nReturn every file, including all of: {}. Use exactly this shape and do not merge files or add labels:\n{}\nEntry: {}. Use only the documented builtins; do not invent helpers. Do not add a file header line inside the code.\n",
+            task.files.join(", "),
+            example,
+            task.entry
+        ));
+    } else {
+        p.push_str("\nOnly the program.\n");
+    }
     p
 }
 
 fn xuan_initial_zh_edit(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
     p.push_str("Fix this Xuan program. Keep the program only.\n");
+    if !task.files.is_empty() {
+        p.push_str(&format!(
+            "Return every file with `=== file: NAME ===` markers. Files: {}.\n",
+            task.files.join(", ")
+        ));
+    }
     p.push_str("Calls use (); newline or `;` ends a statement; last expression returns. Range 1..n excludes n; 1..=n includes it. Change at least one line.\n");
     push_feature_notes(&mut p, task);
     p.push_str("\n");
@@ -218,6 +240,12 @@ fn xuan_initial_zh_edit(task: &Task, v: &Variant) -> String {
 fn xuan_initial_compact_zh(task: &Task, v: &Variant) -> String {
     let mut p = String::new();
     p.push_str("Write Xuan. Use Chinese keywords, but keep the task's function and type names. Never redefine a builtin.\n");
+    if !task.files.is_empty() {
+        p.push_str(&format!(
+            "Return every file with `=== file: NAME ===` markers. Files: {}.\n",
+            task.files.join(", ")
+        ));
+    }
     p.push_str("函 f(xs:[整])->整{设 t=0 逐 x 于 xs{t=t+x} t} 函 main(){设 xs=[1,2] 印 f(xs)}\n");
     p.push_str("设 x=e; 若 c{}否则{}; 当 c{}; 逐 x 于 xs{}; 逐 i 于 1..=20 includes 20; 1..20 excludes 20; 返 e; 印 e; 构 P{x:整}; P{x:1}; p.x=2; xs[i]=v; 整 布 串 浮 空 [整] {串:整} 结果[整]; empty list needs a type: 设 xs: [串] = []; newline/`;` ends a statement; last expr returns.\n");
     p.push_str("长 推 字 分 合 转串 转整 修 含 词 片 拼 重 大写 小写 求和 排序 排序按 过滤 映射 归约 查找 位置 解包.\n");
@@ -352,7 +380,19 @@ fn rust_initial(task: &Task) -> String {
             );
         }
     }
-    p.push_str("\nReturn the complete Rust source only.\n");
+    if task.files.is_empty() {
+        p.push_str("\nReturn the complete Rust source only.\n");
+    } else {
+        let names: Vec<String> = task
+            .files
+            .iter()
+            .map(|name| name.strip_suffix(".xn").map(|b| format!("{b}.rs")).unwrap_or_else(|| name.clone()))
+            .collect();
+        p.push_str(&format!(
+            "\nReturn every file with `=== file: NAME ===` markers. Files: {}. Entry: main.rs. Use `mod` declarations.\n",
+            names.join(", ")
+        ));
+    }
     p
 }
 
@@ -400,6 +440,8 @@ mod tests {
             args: Vec::new(),
             stdin: None,
             modules: Vec::new(),
+            files: Vec::new(),
+            entry: "candidate.xn".to_string(),
         };
         for v in xuan_core::lang::variants() {
             let p = xuan_initial(&task, v);
@@ -447,6 +489,8 @@ mod tests {
             args: Vec::new(),
             stdin: None,
             modules: Vec::new(),
+            files: Vec::new(),
+            entry: "candidate.xn".to_string(),
         };
         for v in xuan_core::lang::variants() {
             let p = xuan_initial_compact(&task, v);

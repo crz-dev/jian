@@ -1,0 +1,14 @@
+{
+  "id": "debug_calc_modules",
+  "title": "Fix the three-module calculator",
+  "kind": "debug",
+  "suite": "app",
+  "tags": ["imports", "debug"],
+  "spec": "The three starting files should print 5 then 11. calc.xn defines add and mul, report.xn builds line and total, and main.xn prints line(2, 3) then total(2, 3). One operation in calc.xn is wrong. Fix it and return all three files in the same marker format.",
+  "expected_stdout": ["5", "11"],
+  "files": ["calc.xn", "report.xn", "main.xn"],
+  "entry": "main.xn",
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}
+

@@ -1,0 +1,11 @@
+=== file: merge.xn ===
+? 合并(a: Json, b: Json) -> Json {
+  ?
+}
+
+=== file: main.xn ===
+导入 "merge.xn"
+
+函 main() -> 结果[整] {
+  ?
+}

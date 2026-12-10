@@ -1,0 +1,14 @@
+{
+  "id": "json_merge_module",
+  "title": "JSON merge module",
+  "kind": "implement",
+  "suite": "app",
+  "tags": ["json", "imports"],
+  "spec": "Build two files. merge.xn defines 合并(a: Json, b: Json) -> Json: start from a, then copy every key of b over it with JSON键 and JSON设路. main.xn imports merge.xn, parses the base object `{\"name\":\"app\",\"workers\":2,\"debug\":true}` and the patch object `{\"workers\":4,\"debug\":false,\"ports\":[80,443]}`, calls 合并 and prints 串JSON of the result. Keys are sorted in the output.",
+  "expected_stdout": ["{\"debug\":false,\"name\":\"app\",\"ports\":[80,443],\"workers\":4}"],
+  "files": ["merge.xn", "main.xn"],
+  "entry": "main.xn",
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}
+

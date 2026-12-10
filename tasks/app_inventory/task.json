@@ -1,0 +1,15 @@
+{
+  "id": "app_inventory",
+  "title": "Inventory report app",
+  "kind": "implement",
+  "suite": "app",
+  "tags": ["imports", "json", "io"],
+  "spec": "Build a three-file app. model.xn defines Item { name, region, qty, price } and line_total(it) -> int. store.xn imports model.xn and defines load(text: 串) -> 结果[[Item]] (解JSON, JSON长 for the array length, JSON路径 for each field) and keep(xs: [Item]) -> [Item] for region east with qty >= 5. main.xn imports both, reads inventory.json, calls load, keeps the matching items, prints one `name qty line_total` line per item, then `total N`, and writes the same lines to report.txt. inventory.json is provided and contains [{\"name\":\"bolt\",\"region\":\"east\",\"qty\":12,\"price\":3},{\"name\":\"nut\",\"region\":\"west\",\"qty\":5,\"price\":2},{\"name\":\"gear\",\"region\":\"east\",\"qty\":4,\"price\":9}]. Do not use tools; return the code.",
+  "expected_stdout": ["bolt 12 36", "total 36"],
+  "files": ["model.xn", "store.xn", "main.xn"],
+  "entry": "main.xn",
+  "modules": ["inventory.json"],
+  "max_attempts": 2,
+  "timeout_ms": 5000
+}
+

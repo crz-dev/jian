@@ -1,0 +1,57 @@
+=== file: model.xn ===
+构 Item {
+  name: 串
+  region: 串
+  qty: 整
+  price: 整
+}
+
+fn line_total(it: Item) -> 整 {
+  it.qty * it.price
+}
+
+=== file: store.xn ===
+导入 "model.xn"
+
+fn load(text: 串) -> 结果[[Item]] {
+  let data = 解包(解JSON(text))
+  let mut out: [Item] = []
+  let mut i = 0
+  while i < JSON长(data) {
+    let obj = JSON路径(data, "[" + 转串(i) + "]")
+    let it = Item{
+      name: JSON转串(JSON路径(obj, "name")),
+      region: JSON转串(JSON路径(obj, "region")),
+      qty: JSON转整(JSON路径(obj, "qty")),
+      price: JSON转整(JSON路径(obj, "price")),
+    }
+    推(out, it)
+    i = i + 1
+  }
+  好(out)
+}
+
+fn keep(xs: [Item]) -> [Item] {
+  过滤(xs, 函(it: Item) { it.region == "east" && it.qty >= 5 })
+}
+
+=== file: main.xn ===
+导入 "model.xn"
+导入 "store.xn"
+
+fn main() -> 结果[整] {
+  let text = 读文件("inventory.json")?
+  let xs = keep(load(text)?)
+  let mut lines: [串] = []
+  let mut total = 0
+  逐 it 于 xs {
+    let lt = line_total(it)
+    total = total + lt
+    推(lines, it.name + " " + 转串(it.qty) + " " + 转串(lt))
+  }
+  推(lines, "total " + 转串(total))
+  let out = 合(lines, "\n")
+  印(out)
+  写文件("report.txt", out + "\n")?
+  好(0)
+}

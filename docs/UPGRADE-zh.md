@@ -176,7 +176,41 @@ pass. The net is a first-try and attempt-rate win, a small token win, flat
 final pass within one run, and flat cost. The capstone is the large win.
 
 
-## Baseline on the 30-task suite (before the upgrade)
+## Round 3: multi-file benchmark (2026-12-09)
+
+The 30-task suite is single-file. To measure medium apps directly:
+
+- `task.json` gains `files` (model-authored files) and `entry`. The runner
+  splits `=== file: NAME ===` markers, or one fenced block per file with a
+  `// name` first line, writes the files, and compiles with `compile_file`.
+  Rust tasks use the same bundle with `.rs` names.
+- `fixture.xn` / `fixture.rs` may be marker bundles for the mock provider.
+- Three tasks:
+  - `app_inventory` (implement, project): 4 modules, CLI flags, JSON, file IO,
+    Result, tests. Staged `inventory.json`.
+  - `json_merge_module` (implement, feature): `merge.xn` + `main.xn`, JSON
+    object merge.
+  - `debug_calc_modules` (debug, project): 3 modules, an arithmetic bug.
+
+The mock smoke test passes 6/6. The calibrated 3-seed run (`--suite app`,
+18 runs) is:
+
+| Variant | Pass | Pass@1 | Attempts/run | Tokens/run | Cost/success | Gen/run |
+|---|---:|---:|---:|---:|---:|---:|
+| zh | **89%** | 56% | 1.44 | **3,029** | **$0.00073** | **5,242ms** |
+| Rust | 78% | 56% | 1.44 | 4,294 | $0.00189 | 11,609ms |
+
+Per task: `app_inventory` zh 3/3 vs Rust 1/3, `json_merge_module` zh 2/3 vs
+Rust 3/3, `debug_calc_modules` both 3/3. The zh multi-file aggregate is 11pp
+higher pass, 29% fewer tokens, 61% lower cost per success and 55% faster.
+
+Caveat: a later 3-run `json_merge_module` zh check was 1/3 because the model
+sometimes returns only one file or misses the first marker. Multi-file output
+compliance is the new bottleneck, so treat the aggregate as directional rather
+than stable. The `app` suite is separate; the 30-task `core,feature,project`
+suite is unchanged.
+
+
 
 | Variant | Runs | Pass | Pass@1 | Attempts/run | Tokens/run | In/run | Out/run | Cost/success | Gen/run | Wall/run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -202,6 +236,12 @@ cargo run -q -p xuan-bench -- --provider agent --no-think --compact-prompt \
   --no-skeleton --model deepseek-v4.1-flash --variants zh \
   --only <ids> --runs 1 --price-in 0.15 --price-out 0.60 \
   --out "$TEMP/xuan-screen/<name>-out" --work "$TEMP/xuan-screen/<name>-work"
+
+# multi-file app benchmark (separate from the 30-task suite)
+cargo run -q -p xuan-bench -- --provider agent --no-think --compact-prompt \
+  --no-skeleton --model deepseek-v4.1-flash --variants zh --baseline rust \
+  --suite app --runs 3 --price-in 0.15 --price-out 0.60 \
+  --out "$TEMP/xuan-app/out" --work "$TEMP/xuan-app/work"
 ```
 
 ## New tasks

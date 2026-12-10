@@ -1,0 +1,27 @@
+=== file: calc.xn ===
+函 add(a: 整, b: 整) -> 整 {
+  a + b
+}
+
+函 mul(a: 整, b: 整) -> 整 {
+  a * b
+}
+
+=== file: report.xn ===
+导入 "calc.xn"
+
+函 line(a: 整, b: 整) -> 整 {
+  add(a, b)
+}
+
+函 total(a: 整, b: 整) -> 整 {
+  line(a, b) + mul(a, b)
+}
+
+=== file: main.xn ===
+导入 "report.xn"
+
+函 main() {
+  印 line(2, 3)
+  印 total(2, 3)
+}

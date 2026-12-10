@@ -100,6 +100,16 @@ impl Provider {
                 let fixture = task.fixture.as_ref().ok_or_else(|| {
                     format!("task `{}` has no fixture.xn for the mock provider", task.id)
                 })?;
+                if !task.files.is_empty() {
+                    // Multi-file fixtures are marker bundles; the runner splits
+                    // and compiles them.
+                    return Ok(Generation {
+                        code: fixture.clone(),
+                        input_tokens: 0,
+                        output_tokens: 0,
+                        generation_ms: 0,
+                    });
+                }
                 let code = if task.modules.is_empty() {
                     let compiled = xuan_core::compile_to_rust(fixture).map_err(|ds| {
                         format!(
@@ -262,6 +272,13 @@ fn generate_api(
 /// fenced block if present, otherwise use the whole reply.
 pub fn extract_code(content: &str) -> String {
     let text = content.trim();
+    if text.contains("=== file:") {
+        return text.to_string();
+    }
+    // Multi-file replies often use one fenced block per file.
+    if text.matches("```").count() >= 4 {
+        return text.to_string();
+    }
     if let Some(start) = text.find("```") {
         let rest = &text[start + 3..];
         let body_start = match rest.find('\n') {
